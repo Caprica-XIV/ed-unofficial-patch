@@ -16,11 +16,12 @@ template<class T> using Ptr=Microsoft::WRL::ComPtr<T>;
 // v0 = clip x, y and depth over w; v4 = sphere-local direction (the game
 // normalises it and rotates it by cb2[5..7] to look the sky up).
 // It keeps the game's cockpit occlusion (t0 depth test and discard) and its
-// output scale (cb1[90].y exposure, alpha cb1[126].z), and paints the sphere
+// output scale (cb2[2].z gain x cb1[90].y exposure, alpha cb1[126].z), and paints the sphere
 // magenta with a 15 degree latitude/longitude grid, so the footprint and the
 // orientation are visible in each eye.
 const char kTintHlsl[] = R"HLSL(
 cbuffer CB1 : register(b1) { float4 cb1[211]; };
+cbuffer CB2 : register(b2) { float4 cb2[8]; };
 Texture2D<float4> depthTex : register(t0);
 SamplerState pointClamp : register(s2);
 struct In {
@@ -41,10 +42,13 @@ float4 main(In i) : SV_Target {
     float2 g = abs(frac(float2(lat, lon) / 15.0 + 0.5) - 0.5) * 15.0;
     float grid = 1.0 - smoothstep(0.4, 0.9, min(g.x, g.y));
     float3 c = lerp(float3(0.5, 0.0, 0.5), float3(4.0, 4.0, 4.0), grid);
+    // The game scales its lens colour by cb2[2].z (12690 measured) before the
+    // exposure cb1[90].y (1/256): without that gain the pattern is black.
+    float gain = cb2[2].z * cb1[90].y;
 #ifdef BH_SOLID
-    return float4(c * cb1[90].y, 1.0);
+    return float4(c * gain, 1.0);
 #else
-    return float4(c * cb1[90].y, cb1[126].z);
+    return float4(c * gain, cb1[126].z);
 #endif
 }
 )HLSL";
