@@ -18,7 +18,7 @@
 //   off     nothing drawn (default)
 //   marker  a test disc per active lens slot (slot 0 magenta, slot 1 cyan,
 //           white rim and centre cross), sized by the slot's pull radius,
-//           plus a once-a-second log of the lens registers
+//           plus a log of the lens registers four times a second
 // experimental.black_hole_hlsl = <full path to a .hlsl file> (optional)
 //   replaces the built-in shader text (entries vs_main and ps_main) and is
 //   recompiled whenever it changes on disk (checked about once a second).

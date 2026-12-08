@@ -148,7 +148,7 @@ bool slotNdc(const float* c0, const float* c1, int s, float& x, float& y, float&
     x=clip[0]/w;y=clip[1]/w;return true;
 }
 
-// About once a second: copy VS b0 and b1 to staging, and on a later matched
+// Four times a second: copy VS b0 and b1 to staging, and on a later matched
 // draw map them without waiting and log the lens registers. Never stalls.
 void probeConstants(ID3D11DeviceContext* ctx, ID3D11Buffer* cb0, ID3D11Buffer* cb1, void* target){
     if(state.probeFailed)return;
@@ -170,6 +170,15 @@ void probeConstants(ID3D11DeviceContext* ctx, ID3D11Buffer* cb0, ID3D11Buffer* c
             r(77)[0],r(77)[1],r(77)[2],r(77)[3],r(78)[0],r(78)[1],r(78)[2],r(78)[3],
             r(79)[0],r(79)[1],r(79)[2],r(79)[3],r(84)[0],r(84)[1],r(84)[2],r(84)[3],
             r(275)[0],r(275)[1],r(275)[2],r(279)[0],r(279)[1],r(279)[2]);
+        // The eye's projection rows and camera basis, so a pixel of an eye
+        // dump taken at this moment can be turned back into a direction.
+        Log::get().note("black hole: probe vp [270]=(%.7g %.7g %.7g %.7g) [271]=(%.7g %.7g %.7g %.7g) [272]=(%.7g %.7g %.7g %.7g) [273]=(%.7g %.7g %.7g %.7g)",
+            r(270)[0],r(270)[1],r(270)[2],r(270)[3],r(271)[0],r(271)[1],r(271)[2],r(271)[3],
+            r(272)[0],r(272)[1],r(272)[2],r(272)[3],r(273)[0],r(273)[1],r(273)[2],r(273)[3]);
+        Log::get().note("black hole: probe basis [277]=(%.7g %.7g %.7g %.7g) [278]=(%.7g %.7g %.7g %.7g) [279]=(%.7g %.7g %.7g %.7g) [125]=(%.7g %.7g %.7g %.7g) [74]=(%.7g %.7g %.7g)",
+            r(277)[0],r(277)[1],r(277)[2],r(277)[3],r(278)[0],r(278)[1],r(278)[2],r(278)[3],
+            r(279)[0],r(279)[1],r(279)[2],r(279)[3],r(125)[0],r(125)[1],r(125)[2],r(125)[3],
+            r(74)[0],r(74)[1],r(74)[2]);
         for(int s=0;s<2;++s){
             float x=0,y=0,w=0;
             if(slotNdc(a,b,s,x,y,w))Log::get().note("black hole: probe slot %d on screen at ndc (%.4f, %.4f), w %.4g; %llu markers drawn so far.",s,x,y,w,state.injected);
@@ -180,7 +189,7 @@ void probeConstants(ID3D11DeviceContext* ctx, ID3D11Buffer* cb0, ID3D11Buffer* c
         return;
     }
     ULONGLONG now=GetTickCount64();
-    if(now-state.lastProbe<1000)return;
+    if(now-state.lastProbe<250)return;   // 4 a second: close enough to an eye dump's instant
     D3D11_BUFFER_DESC d0{},d1{};cb0->GetDesc(&d0);cb1->GetDesc(&d1);
     if(d0.ByteWidth<kCb0Regs*16 || d1.ByteWidth<kCb1Regs*16)return;
     if(!state.probe0){
