@@ -42,7 +42,7 @@ cbuffer CB1 : register(b1) { float4 cb1[280]; };
 #define BH_RING 1.0
 #endif
 #ifndef BH_HALO
-#define BH_HALO 0.15
+#define BH_HALO 0.10
 #endif
 struct V {
     float4 pos : SV_Position;
@@ -67,7 +67,7 @@ V vs_main(uint id : SV_VertexID, uint inst : SV_InstanceID) {
 #else
     float s = 2.5980762 * theta * sqrt(saturate(1.0 - theta));
     float edge = theta >= 1.0 ? 1.5 : asin(min(s, 0.9999));
-    float outer = min(edge * 2.2, 1.45);   // the halo fades to zero before this
+    float outer = min(edge * 4.0, 1.5);    // the halo fades to zero before this
 #endif
     float3 u = normalize(cb1[277].xyz - d * dot(d, cb1[277].xyz));
     float3 w = cb1[278].xyz - d * dot(d, cb1[278].xyz);
@@ -97,10 +97,14 @@ float4 ps_main(V i) : SV_Target {
     float shadow = 1.0 - smoothstep(a - px, a + px, ang);
     float x = (ang - a * 1.012) / (a * 0.012 + px);     // the photon ring
     float ring = exp(-x * x);
-    float halo = ang > a ? exp(-(ang - a) / (a * 0.12)) : 0.0;
-    halo *= 1.0 - smoothstep(lerp(a, i.outer, 0.55), i.outer, ang);   // no cut at the quad's edge
+    // Stand-in for lensed light: a soft shoulder plus a long power-law tail.
+    float rr = a / max(ang, 1e-6);
+    float halo = ang > a ? 0.6 * exp(-(ang - a) / (a * 0.45)) + 0.4 * rr * rr * rr : 0.0;
+    halo *= 1.0 - smoothstep(lerp(a, i.outer, 0.35), i.outer, ang);   // no cut at the quad's edge
     float glow = ring * BH_RING + halo * BH_HALO;
     if (shadow < 1e-3 && glow < 1e-3) discard;
+    // One-level dither so a video encoder does not band the soft gradient.
+    glow += (frac(52.9829189 * frac(dot(i.pos.xy, float2(0.06711056, 0.00583715)))) - 0.5) / 255.0 * step(1e-3, glow);
     // Premultiplied: colour added, the sky behind kept by (1 - shadow).
     return float4(float3(1.0, 0.86, 0.68) * glow * (1.0 - shadow), shadow);
 #endif
