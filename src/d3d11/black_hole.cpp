@@ -27,52 +27,91 @@ template<class T> using Ptr=Microsoft::WRL::ComPtr<T>;
 // 00:24: with it, +normalize(R * L) lands within 3 pixels of the HUD target's
 // centre in the right eye's dump (-R * L is behind the pilot). One instance a
 // slot: 0 (cb1[74], radius cb1[77].x) magenta, 1 (cb1[75], 78.x) cyan.
-const char kMarkerHlsl[] = R"HLSL(
+//
+// Mode shadow (BH_MARKER not defined): the shadow of a Schwarzschild hole as a
+// static observer at distance D sees it, sin(a) = (3*sqrt(3)/2) * (rs/D) *
+// sqrt(1 - rs/D), with rs/D = cb1[77].x, drawn opaque black, plus a thin warm
+// photon ring just outside its edge and a faint halo, added to the sky. The
+// quad lies in the plane tangent to the hole's direction, so each pixel knows
+// its exact angle from the centre (uv = tangent-plane coordinates).
+// Mode marker (BH_MARKER defined): the validated test disc of radius rs/D.
+const char kHoleHlsl[] = R"HLSL(
 cbuffer CB0 : register(b0) { float4 cb0[2]; };
 cbuffer CB1 : register(b1) { float4 cb1[280]; };
+#ifndef BH_RING
+#define BH_RING 1.0
+#endif
+#ifndef BH_HALO
+#define BH_HALO 0.15
+#endif
 struct V {
     float4 pos : SV_Position;
     float2 uv : TEXCOORD0;
     nointerpolation float slot : TEXCOORD1;
+    nointerpolation float edge : TEXCOORD2;
 };
 V vs_main(uint id : SV_VertexID, uint inst : SV_InstanceID) {
     V o;
     float2 c = float2((id & 1) ? 1.0 : -1.0, (id & 2) ? 1.0 : -1.0);
-    float radius = inst == 0 ? cb1[77].x : cb1[78].x;
+    float theta = inst == 0 ? cb1[77].x : cb1[78].x;   // rs / D
     float3 L = (inst == 0 ? cb1[74].xyz : cb1[75].xyz) * cb0[0].xyz + cb0[1].xyz;
-    bool active = radius > 1e-6 && dot(L, L) > 1e-12;
+    bool active = theta > 1e-6 && dot(L, L) > 1e-12;
     // The star layer bends its stars in lens space, then rotates them into
     // the projection's space by the rows cb1[64..66] before the x10.
     float3 Ln = normalize(L);
     float3 d = normalize(float3(dot(cb1[64].xyz, Ln), dot(cb1[65].xyz, Ln), dot(cb1[66].xyz, Ln)));
-    float h = 10.0 * tan(clamp(radius, 0.0005, 1.2));
-    float3 p = 10.0 * d + (cb1[277].xyz * c.x + cb1[278].xyz * c.y) * h;
+#ifdef BH_MARKER
+    float edge = clamp(theta, 0.0005, 1.2);
+    float outer = edge;
+#else
+    float s = 2.5980762 * theta * sqrt(saturate(1.0 - theta));
+    float edge = theta >= 1.0 ? 1.5 : asin(min(s, 0.9999));
+    float outer = min(edge * 1.4, 1.4);
+#endif
+    float3 u = normalize(cb1[277].xyz - d * dot(d, cb1[277].xyz));
+    float3 w = cb1[278].xyz - d * dot(d, cb1[278].xyz);
+    float3 v = normalize(w - u * dot(u, w));
+    float t = tan(outer);
+    float3 p = 10.0 * (d + (u * c.x + v * c.y) * t);
     o.pos = active ? p.x * cb1[270] + p.y * cb1[271] + p.z * cb1[272] + cb1[273] : float4(0, 0, 0, 1);
-    o.uv = c;
+    o.uv = c * t;
     o.slot = inst;
+    o.edge = edge;
     return o;
 }
-#ifndef BH_LEVEL
-#define BH_LEVEL 1.0
-#endif
 float4 ps_main(V i) : SV_Target {
-    float r = length(i.uv);
+    float ang = atan(length(i.uv));   // angle from the hole's centre, radians
+#ifdef BH_MARKER
+    float r = ang / i.edge;
     if (r > 1.0) discard;
     float3 base = i.slot < 0.5 ? float3(1.0, 0.0, 1.0) : float3(0.0, 1.0, 1.0);
     float rim = smoothstep(0.9, 0.97, r);
-    float mark = (r < 0.25 && (abs(i.uv.x) < 0.02 || abs(i.uv.y) < 0.02)) ? 1.0 : 0.0;
-    float3 col = lerp(base, float3(4.0, 4.0, 4.0), max(rim, mark));
-    return float4(col * BH_LEVEL, 1.0);
+    float2 q = i.uv / tan(i.edge);
+    float mark = (r < 0.25 && (abs(q.x) < 0.02 || abs(q.y) < 0.02)) ? 1.0 : 0.0;
+    return float4(lerp(base, float3(4.0, 4.0, 4.0), max(rim, mark)), 1.0);
+#else
+    float a = i.edge;
+    float px = max(fwidth(ang), 1e-6);                  // one pixel, in radians
+    float shadow = 1.0 - smoothstep(a - px, a + px, ang);
+    float x = (ang - a * 1.012) / (a * 0.012 + px);     // the photon ring
+    float ring = exp(-x * x);
+    float halo = ang > a ? exp(-(ang - a) / (a * 0.12)) : 0.0;
+    float glow = ring * BH_RING + halo * BH_HALO;
+    if (shadow < 1e-3 && glow < 1e-3) discard;
+    // Premultiplied: colour added, the sky behind kept by (1 - shadow).
+    return float4(float3(1.0, 0.86, 0.68) * glow * (1.0 - shadow), shadow);
+#endif
 }
 )HLSL";
 
-enum Mode { kOff=0, kMarker=1 };
+enum Mode { kOff=0, kMarker=1, kShadow=2 };
 constexpr UINT kCb0Regs=2, kCb1Regs=280;
 struct State {
     Ptr<ID3D11VertexShader> vs;
     Ptr<ID3D11PixelShader> ps;
-    Ptr<ID3D11BlendState> blend;
+    Ptr<ID3D11BlendState> blendOpaque, blendPremul;
     Ptr<ID3D11RasterizerState> raster;
+    int compiledMode=-1;         // the mode the current shaders were compiled for
     bool armed=false, failed=false, noted=false;
     unsigned declined=0;         // bits: reasons already logged
     std::string source;          // text the current shaders were compiled from
@@ -104,41 +143,50 @@ bool readFile(const std::string& path, std::string& out, FILETIME& stamp){
 void refreshShaders(ID3D11DeviceContext* ctx){
     ULONGLONG now=GetTickCount64();
     const bool have=state.vs && state.ps;
-    if(have && now-state.lastCheck<1000)return;
+    const bool modeChanged=state.compiledMode!=static_cast<int>(mode);
+    if(have && !modeChanged && now-state.lastCheck<1000)return;
     state.lastCheck=now;
     std::string text;FILETIME stamp{};const char* origin="built-in";
     if(!hlslPath.empty()){
         WIN32_FILE_ATTRIBUTE_DATA fa{};
-        if(have && GetFileAttributesExA(hlslPath.c_str(),GetFileExInfoStandard,&fa) &&
+        if(have && !modeChanged && GetFileAttributesExA(hlslPath.c_str(),GetFileExInfoStandard,&fa) &&
            CompareFileTime(&fa.ftLastWriteTime,&state.stamp)==0)return;
         if(readFile(hlslPath,text,stamp))origin="file";
     }
-    if(text.empty())text.assign(kMarkerHlsl,sizeof(kMarkerHlsl)-1);
-    if(have && text==state.source){state.stamp=stamp;return;}
+    if(text.empty())text.assign(kHoleHlsl,sizeof(kHoleHlsl)-1);
+    if(have && !modeChanged && text==state.source){state.stamp=stamp;return;}
+    // BH_MARKER selects the test disc; without it, the shadow and the ring.
+    const SwapMacro marker[]={{"BH_MARKER","1"},{nullptr,nullptr}};
+    const SwapMacro* macros=mode==kMarker?marker:nullptr;
     Ptr<ID3D11VertexShader> vs;Ptr<ID3D11PixelShader> ps;
-    vs.Attach(shaderSwapCompileVs(ctx,text.data(),text.size(),"vs_main","black_hole_marker_vs",nullptr,"black hole"));
-    if(vs)ps.Attach(shaderSwapCompilePs(ctx,text.data(),text.size(),"ps_main","black_hole_marker_ps",nullptr,"black hole"));
-    state.source=text;state.stamp=stamp;
+    vs.Attach(shaderSwapCompileVs(ctx,text.data(),text.size(),"vs_main","black_hole_vs",macros,"black hole"));
+    if(vs)ps.Attach(shaderSwapCompilePs(ctx,text.data(),text.size(),"ps_main","black_hole_ps",macros,"black hole"));
+    state.source=text;state.stamp=stamp;state.compiledMode=static_cast<int>(mode);
     if(vs && ps){
         state.vs=vs;state.ps=ps;state.failed=false;
-        Log::get().note("black hole: marker shaders compiled from %s%s%s.",origin,
+        Log::get().note("black hole: %s shaders compiled from %s%s%s.",mode==kMarker?"marker":"shadow",origin,
             *origin=='f'?" ":"",*origin=='f'?hlslPath.c_str():"");
     } else if(!have){
         state.failed=true;   // nothing usable: nothing is drawn
-        Log::get().note("black hole: marker shader compile failed (%s); nothing is drawn.",origin);
+        Log::get().note("black hole: shader compile failed (%s); nothing is drawn.",origin);
     } else {
-        Log::get().note("black hole: recompile of %s failed; keeping the previous marker shaders.",origin);
+        Log::get().note("black hole: recompile of %s failed; keeping the previous shaders.",origin);
     }
 }
 
-// The fixed states the marker draws with: opaque, no culling. The depth
-// state stays the game's (the stars': tested, not written).
+// The fixed states: no culling; opaque for the marker, premultiplied for the
+// shadow (colour added, the sky behind kept by 1 - alpha). The depth state
+// stays the game's (the stars': tested, not written).
 bool makeStates(ID3D11DeviceContext* ctx){
-    if(state.blend && state.raster)return true;
+    if(state.blendOpaque && state.blendPremul && state.raster)return true;
     Ptr<ID3D11Device> dev;ctx->GetDevice(&dev);if(!dev)return false;
     D3D11_BLEND_DESC bd{};bd.RenderTarget[0].RenderTargetWriteMask=D3D11_COLOR_WRITE_ENABLE_ALL;
+    D3D11_BLEND_DESC pd=bd;auto& rt=pd.RenderTarget[0];
+    rt.BlendEnable=TRUE;rt.SrcBlend=D3D11_BLEND_ONE;rt.DestBlend=D3D11_BLEND_INV_SRC_ALPHA;rt.BlendOp=D3D11_BLEND_OP_ADD;
+    rt.SrcBlendAlpha=D3D11_BLEND_ONE;rt.DestBlendAlpha=D3D11_BLEND_INV_SRC_ALPHA;rt.BlendOpAlpha=D3D11_BLEND_OP_ADD;
     D3D11_RASTERIZER_DESC rd{};rd.FillMode=D3D11_FILL_SOLID;rd.CullMode=D3D11_CULL_NONE;rd.DepthClipEnable=TRUE;
-    return SUCCEEDED(dev->CreateBlendState(&bd,&state.blend)) && SUCCEEDED(dev->CreateRasterizerState(&rd,&state.raster));
+    return SUCCEEDED(dev->CreateBlendState(&bd,&state.blendOpaque)) && SUCCEEDED(dev->CreateBlendState(&pd,&state.blendPremul)) &&
+           SUCCEEDED(dev->CreateRasterizerState(&rd,&state.raster));
 }
 
 // Where lens slot `s` lands on screen with these constants, as the marker's
@@ -219,10 +267,10 @@ void probeConstants(ID3D11DeviceContext* ctx, ID3D11Buffer* cb0, ID3D11Buffer* c
 namespace detail{bool g_blackHoleOn=false;}
 void blackHoleConfigure(Config& cfg){
     std::string value=cfg.getString("experimental.black_hole_lens","off");
-    Mode want=value=="marker"?kMarker:kOff;
+    Mode want=value=="marker"?kMarker:value=="shadow"?kShadow:kOff;
     std::string path=cfg.getString("experimental.black_hole_hlsl","");
     if(!configured || want!=mode || path!=hlslPath)
-        Log::get().note("black hole: %s%s%s.",want==kMarker?"test marker on the game's lens slots":"off",
+        Log::get().note("black hole: %s%s%s.",want==kMarker?"test marker on the game's lens slots":want==kShadow?"shadow and photon ring on the game's lens slots":"off",
             path.empty()?"":", hot-reload file ",path.c_str());
     if(path!=hlslPath){state.lastCheck=0;state.stamp=FILETIME{};state.source.clear();state.failed=false;}
     configured=true;mode=want;hlslPath=path;
@@ -281,7 +329,7 @@ void blackHoleEnd(ID3D11DeviceContext* ctx, BlackHoleDrawInstanced draw){
     ctx->IASetInputLayout(nullptr);
     ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP);
     const FLOAT ones[4]={1,1,1,1};
-    ctx->OMSetBlendState(state.blend.Get(),ones,0xFFFFFFFFu);
+    ctx->OMSetBlendState((mode==kMarker?state.blendOpaque:state.blendPremul).Get(),ones,0xFFFFFFFFu);
     ctx->RSSetState(state.raster.Get());
     draw(ctx,4,2,0,0);
     ++state.injected;

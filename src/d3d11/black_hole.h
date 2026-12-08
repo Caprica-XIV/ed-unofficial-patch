@@ -14,8 +14,10 @@
 // game's constants still bound, so it lands where the game's lens is, per
 // eye, behind the cockpit (the stars' depth test).
 //
-// experimental.black_hole_lens = off | marker
+// experimental.black_hole_lens = off | shadow | marker
 //   off     nothing drawn (default)
+//   shadow  each hole's shadow at its true angular size for the distance,
+//           opaque black, with a thin photon ring and a faint halo
 //   marker  a test disc on each active lens slot (slot 0 magenta, slot 1 cyan),
 //           with a white rim and centre cross, sized by the hole's angle,
 //           plus a log of the lens registers four times a second
