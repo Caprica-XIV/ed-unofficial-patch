@@ -41,11 +41,18 @@ float4 main(In i) : SV_Target {
     float2 g = abs(frac(float2(lat, lon) / 15.0 + 0.5) - 0.5) * 15.0;
     float grid = 1.0 - smoothstep(0.4, 0.9, min(g.x, g.y));
     float3 c = lerp(float3(0.5, 0.0, 0.5), float3(4.0, 4.0, 4.0), grid);
+#ifdef BH_SOLID
+    return float4(c * cb1[90].y, 1.0);
+#else
     return float4(c * cb1[90].y, cb1[126].z);
+#endif
 }
 )HLSL";
 
-enum Mode { kOff=0, kTint=1 };
+enum Mode { kOff=0, kTint=1, kSolid=2 };
+// Constant registers copied back about once a second while the lens is
+// replaced, to see what the game feeds it (exposure, opacity, lens params).
+constexpr UINT kCb1Regs=211, kCb2Regs=8;
 struct State {
     Ptr<ID3D11PixelShader> shader, saved;
     ID3D11ClassInstance* classes[256]{};
@@ -55,6 +62,11 @@ struct State {
     std::string source;          // text the current shader was compiled from
     FILETIME stamp{};            // of the hot-reload file at that compile
     ULONGLONG lastCheck=0;
+    int compiledMode=-1;         // mode the current shader was compiled for
+    Ptr<ID3D11Buffer> probe1, probe2;   // staging copies of cb1 / cb2
+    bool probePending=false, probeFailed=false;
+    ULONGLONG lastProbe=0;
+    float blendFactor[4]{};
 } state;
 Mode mode=kOff;
 bool configured=false;
@@ -75,24 +87,28 @@ bool readFile(const std::string& path, std::string& out, FILETIME& stamp){
 // text) and compile when it changed. The file is polled at most once a second.
 void refreshShader(ID3D11DeviceContext* ctx){
     ULONGLONG now=GetTickCount64();
-    if(state.shader && now-state.lastCheck<1000)return;
+    const bool modeChanged=state.compiledMode!=static_cast<int>(mode);
+    if(state.shader && !modeChanged && now-state.lastCheck<1000)return;
     state.lastCheck=now;
     std::string text;FILETIME stamp{};const char* origin="built-in";
     if(!hlslPath.empty()){
         WIN32_FILE_ATTRIBUTE_DATA fa{};
-        if(state.shader && GetFileAttributesExA(hlslPath.c_str(),GetFileExInfoStandard,&fa) &&
+        if(state.shader && !modeChanged && GetFileAttributesExA(hlslPath.c_str(),GetFileExInfoStandard,&fa) &&
            CompareFileTime(&fa.ftLastWriteTime,&state.stamp)==0)return;
         if(readFile(hlslPath,text,stamp))origin="file";
     }
     if(text.empty())text.assign(kTintHlsl,sizeof(kTintHlsl)-1);
-    if(state.shader && text==state.source){state.stamp=stamp;return;}
+    if(state.shader && !modeChanged && text==state.source){state.stamp=stamp;return;}
+    // BH_SOLID (mode solid) forces alpha 1; a hot-reload file may use it too.
+    const SwapMacro solid[]={{"BH_SOLID","1"},{nullptr,nullptr}};
     Ptr<ID3D11PixelShader> made;
-    made.Attach(shaderSwapCompilePs(ctx,text.data(),text.size(),"main","black_hole_lens",nullptr,"black hole"));
-    state.source=text;state.stamp=stamp;
+    made.Attach(shaderSwapCompilePs(ctx,text.data(),text.size(),"main","black_hole_lens",
+        mode==kSolid?solid:nullptr,"black hole"));
+    state.source=text;state.stamp=stamp;state.compiledMode=static_cast<int>(mode);
     if(made){
         state.shader=made;state.failed=false;
-        Log::get().note("black hole: lens shader compiled from %s%s%s.",origin,
-            *origin=='f'?" ":"",*origin=='f'?hlslPath.c_str():"");
+        Log::get().note("black hole: lens shader compiled from %s%s%s (%s).",origin,
+            *origin=='f'?" ":"",*origin=='f'?hlslPath.c_str():"",mode==kSolid?"solid, alpha 1":"game's alpha");
     } else if(!state.shader){
         state.failed=true;   // nothing usable: the game keeps its own shader
         Log::get().note("black hole: lens shader compile failed (%s); the game's lens is drawn.",origin);
@@ -100,14 +116,57 @@ void refreshShader(ID3D11DeviceContext* ctx){
         Log::get().note("black hole: recompile of %s failed; keeping the previous lens shader.",origin);
     }
 }
+
+// About once a second: copy cb1 and cb2 to staging, and on a later draw map
+// them without waiting and log the registers the lens shader reads. Never
+// stalls the render thread: a copy that is not ready yet is tried next draw.
+void probeConstants(ID3D11DeviceContext* ctx, ID3D11Buffer* cb1, ID3D11Buffer* cb2){
+    if(state.probeFailed)return;
+    if(state.probePending){
+        D3D11_MAPPED_SUBRESOURCE m1{},m2{};
+        HRESULT h1=ctx->Map(state.probe1.Get(),0,D3D11_MAP_READ,D3D11_MAP_FLAG_DO_NOT_WAIT,&m1);
+        if(h1==DXGI_ERROR_WAS_STILL_DRAWING)return;
+        if(FAILED(h1)){state.probeFailed=true;return;}
+        HRESULT h2=ctx->Map(state.probe2.Get(),0,D3D11_MAP_READ,D3D11_MAP_FLAG_DO_NOT_WAIT,&m2);
+        if(h2==DXGI_ERROR_WAS_STILL_DRAWING){ctx->Unmap(state.probe1.Get(),0);return;}
+        if(FAILED(h2)){ctx->Unmap(state.probe1.Get(),0);state.probeFailed=true;return;}
+        const float* a=static_cast<const float*>(m1.pData);const float* b=static_cast<const float*>(m2.pData);
+        auto r=[](const float* p,int i){return p+4*i;};
+        const float *e=r(a,90),*o=r(a,126),*t=r(a,210);
+        Log::get().note("black hole: probe cb1[90]=(%g %g %g %g) cb1[126]=(%g %g %g %g) cb1[210]=(%g %g %g %g) blend factor=(%g %g %g %g)",
+            e[0],e[1],e[2],e[3],o[0],o[1],o[2],o[3],t[0],t[1],t[2],t[3],
+            state.blendFactor[0],state.blendFactor[1],state.blendFactor[2],state.blendFactor[3]);
+        Log::get().note("black hole: probe cb2[0..4]=(%g %g %g %g)(%g %g %g %g)(%g %g %g %g)(%g %g %g %g)(%g %g %g %g)",
+            b[0],b[1],b[2],b[3],b[4],b[5],b[6],b[7],b[8],b[9],b[10],b[11],b[12],b[13],b[14],b[15],b[16],b[17],b[18],b[19]);
+        ctx->Unmap(state.probe2.Get(),0);ctx->Unmap(state.probe1.Get(),0);
+        state.probePending=false;
+        return;
+    }
+    ULONGLONG now=GetTickCount64();
+    if(now-state.lastProbe<1000 || !cb2)return;
+    D3D11_BUFFER_DESC d2{};cb2->GetDesc(&d2);if(d2.ByteWidth<kCb2Regs*16)return;
+    if(!state.probe1){
+        Ptr<ID3D11Device> dev;ctx->GetDevice(&dev);
+        D3D11_BUFFER_DESC sd{};sd.Usage=D3D11_USAGE_STAGING;sd.CPUAccessFlags=D3D11_CPU_ACCESS_READ;
+        sd.ByteWidth=kCb1Regs*16;
+        if(FAILED(dev->CreateBuffer(&sd,nullptr,&state.probe1))){state.probeFailed=true;return;}
+        sd.ByteWidth=kCb2Regs*16;
+        if(FAILED(dev->CreateBuffer(&sd,nullptr,&state.probe2))){state.probeFailed=true;return;}
+    }
+    D3D11_BOX b1{0,0,0,kCb1Regs*16,1,1},b2{0,0,0,kCb2Regs*16,1,1};
+    ctx->CopySubresourceRegion(state.probe1.Get(),0,0,0,0,cb1,0,&b1);
+    ctx->CopySubresourceRegion(state.probe2.Get(),0,0,0,0,cb2,0,&b2);
+    Ptr<ID3D11BlendState> bs;UINT mask=0;ctx->OMGetBlendState(&bs,state.blendFactor,&mask);
+    state.lastProbe=now;state.probePending=true;
+}
 }
 namespace detail{bool g_blackHoleOn=false;}
 void blackHoleConfigure(Config& cfg){
     std::string value=cfg.getString("experimental.black_hole_lens","off");
-    Mode want=value=="tint"?kTint:kOff;
+    Mode want=value=="tint"?kTint:value=="solid"?kSolid:kOff;
     std::string path=cfg.getString("experimental.black_hole_hlsl","");
     if(!configured || want!=mode || path!=hlslPath)
-        Log::get().note("black hole: lens %s%s%s.",want==kTint?"test tint":"off (game's own)",
+        Log::get().note("black hole: lens %s%s%s.",want==kTint?"test tint":want==kSolid?"test tint, opaque":"off (game's own)",
             path.empty()?"":", hot-reload file ",path.c_str());
     if(path!=hlslPath){state.lastCheck=0;state.stamp=FILETIME{};state.source.clear();state.failed=false;}
     configured=true;mode=want;hlslPath=path;
@@ -140,6 +199,7 @@ void blackHoleBegin(ID3D11DeviceContext* ctx){
     D3D11_BUFFER_DESC cd{};cb1->GetDesc(&cd);if(cd.ByteWidth<211*16){decline(8,"cb1 smaller than 211 registers");return;}
     refreshShader(ctx);
     if(!state.shader){decline(16,"no compiled shader");return;}
+    {Ptr<ID3D11Buffer> cb2;ctx->PSGetConstantBuffers(2,1,&cb2);probeConstants(ctx,cb1.Get(),cb2.Get());}
     state.count=256;ctx->PSGetShader(&state.saved,state.classes,&state.count);
     ctx->PSSetShader(state.shader.Get(),nullptr,0);state.engaged=true;
     if(!state.noted){state.noted=true;Log::get().note("black hole: lens draw replaced at %ux%u (first time); original shader restored after each draw.",w,h);}
