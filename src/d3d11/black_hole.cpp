@@ -24,8 +24,9 @@ template<class T> using Ptr=Microsoft::WRL::ComPtr<T>;
 // Flights 2026-12-09: -normalize(cb1[74]) without the rotation sat 27.0
 // degrees from the HUD target in two eye dumps (00:07); the star layer's cb0
 // is the identity (00:16), and its shader applies cb1[64..66] after the bend.
-// The rotation can flip the sign, so slot 0 is still drawn both ways:
-// instance 0 at +R*L (magenta), instance 1 at -R*L (cyan).
+// 00:24: with it, +normalize(R * L) lands within 3 pixels of the HUD target's
+// centre in the right eye's dump (-R * L is behind the pilot). One instance a
+// slot: 0 (cb1[74], radius cb1[77].x) magenta, 1 (cb1[75], 78.x) cyan.
 const char kMarkerHlsl[] = R"HLSL(
 cbuffer CB0 : register(b0) { float4 cb0[2]; };
 cbuffer CB1 : register(b1) { float4 cb1[280]; };
@@ -37,14 +38,13 @@ struct V {
 V vs_main(uint id : SV_VertexID, uint inst : SV_InstanceID) {
     V o;
     float2 c = float2((id & 1) ? 1.0 : -1.0, (id & 2) ? 1.0 : -1.0);
-    float radius = cb1[77].x;
-    float3 L = cb1[74].xyz * cb0[0].xyz + cb0[1].xyz;
+    float radius = inst == 0 ? cb1[77].x : cb1[78].x;
+    float3 L = (inst == 0 ? cb1[74].xyz : cb1[75].xyz) * cb0[0].xyz + cb0[1].xyz;
     bool active = radius > 1e-6 && dot(L, L) > 1e-12;
     // The star layer bends its stars in lens space, then rotates them into
     // the projection's space by the rows cb1[64..66] before the x10.
     float3 Ln = normalize(L);
-    float3 R = float3(dot(cb1[64].xyz, Ln), dot(cb1[65].xyz, Ln), dot(cb1[66].xyz, Ln));
-    float3 d = inst == 0 ? normalize(R) : -normalize(R);
+    float3 d = normalize(float3(dot(cb1[64].xyz, Ln), dot(cb1[65].xyz, Ln), dot(cb1[66].xyz, Ln)));
     float h = 10.0 * tan(clamp(radius, 0.0005, 1.2));
     float3 p = 10.0 * d + (cb1[277].xyz * c.x + cb1[278].xyz * c.y) * h;
     o.pos = active ? p.x * cb1[270] + p.y * cb1[271] + p.z * cb1[272] + cb1[273] : float4(0, 0, 0, 1);
@@ -141,17 +141,15 @@ bool makeStates(ID3D11DeviceContext* ctx){
     return SUCCEEDED(dev->CreateBlendState(&bd,&state.blend)) && SUCCEEDED(dev->CreateRasterizerState(&rd,&state.raster));
 }
 
-// Where marker instance `s` (0: slot 0 at +L, 1: at -L) lands on screen with
-// these constants, as the marker's VS computes it: normalized device
-// coordinates, or false when behind the eye.
+// Where lens slot `s` lands on screen with these constants, as the marker's
+// VS computes it: normalized device coordinates, or false when behind the eye.
 bool slotNdc(const float* c0, const float* c1, int s, float& x, float& y, float& w){
-    const float* lens=c1+4*74;
+    const float* lens=c1+4*(74+s);
     float L[3];for(int k=0;k<3;++k)L[k]=lens[k]*c0[k]+c0[4+k];
     float n=std::sqrt(L[0]*L[0]+L[1]*L[1]+L[2]*L[2]);if(n<1e-6f)return false;
-    const float sign=s==0?10.0f:-10.0f;
     float R[3];for(int k=0;k<3;++k){const float* row=c1+4*(64+k);R[k]=(row[0]*L[0]+row[1]*L[1]+row[2]*L[2])/n;}
     float m=std::sqrt(R[0]*R[0]+R[1]*R[1]+R[2]*R[2]);if(m<1e-6f)return false;
-    float p[3];for(int k=0;k<3;++k)p[k]=sign*R[k]/m;
+    float p[3];for(int k=0;k<3;++k)p[k]=10.0f*R[k]/m;
     float clip[4];
     for(int k=0;k<4;++k)clip[k]=p[0]*c1[4*270+k]+p[1]*c1[4*271+k]+p[2]*c1[4*272+k]+c1[4*273+k];
     w=clip[3];if(w<=1e-6f)return false;
@@ -193,8 +191,8 @@ void probeConstants(ID3D11DeviceContext* ctx, ID3D11Buffer* cb0, ID3D11Buffer* c
             r(64)[0],r(64)[1],r(64)[2],r(65)[0],r(65)[1],r(65)[2],r(66)[0],r(66)[1],r(66)[2]);
         for(int s=0;s<2;++s){
             float x=0,y=0,w=0;
-            if(slotNdc(a,b,s,x,y,w))Log::get().note("black hole: probe marker %s on screen at ndc (%.4f, %.4f), w %.4g; %llu markers drawn so far.",s?"-L (cyan)":"+L (magenta)",x,y,w,state.injected);
-            else Log::get().note("black hole: probe marker %s not in front of the eye (or empty); %llu markers drawn so far.",s?"-L (cyan)":"+L (magenta)",state.injected);
+            if(slotNdc(a,b,s,x,y,w))Log::get().note("black hole: probe slot %d on screen at ndc (%.4f, %.4f), w %.4g; %llu markers drawn so far.",s,x,y,w,state.injected);
+            else Log::get().note("black hole: probe slot %d not in front of the eye (or empty); %llu markers drawn so far.",s,state.injected);
         }
         ctx->Unmap(state.probe1.Get(),0);ctx->Unmap(state.probe0.Get(),0);
         state.probePending=false;

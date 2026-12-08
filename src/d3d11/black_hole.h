@@ -16,7 +16,7 @@
 //
 // experimental.black_hole_lens = off | marker
 //   off     nothing drawn (default)
-//   marker  two test discs for lens slot 0, at +L (magenta) and -L (cyan),
+//   marker  a test disc on each active lens slot (slot 0 magenta, slot 1 cyan),
 //           with a white rim and centre cross, sized by the hole's angle,
 //           plus a log of the lens registers four times a second
 // experimental.black_hole_hlsl = <full path to a .hlsl file> (optional)
