@@ -39,6 +39,7 @@
 #include "screen_motion.h"
 #include "weapon_motion.h"
 #include "night_vision.h"
+#include "black_hole.h"
 #include "device_hook.h"  // contextHookModeFor
 #include "draw_census.h"
 #include "draw_gate.h"    // the sampled subscriber gate the draw path reads
@@ -1632,6 +1633,9 @@ enum class DrawVerdict {
     // (target_sharp.h): forwarded through a replacement pixel shader.
     kTargetSharp,
     kNightVision,
+    // The black hole lens sphere (black_hole.h): forwarded through a
+    // replacement pixel shader.
+    kBlackHole,
     // The intro movie's panel drawn with our constants at VS b2
     // (intro_panel.h): forwarded normally, restored after.
     kIntroPanel,
@@ -1666,6 +1670,7 @@ const char* drawVerdictName(DrawVerdict v) {
         case DrawVerdict::kHolo: return "holo-pattern";
         case DrawVerdict::kTargetSharp: return "target-sharp";
         case DrawVerdict::kNightVision: return "night-vision";
+        case DrawVerdict::kBlackHole: return "black-hole";
         case DrawVerdict::kIntroPanel: return "intro-panel";
         case DrawVerdict::kGlareClamp: return "glare-clamp";
         case DrawVerdict::kGlareSteady: return "glare-steady";
@@ -1845,6 +1850,7 @@ uint32_t drawGateHolders(State* s) {
     if (introPanelWants()) m |= gateHolderBit(GateHolder::IntroPanel);
     if (wakePulseWantsDraws()) m |= gateHolderBit(GateHolder::WakePulse);
     if (nightVisionWantsDraws()) m |= gateHolderBit(GateHolder::NightVision);
+    if (blackHoleWantsDraws()) m |= gateHolderBit(GateHolder::BlackHole);
     if (spaceDustHidden()) m |= gateHolderBit(GateHolder::SpaceDustHidden);
     if (witchspaceStarsHidden()) m |= gateHolderBit(GateHolder::WitchspaceStarsHidden);
     if (depthProbeWanted()) m |= gateHolderBit(GateHolder::DepthProbe);
@@ -2721,6 +2727,8 @@ DrawVerdict beginPanelOverride(ID3D11DeviceContext* self, char kind, UINT count,
     // per eye draw failed on this very test.
     if(nightVisionShape(kind,count,instances) && nightVisionMatches(kind,count,instances))
         return DrawVerdict::kNightVision;
+    if(blackHoleShape(kind,count,instances) && blackHoleMatches(kind,count,instances))
+        return DrawVerdict::kBlackHole;
 
     // The RemLok overlay fix, after the probes so a census taken while it
     // runs still records the draw the game submitted. The shape is asked
@@ -4050,6 +4058,7 @@ __declspec(noinline) void forwardVerdictBegin(ID3D11DeviceContext* self, DrawVer
     case DrawVerdict::kHolo:         holoBegin(self); break;
     case DrawVerdict::kTargetSharp:  targetSharpBegin(self); break;
     case DrawVerdict::kNightVision:  nightVisionBegin(self); break;
+    case DrawVerdict::kBlackHole:    blackHoleBegin(self); break;
     case DrawVerdict::kScrim:        scrimBegin(self); break;
     case DrawVerdict::kGlareSteady:  sunglareBegin(self); break;
     case DrawVerdict::kParticle:     particleBegin(self); break;
@@ -4065,6 +4074,7 @@ __declspec(noinline) void forwardVerdictEnd(ID3D11DeviceContext* self, DrawVerdi
     case DrawVerdict::kScrim:        scrimEnd(self); break;
     case DrawVerdict::kTargetSharp:  targetSharpEnd(self); break;
     case DrawVerdict::kNightVision:  nightVisionEnd(self); break;
+    case DrawVerdict::kBlackHole:    blackHoleEnd(self); break;
     case DrawVerdict::kHolo:         holoEnd(self); break;
     case DrawVerdict::kFssPanel:     fssPanelEnd(self); break;
     case DrawVerdict::kRemlok:       remlokScissorEnd(self); break;
@@ -4087,6 +4097,7 @@ constexpr AlteredFix alteredFixOf(DrawVerdict v) noexcept {
     case DrawVerdict::kHolo:         return AlteredFix::Holo;
     case DrawVerdict::kTargetSharp:  return AlteredFix::TargetSharp;
     case DrawVerdict::kNightVision:  return AlteredFix::NightVision;
+    case DrawVerdict::kBlackHole:    return AlteredFix::BlackHole;
     case DrawVerdict::kIntroPanel:   return AlteredFix::IntroPanel;
     case DrawVerdict::kGlareClamp:   return AlteredFix::GlareClamp;
     case DrawVerdict::kGlareSteady:  return AlteredFix::GlareSteady;
@@ -4105,6 +4116,7 @@ constexpr AlteredFix alteredFixOf(DrawVerdict v) noexcept {
 static_assert(alteredFixOf(DrawVerdict::kPanel) == AlteredFix::Panel && alteredFixOf(DrawVerdict::kRemlok) == AlteredFix::Remlok &&
                   alteredFixOf(DrawVerdict::kHolo) == AlteredFix::Holo && alteredFixOf(DrawVerdict::kTargetSharp) == AlteredFix::TargetSharp &&
                   alteredFixOf(DrawVerdict::kNightVision) == AlteredFix::NightVision &&
+                  alteredFixOf(DrawVerdict::kBlackHole) == AlteredFix::BlackHole &&
                   alteredFixOf(DrawVerdict::kIntroPanel) == AlteredFix::IntroPanel && alteredFixOf(DrawVerdict::kGlareClamp) == AlteredFix::GlareClamp &&
                   alteredFixOf(DrawVerdict::kGlareSteady) == AlteredFix::GlareSteady && alteredFixOf(DrawVerdict::kParticle) == AlteredFix::Particle &&
                   alteredFixOf(DrawVerdict::kFssPanel) == AlteredFix::FssPanel &&
@@ -6758,6 +6770,7 @@ static void vScreenRefreshConfigBody(bool forced) {
     temporalPassConfigure(cfg);
     screenMotionConfigure(cfg);
     nightVisionConfigure(cfg);
+    blackHoleConfigure(cfg);
     depthProbeConfigure(cfg);
     backdropConfigure(cfg);
     fssPanelConfigure(cfg);
@@ -7852,6 +7865,7 @@ void installVScreenFixes(ID3D11Device* device, HookMode mode) {
     temporalPassConfigure(cfg);
     screenMotionConfigure(cfg);
     nightVisionConfigure(cfg);
+    blackHoleConfigure(cfg);
     depthProbeConfigure(cfg);
     backdropConfigure(cfg);
     fssPanelConfigure(cfg);
@@ -8210,6 +8224,7 @@ void shutdownVScreenFixes() {
     screenMotionShutdown();
     celestialMotionShutdown();
     nightVisionShutdown();
+    blackHoleShutdown();
     scrimShutdown();
     quadProbeShutdown();
     wakePulseShutdown();
