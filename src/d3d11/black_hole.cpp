@@ -3,7 +3,6 @@
 #include <windows.h>
 #include <wrl/client.h>
 #include <cmath>
-#include <cstring>
 #include <string>
 #include "binding_shadow.h"
 #include "shader_swap.h"
@@ -15,18 +14,18 @@ template<class T> using Ptr=Microsoft::WRL::ComPtr<T>;
 // The marker. Issued right after the game's main starfield draw (VS
 // C0B1ABC2A17BF31B, thousands of instances), so that draw's VS b0 (cb0[0]
 // scale, cb0[1] offset of the star positions) and b1 (the global constants)
-// are still bound, and the depth state is the stars'. The game places a star
-// at 10 * normalize(position * cb0[0] + cb0[1]), offsets its billboard
-// corners along cb1[277] (right) and cb1[278] (up), and projects with rows
-// cb1[270..273]; slot 0's lens is cb1[74].xyz through the same cb0, and
-// cb1[77].x the hole's angular radius, journal Radius / distance (0.1935 at
-// 67.2 km for 13 171 m).
+// are still bound, and the depth state is the stars'. The game bends a star
+// at normalize(position * cb0[0] + cb0[1]) around the lens cb1[74].xyz (same
+// cb0) in lens space, rotates it by the rows cb1[64..66], places it at 10x
+// that, offsets its billboard corners along cb1[277] (right) and cb1[278]
+// (up), and projects with rows cb1[270..273]. cb1[77].x is the hole's angular
+// radius, journal Radius / distance (0.1935 at 67.2 km for 13 171 m).
 //
-// Flight 2026-12-09 00:07: with the cb0 of the 538F3A41816B4707 layer
-// (identity), -normalize(cb1[74]) sat 27.0 degrees from the HUD target in two
-// eye dumps. Hypothesis: the main star layer's own cb0 is the missing
-// transform. Which sign then holds is not known, so slot 0 is drawn both
-// ways: instance 0 at +L (magenta), instance 1 at -L (cyan).
+// Flights 2026-12-09: -normalize(cb1[74]) without the rotation sat 27.0
+// degrees from the HUD target in two eye dumps (00:07); the star layer's cb0
+// is the identity (00:16), and its shader applies cb1[64..66] after the bend.
+// The rotation can flip the sign, so slot 0 is still drawn both ways:
+// instance 0 at +R*L (magenta), instance 1 at -R*L (cyan).
 const char kMarkerHlsl[] = R"HLSL(
 cbuffer CB0 : register(b0) { float4 cb0[2]; };
 cbuffer CB1 : register(b1) { float4 cb1[280]; };
@@ -41,7 +40,11 @@ V vs_main(uint id : SV_VertexID, uint inst : SV_InstanceID) {
     float radius = cb1[77].x;
     float3 L = cb1[74].xyz * cb0[0].xyz + cb0[1].xyz;
     bool active = radius > 1e-6 && dot(L, L) > 1e-12;
-    float3 d = inst == 0 ? normalize(L) : -normalize(L);
+    // The star layer bends its stars in lens space, then rotates them into
+    // the projection's space by the rows cb1[64..66] before the x10.
+    float3 Ln = normalize(L);
+    float3 R = float3(dot(cb1[64].xyz, Ln), dot(cb1[65].xyz, Ln), dot(cb1[66].xyz, Ln));
+    float3 d = inst == 0 ? normalize(R) : -normalize(R);
     float h = 10.0 * tan(clamp(radius, 0.0005, 1.2));
     float3 p = 10.0 * d + (cb1[277].xyz * c.x + cb1[278].xyz * c.y) * h;
     o.pos = active ? p.x * cb1[270] + p.y * cb1[271] + p.z * cb1[272] + cb1[273] : float4(0, 0, 0, 1);
@@ -146,7 +149,9 @@ bool slotNdc(const float* c0, const float* c1, int s, float& x, float& y, float&
     float L[3];for(int k=0;k<3;++k)L[k]=lens[k]*c0[k]+c0[4+k];
     float n=std::sqrt(L[0]*L[0]+L[1]*L[1]+L[2]*L[2]);if(n<1e-6f)return false;
     const float sign=s==0?10.0f:-10.0f;
-    float p[3];for(int k=0;k<3;++k)p[k]=sign*L[k]/n;
+    float R[3];for(int k=0;k<3;++k){const float* row=c1+4*(64+k);R[k]=(row[0]*L[0]+row[1]*L[1]+row[2]*L[2])/n;}
+    float m=std::sqrt(R[0]*R[0]+R[1]*R[1]+R[2]*R[2]);if(m<1e-6f)return false;
+    float p[3];for(int k=0;k<3;++k)p[k]=sign*R[k]/m;
     float clip[4];
     for(int k=0;k<4;++k)clip[k]=p[0]*c1[4*270+k]+p[1]*c1[4*271+k]+p[2]*c1[4*272+k]+c1[4*273+k];
     w=clip[3];if(w<=1e-6f)return false;
@@ -184,6 +189,8 @@ void probeConstants(ID3D11DeviceContext* ctx, ID3D11Buffer* cb0, ID3D11Buffer* c
             r(277)[0],r(277)[1],r(277)[2],r(277)[3],r(278)[0],r(278)[1],r(278)[2],r(278)[3],
             r(279)[0],r(279)[1],r(279)[2],r(279)[3],r(125)[0],r(125)[1],r(125)[2],r(125)[3],
             r(74)[0],r(74)[1],r(74)[2]);
+        Log::get().note("black hole: probe lens rotation [64]=(%.7g %.7g %.7g) [65]=(%.7g %.7g %.7g) [66]=(%.7g %.7g %.7g)",
+            r(64)[0],r(64)[1],r(64)[2],r(65)[0],r(65)[1],r(65)[2],r(66)[0],r(66)[1],r(66)[2]);
         for(int s=0;s<2;++s){
             float x=0,y=0,w=0;
             if(slotNdc(a,b,s,x,y,w))Log::get().note("black hole: probe marker %s on screen at ndc (%.4f, %.4f), w %.4g; %llu markers drawn so far.",s?"-L (cyan)":"+L (magenta)",x,y,w,state.injected);
