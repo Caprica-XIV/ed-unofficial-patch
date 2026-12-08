@@ -49,6 +49,7 @@ struct V {
     float2 uv : TEXCOORD0;
     nointerpolation float slot : TEXCOORD1;
     nointerpolation float edge : TEXCOORD2;
+    nointerpolation float outer : TEXCOORD3;
 };
 V vs_main(uint id : SV_VertexID, uint inst : SV_InstanceID) {
     V o;
@@ -66,7 +67,7 @@ V vs_main(uint id : SV_VertexID, uint inst : SV_InstanceID) {
 #else
     float s = 2.5980762 * theta * sqrt(saturate(1.0 - theta));
     float edge = theta >= 1.0 ? 1.5 : asin(min(s, 0.9999));
-    float outer = min(edge * 1.4, 1.4);
+    float outer = min(edge * 2.2, 1.45);   // the halo fades to zero before this
 #endif
     float3 u = normalize(cb1[277].xyz - d * dot(d, cb1[277].xyz));
     float3 w = cb1[278].xyz - d * dot(d, cb1[278].xyz);
@@ -77,6 +78,7 @@ V vs_main(uint id : SV_VertexID, uint inst : SV_InstanceID) {
     o.uv = c * t;
     o.slot = inst;
     o.edge = edge;
+    o.outer = outer;
     return o;
 }
 float4 ps_main(V i) : SV_Target {
@@ -96,6 +98,7 @@ float4 ps_main(V i) : SV_Target {
     float x = (ang - a * 1.012) / (a * 0.012 + px);     // the photon ring
     float ring = exp(-x * x);
     float halo = ang > a ? exp(-(ang - a) / (a * 0.12)) : 0.0;
+    halo *= 1.0 - smoothstep(lerp(a, i.outer, 0.55), i.outer, ang);   // no cut at the quad's edge
     float glow = ring * BH_RING + halo * BH_HALO;
     if (shadow < 1e-3 && glow < 1e-3) discard;
     // Premultiplied: colour added, the sky behind kept by (1 - shadow).
