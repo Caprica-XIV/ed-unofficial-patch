@@ -150,7 +150,7 @@ enum class AlteredFix : uint8_t {
     FssPanel,      // the FSS panel composite (kFssPanel)
     Scrim,         // the loader dialog's dimming wash (kScrim)
     Backdrop,      // the menu backdrop blit (kBackdrop)
-    BlackHole,     // the black hole lens sphere (kBlackHole)
+    BlackHole,     // the black hole marker after the lens-slot star draw (kBlackHole)
     Unnamed,       // a verdict nobody gave a name (none reaches the altered-draw site today): visible, never silent
     Count
 };

@@ -2,6 +2,7 @@
 #include <d3d11.h>
 #include <windows.h>
 #include <wrl/client.h>
+#include <cmath>
 #include <cstring>
 #include <string>
 #include "binding_shadow.h"
@@ -11,66 +12,68 @@
 namespace edvr { namespace {
 template<class T> using Ptr=Microsoft::WRL::ComPtr<T>;
 
-// The test shader. Its input signature is the game's lens PS exactly
-// (TEXCOORD0,2,3,4,5; no SV_Position), so it links to VS 4D516EF05C68FFA5.
-// v0 = clip x, y and depth over w; v4 = sphere-local direction (the game
-// normalises it and rotates it by cb2[5..7] to look the sky up).
-// It keeps the game's cockpit occlusion (t0 depth test and discard) and its
-// output scale (cb2[2].z gain x cb1[90].y exposure, alpha cb1[126].z), and paints the sphere
-// magenta with a 15 degree latitude/longitude grid, so the footprint and the
-// orientation are visible in each eye.
-const char kTintHlsl[] = R"HLSL(
-cbuffer CB1 : register(b1) { float4 cb1[211]; };
-cbuffer CB2 : register(b2) { float4 cb2[8]; };
-Texture2D<float4> depthTex : register(t0);
-SamplerState pointClamp : register(s2);
-struct In {
-    float3 v0 : TEXCOORD0;
-    float3 v1 : TEXCOORD2;
-    float3 v2 : TEXCOORD3;
-    float3 v3 : TEXCOORD4;
-    float3 v4 : TEXCOORD5;
+// The marker. Issued right after the game's lens-slot starfield draw, so the
+// game's VS b0 (cb0[0] scale, cb0[1] offset of the star positions) and b1
+// (the global constants) are still bound, and the depth state is the stars'.
+// The game's VS 538F3A41816B4707 places a star at 10 * position, offsets its
+// billboard corners along cb1[277] (right) and cb1[278] (up), and projects
+// with rows cb1[270..273]; a lens slot's direction is
+// normalize(cb1[74 or 75].xyz * cb0[0] + cb0[1]) and its pull radius, a chord
+// on the unit sphere, cb1[77 or 78].x. One instance per slot, a quad each.
+const char kMarkerHlsl[] = R"HLSL(
+cbuffer CB0 : register(b0) { float4 cb0[2]; };
+cbuffer CB1 : register(b1) { float4 cb1[280]; };
+struct V {
+    float4 pos : SV_Position;
+    float2 uv : TEXCOORD0;
+    nointerpolation float slot : TEXCOORD1;
 };
-float4 main(In i) : SV_Target {
-    float2 uv = i.v0.xy / i.v0.z * 0.5 + 0.5;
-    uv.y = 1.0 - uv.y;
-    float scene = depthTex.Sample(pointClamp, uv).x;
-    if (scene - i.v0.z < 0.0) discard;
-    float3 n = normalize(i.v4);
-    float lat = degrees(asin(clamp(n.y, -1.0, 1.0)));
-    float lon = degrees(atan2(n.z, n.x));
-    float2 g = abs(frac(float2(lat, lon) / 15.0 + 0.5) - 0.5) * 15.0;
-    float grid = 1.0 - smoothstep(0.4, 0.9, min(g.x, g.y));
-    float3 c = lerp(float3(0.5, 0.0, 0.5), float3(4.0, 4.0, 4.0), grid);
-    // The game scales its lens colour by cb2[2].z (12690 measured) before the
-    // exposure cb1[90].y (1/256): without that gain the pattern is black.
-    float gain = cb2[2].z * cb1[90].y;
-#ifdef BH_SOLID
-    return float4(c * gain, 1.0);
-#else
-    return float4(c * gain, cb1[126].z);
+V vs_main(uint id : SV_VertexID, uint inst : SV_InstanceID) {
+    V o;
+    float2 c = float2((id & 1) ? 1.0 : -1.0, (id & 2) ? 1.0 : -1.0);
+    float4 lens = inst == 0 ? cb1[74] : cb1[75];
+    float radius = inst == 0 ? cb1[77].x : cb1[78].x;
+    float3 L = lens.xyz * cb0[0].xyz + cb0[1].xyz;
+    bool active = radius > 1e-6 && dot(L, L) > 1e-12;
+    float3 d = normalize(L);
+    float h = 10.0 * tan(clamp(radius, 0.0005, 1.2));
+    float3 p = 10.0 * d + (cb1[277].xyz * c.x + cb1[278].xyz * c.y) * h;
+    o.pos = active ? p.x * cb1[270] + p.y * cb1[271] + p.z * cb1[272] + cb1[273] : float4(0, 0, 0, 1);
+    o.uv = c;
+    o.slot = inst;
+    return o;
+}
+#ifndef BH_LEVEL
+#define BH_LEVEL 1.0
 #endif
+float4 ps_main(V i) : SV_Target {
+    float r = length(i.uv);
+    if (r > 1.0) discard;
+    float3 base = i.slot < 0.5 ? float3(1.0, 0.0, 1.0) : float3(0.0, 1.0, 1.0);
+    float rim = smoothstep(0.9, 0.97, r);
+    float mark = (r < 0.25 && (abs(i.uv.x) < 0.02 || abs(i.uv.y) < 0.02)) ? 1.0 : 0.0;
+    float3 col = lerp(base, float3(4.0, 4.0, 4.0), max(rim, mark));
+    return float4(col * BH_LEVEL, 1.0);
 }
 )HLSL";
 
-enum Mode { kOff=0, kTint=1, kSolid=2 };
-// Constant registers copied back about once a second while the lens is
-// replaced, to see what the game feeds it (exposure, opacity, lens params).
-constexpr UINT kCb1Regs=211, kCb2Regs=8;
+enum Mode { kOff=0, kMarker=1 };
+constexpr UINT kCb0Regs=2, kCb1Regs=280;
 struct State {
-    Ptr<ID3D11PixelShader> shader, saved;
-    ID3D11ClassInstance* classes[256]{};
-    UINT count=0;
-    bool engaged=false, failed=false, noted=false;
+    Ptr<ID3D11VertexShader> vs;
+    Ptr<ID3D11PixelShader> ps;
+    Ptr<ID3D11BlendState> blend;
+    Ptr<ID3D11RasterizerState> raster;
+    bool armed=false, failed=false, noted=false;
     unsigned declined=0;         // bits: reasons already logged
-    std::string source;          // text the current shader was compiled from
+    std::string source;          // text the current shaders were compiled from
     FILETIME stamp{};            // of the hot-reload file at that compile
     ULONGLONG lastCheck=0;
-    int compiledMode=-1;         // mode the current shader was compiled for
-    Ptr<ID3D11Buffer> probe1, probe2;   // staging copies of cb1 / cb2
+    Ptr<ID3D11Buffer> probe0, probe1;   // staging copies of VS b0 / b1
     bool probePending=false, probeFailed=false;
     ULONGLONG lastProbe=0;
-    float blendFactor[4]{};
+    void* probeTarget=nullptr;   // the eye target the pending copy was taken on
+    unsigned long long injected=0;
 } state;
 Mode mode=kOff;
 bool configured=false;
@@ -88,89 +91,116 @@ bool readFile(const std::string& path, std::string& out, FILETIME& stamp){
 }
 
 // Pick the source (hot-reload file when set and readable, else the built-in
-// text) and compile when it changed. The file is polled at most once a second.
-void refreshShader(ID3D11DeviceContext* ctx){
+// text) and compile both stages when it changed. Polled at most once a second.
+void refreshShaders(ID3D11DeviceContext* ctx){
     ULONGLONG now=GetTickCount64();
-    const bool modeChanged=state.compiledMode!=static_cast<int>(mode);
-    if(state.shader && !modeChanged && now-state.lastCheck<1000)return;
+    const bool have=state.vs && state.ps;
+    if(have && now-state.lastCheck<1000)return;
     state.lastCheck=now;
     std::string text;FILETIME stamp{};const char* origin="built-in";
     if(!hlslPath.empty()){
         WIN32_FILE_ATTRIBUTE_DATA fa{};
-        if(state.shader && !modeChanged && GetFileAttributesExA(hlslPath.c_str(),GetFileExInfoStandard,&fa) &&
+        if(have && GetFileAttributesExA(hlslPath.c_str(),GetFileExInfoStandard,&fa) &&
            CompareFileTime(&fa.ftLastWriteTime,&state.stamp)==0)return;
         if(readFile(hlslPath,text,stamp))origin="file";
     }
-    if(text.empty())text.assign(kTintHlsl,sizeof(kTintHlsl)-1);
-    if(state.shader && !modeChanged && text==state.source){state.stamp=stamp;return;}
-    // BH_SOLID (mode solid) forces alpha 1; a hot-reload file may use it too.
-    const SwapMacro solid[]={{"BH_SOLID","1"},{nullptr,nullptr}};
-    Ptr<ID3D11PixelShader> made;
-    made.Attach(shaderSwapCompilePs(ctx,text.data(),text.size(),"main","black_hole_lens",
-        mode==kSolid?solid:nullptr,"black hole"));
-    state.source=text;state.stamp=stamp;state.compiledMode=static_cast<int>(mode);
-    if(made){
-        state.shader=made;state.failed=false;
-        Log::get().note("black hole: lens shader compiled from %s%s%s (%s).",origin,
-            *origin=='f'?" ":"",*origin=='f'?hlslPath.c_str():"",mode==kSolid?"solid, alpha 1":"game's alpha");
-    } else if(!state.shader){
-        state.failed=true;   // nothing usable: the game keeps its own shader
-        Log::get().note("black hole: lens shader compile failed (%s); the game's lens is drawn.",origin);
+    if(text.empty())text.assign(kMarkerHlsl,sizeof(kMarkerHlsl)-1);
+    if(have && text==state.source){state.stamp=stamp;return;}
+    Ptr<ID3D11VertexShader> vs;Ptr<ID3D11PixelShader> ps;
+    vs.Attach(shaderSwapCompileVs(ctx,text.data(),text.size(),"vs_main","black_hole_marker_vs",nullptr,"black hole"));
+    if(vs)ps.Attach(shaderSwapCompilePs(ctx,text.data(),text.size(),"ps_main","black_hole_marker_ps",nullptr,"black hole"));
+    state.source=text;state.stamp=stamp;
+    if(vs && ps){
+        state.vs=vs;state.ps=ps;state.failed=false;
+        Log::get().note("black hole: marker shaders compiled from %s%s%s.",origin,
+            *origin=='f'?" ":"",*origin=='f'?hlslPath.c_str():"");
+    } else if(!have){
+        state.failed=true;   // nothing usable: nothing is drawn
+        Log::get().note("black hole: marker shader compile failed (%s); nothing is drawn.",origin);
     } else {
-        Log::get().note("black hole: recompile of %s failed; keeping the previous lens shader.",origin);
+        Log::get().note("black hole: recompile of %s failed; keeping the previous marker shaders.",origin);
     }
 }
 
-// About once a second: copy cb1 and cb2 to staging, and on a later draw map
-// them without waiting and log the registers the lens shader reads. Never
-// stalls the render thread: a copy that is not ready yet is tried next draw.
-void probeConstants(ID3D11DeviceContext* ctx, ID3D11Buffer* cb1, ID3D11Buffer* cb2){
+// The fixed states the marker draws with: opaque, no culling. The depth
+// state stays the game's (the stars': tested, not written).
+bool makeStates(ID3D11DeviceContext* ctx){
+    if(state.blend && state.raster)return true;
+    Ptr<ID3D11Device> dev;ctx->GetDevice(&dev);if(!dev)return false;
+    D3D11_BLEND_DESC bd{};bd.RenderTarget[0].RenderTargetWriteMask=D3D11_COLOR_WRITE_ENABLE_ALL;
+    D3D11_RASTERIZER_DESC rd{};rd.FillMode=D3D11_FILL_SOLID;rd.CullMode=D3D11_CULL_NONE;rd.DepthClipEnable=TRUE;
+    return SUCCEEDED(dev->CreateBlendState(&bd,&state.blend)) && SUCCEEDED(dev->CreateRasterizerState(&rd,&state.raster));
+}
+
+// Where slot `s` lands on screen with these constants, as the marker's VS
+// computes it: normalized device coordinates, or false when behind the eye.
+bool slotNdc(const float* c0, const float* c1, int s, float& x, float& y, float& w){
+    const float* lens=c1+4*(74+s);
+    float L[3];for(int k=0;k<3;++k)L[k]=lens[k]*c0[k]+c0[4+k];
+    float n=std::sqrt(L[0]*L[0]+L[1]*L[1]+L[2]*L[2]);if(n<1e-6f)return false;
+    float p[3];for(int k=0;k<3;++k)p[k]=10.0f*L[k]/n;
+    float clip[4];
+    for(int k=0;k<4;++k)clip[k]=p[0]*c1[4*270+k]+p[1]*c1[4*271+k]+p[2]*c1[4*272+k]+c1[4*273+k];
+    w=clip[3];if(w<=1e-6f)return false;
+    x=clip[0]/w;y=clip[1]/w;return true;
+}
+
+// About once a second: copy VS b0 and b1 to staging, and on a later matched
+// draw map them without waiting and log the lens registers. Never stalls.
+void probeConstants(ID3D11DeviceContext* ctx, ID3D11Buffer* cb0, ID3D11Buffer* cb1, void* target){
     if(state.probeFailed)return;
     if(state.probePending){
-        D3D11_MAPPED_SUBRESOURCE m1{},m2{};
+        D3D11_MAPPED_SUBRESOURCE m0{},m1{};
+        HRESULT h0=ctx->Map(state.probe0.Get(),0,D3D11_MAP_READ,D3D11_MAP_FLAG_DO_NOT_WAIT,&m0);
+        if(h0==DXGI_ERROR_WAS_STILL_DRAWING)return;
+        if(FAILED(h0)){state.probeFailed=true;return;}
         HRESULT h1=ctx->Map(state.probe1.Get(),0,D3D11_MAP_READ,D3D11_MAP_FLAG_DO_NOT_WAIT,&m1);
-        if(h1==DXGI_ERROR_WAS_STILL_DRAWING)return;
-        if(FAILED(h1)){state.probeFailed=true;return;}
-        HRESULT h2=ctx->Map(state.probe2.Get(),0,D3D11_MAP_READ,D3D11_MAP_FLAG_DO_NOT_WAIT,&m2);
-        if(h2==DXGI_ERROR_WAS_STILL_DRAWING){ctx->Unmap(state.probe1.Get(),0);return;}
-        if(FAILED(h2)){ctx->Unmap(state.probe1.Get(),0);state.probeFailed=true;return;}
-        const float* a=static_cast<const float*>(m1.pData);const float* b=static_cast<const float*>(m2.pData);
-        auto r=[](const float* p,int i){return p+4*i;};
-        const float *e=r(a,90),*o=r(a,126),*t=r(a,210);
-        Log::get().note("black hole: probe cb1[90]=(%g %g %g %g) cb1[126]=(%g %g %g %g) cb1[210]=(%g %g %g %g) blend factor=(%g %g %g %g)",
-            e[0],e[1],e[2],e[3],o[0],o[1],o[2],o[3],t[0],t[1],t[2],t[3],
-            state.blendFactor[0],state.blendFactor[1],state.blendFactor[2],state.blendFactor[3]);
-        Log::get().note("black hole: probe cb2[0..4]=(%g %g %g %g)(%g %g %g %g)(%g %g %g %g)(%g %g %g %g)(%g %g %g %g)",
-            b[0],b[1],b[2],b[3],b[4],b[5],b[6],b[7],b[8],b[9],b[10],b[11],b[12],b[13],b[14],b[15],b[16],b[17],b[18],b[19]);
-        ctx->Unmap(state.probe2.Get(),0);ctx->Unmap(state.probe1.Get(),0);
+        if(h1==DXGI_ERROR_WAS_STILL_DRAWING){ctx->Unmap(state.probe0.Get(),0);return;}
+        if(FAILED(h1)){ctx->Unmap(state.probe0.Get(),0);state.probeFailed=true;return;}
+        const float* a=static_cast<const float*>(m0.pData);const float* b=static_cast<const float*>(m1.pData);
+        auto r=[b](int i){return b+4*i;};
+        Log::get().note("black hole: probe target %p cb0=(%g %g %g)(%g %g %g) cb1[72]=(%g %g %g %g) [74]=(%g %g %g %g) [75]=(%g %g %g %g) [76]=(%g %g %g %g)",
+            state.probeTarget,a[0],a[1],a[2],a[4],a[5],a[6],
+            r(72)[0],r(72)[1],r(72)[2],r(72)[3],r(74)[0],r(74)[1],r(74)[2],r(74)[3],
+            r(75)[0],r(75)[1],r(75)[2],r(75)[3],r(76)[0],r(76)[1],r(76)[2],r(76)[3]);
+        Log::get().note("black hole: probe [77]=(%g %g %g %g) [78]=(%g %g %g %g) [79]=(%g %g %g %g) [84]=(%g %g %g %g) [275]=(%g %g %g) [279]=(%g %g %g)",
+            r(77)[0],r(77)[1],r(77)[2],r(77)[3],r(78)[0],r(78)[1],r(78)[2],r(78)[3],
+            r(79)[0],r(79)[1],r(79)[2],r(79)[3],r(84)[0],r(84)[1],r(84)[2],r(84)[3],
+            r(275)[0],r(275)[1],r(275)[2],r(279)[0],r(279)[1],r(279)[2]);
+        for(int s=0;s<2;++s){
+            float x=0,y=0,w=0;
+            if(slotNdc(a,b,s,x,y,w))Log::get().note("black hole: probe slot %d on screen at ndc (%.4f, %.4f), w %.4g; %llu markers drawn so far.",s,x,y,w,state.injected);
+            else Log::get().note("black hole: probe slot %d not in front of the eye (or empty); %llu markers drawn so far.",s,state.injected);
+        }
+        ctx->Unmap(state.probe1.Get(),0);ctx->Unmap(state.probe0.Get(),0);
         state.probePending=false;
         return;
     }
     ULONGLONG now=GetTickCount64();
-    if(now-state.lastProbe<1000 || !cb2)return;
-    D3D11_BUFFER_DESC d2{};cb2->GetDesc(&d2);if(d2.ByteWidth<kCb2Regs*16)return;
-    if(!state.probe1){
+    if(now-state.lastProbe<1000)return;
+    D3D11_BUFFER_DESC d0{},d1{};cb0->GetDesc(&d0);cb1->GetDesc(&d1);
+    if(d0.ByteWidth<kCb0Regs*16 || d1.ByteWidth<kCb1Regs*16)return;
+    if(!state.probe0){
         Ptr<ID3D11Device> dev;ctx->GetDevice(&dev);
         D3D11_BUFFER_DESC sd{};sd.Usage=D3D11_USAGE_STAGING;sd.CPUAccessFlags=D3D11_CPU_ACCESS_READ;
+        sd.ByteWidth=kCb0Regs*16;
+        if(FAILED(dev->CreateBuffer(&sd,nullptr,&state.probe0))){state.probeFailed=true;return;}
         sd.ByteWidth=kCb1Regs*16;
         if(FAILED(dev->CreateBuffer(&sd,nullptr,&state.probe1))){state.probeFailed=true;return;}
-        sd.ByteWidth=kCb2Regs*16;
-        if(FAILED(dev->CreateBuffer(&sd,nullptr,&state.probe2))){state.probeFailed=true;return;}
     }
-    D3D11_BOX b1{0,0,0,kCb1Regs*16,1,1},b2{0,0,0,kCb2Regs*16,1,1};
+    D3D11_BOX b0{0,0,0,kCb0Regs*16,1,1},b1{0,0,0,kCb1Regs*16,1,1};
+    ctx->CopySubresourceRegion(state.probe0.Get(),0,0,0,0,cb0,0,&b0);
     ctx->CopySubresourceRegion(state.probe1.Get(),0,0,0,0,cb1,0,&b1);
-    ctx->CopySubresourceRegion(state.probe2.Get(),0,0,0,0,cb2,0,&b2);
-    Ptr<ID3D11BlendState> bs;UINT mask=0;ctx->OMGetBlendState(&bs,state.blendFactor,&mask);
-    state.lastProbe=now;state.probePending=true;
+    state.lastProbe=now;state.probePending=true;state.probeTarget=target;
 }
 }
 namespace detail{bool g_blackHoleOn=false;}
 void blackHoleConfigure(Config& cfg){
     std::string value=cfg.getString("experimental.black_hole_lens","off");
-    Mode want=value=="tint"?kTint:value=="solid"?kSolid:kOff;
+    Mode want=value=="marker"?kMarker:kOff;
     std::string path=cfg.getString("experimental.black_hole_hlsl","");
     if(!configured || want!=mode || path!=hlslPath)
-        Log::get().note("black hole: lens %s%s%s.",want==kTint?"test tint":want==kSolid?"test tint, opaque":"off (game's own)",
+        Log::get().note("black hole: %s%s%s.",want==kMarker?"test marker on the game's lens slots":"off",
             path.empty()?"":", hot-reload file ",path.c_str());
     if(path!=hlslPath){state.lastCheck=0;state.stamp=FILETIME{};state.source.clear();state.failed=false;}
     configured=true;mode=want;hlslPath=path;
@@ -178,13 +208,12 @@ void blackHoleConfigure(Config& cfg){
 }
 bool blackHoleMatches(char kind,uint32_t count,uint32_t instances){
     return mode!=kOff && !state.failed && blackHoleShape(kind,count,instances) &&
-        bindingShaderHash(BindSlot::Vs)==0x4D516EF05C68FFA5ull &&
-        bindingShaderHash(BindSlot::Ps)==0x147E748F4CD3AE9Aull;
+        bindingShaderHash(BindSlot::Vs)==0x538F3A41816B4707ull;
 }
+// Before the game's draw: only decide whether the marker follows it.
 void blackHoleBegin(ID3D11DeviceContext* ctx){
-    if(!ctx || mode==kOff || state.engaged || ctx->GetType()!=D3D11_DEVICE_CONTEXT_IMMEDIATE)return;
-    // Eye targets only: the same VS also draws into a 256x256 offscreen
-    // target, which this proof of concept leaves to the game.
+    state.armed=false;
+    if(!ctx || mode==kOff || ctx->GetType()!=D3D11_DEVICE_CONTEXT_IMMEDIATE)return;
     ID3D11RenderTargetView* targets[8]{};ctx->OMGetRenderTargets(8,targets,nullptr);
     UINT w=0,h=0;
     if(targets[0]){
@@ -192,27 +221,61 @@ void blackHoleBegin(ID3D11DeviceContext* ctx){
         if(SUCCEEDED(res.As(&tex))){D3D11_TEXTURE2D_DESC td{};tex->GetDesc(&td);w=td.Width;h=td.Height;}
     }
     for(auto* t:targets)if(t)t->Release();
-    // Each reason a matched draw is left to the game is logged once, so a
-    // flight where nothing changes says why.
+    // Each reason a matched draw gets no marker is logged once, so a flight
+    // where nothing shows says why.
     auto decline=[&](unsigned bit,const char* why){
-        if(!(state.declined&bit)){state.declined|=bit;Log::get().note("black hole: matched lens draw left to the game (%ux%u): %s. Logged once.",w,h,why);}
+        if(!(state.declined&bit)){state.declined|=bit;Log::get().note("black hole: lens-slot star draw left alone (%ux%u): %s. Logged once.",w,h,why);}
     };
     if(w<512 || h<512){decline(1,"not an eye target");return;}
-    Ptr<ID3D11ShaderResourceView> depth;ctx->PSGetShaderResources(0,1,&depth);if(!depth){decline(2,"no depth at t0");return;}
-    Ptr<ID3D11Buffer> cb1;ctx->PSGetConstantBuffers(1,1,&cb1);if(!cb1){decline(4,"no cb1");return;}
-    D3D11_BUFFER_DESC cd{};cb1->GetDesc(&cd);if(cd.ByteWidth<211*16){decline(8,"cb1 smaller than 211 registers");return;}
-    refreshShader(ctx);
-    if(!state.shader){decline(16,"no compiled shader");return;}
-    {Ptr<ID3D11Buffer> cb2;ctx->PSGetConstantBuffers(2,1,&cb2);probeConstants(ctx,cb1.Get(),cb2.Get());}
-    state.count=256;ctx->PSGetShader(&state.saved,state.classes,&state.count);
-    ctx->PSSetShader(state.shader.Get(),nullptr,0);state.engaged=true;
-    if(!state.noted){state.noted=true;Log::get().note("black hole: lens draw replaced at %ux%u (first time); original shader restored after each draw.",w,h);}
+    Ptr<ID3D11Buffer> cb0,cb1;ctx->VSGetConstantBuffers(0,1,&cb0);ctx->VSGetConstantBuffers(1,1,&cb1);
+    if(!cb0 || !cb1){decline(2,"VS b0 or b1 not bound");return;}
+    D3D11_BUFFER_DESC d0{},d1{};cb0->GetDesc(&d0);cb1->GetDesc(&d1);
+    if(d0.ByteWidth<kCb0Regs*16 || d1.ByteWidth<kCb1Regs*16){decline(4,"VS b0/b1 smaller than the lens registers");return;}
+    refreshShaders(ctx);
+    if(!state.vs || !state.ps){decline(8,"no compiled marker shaders");return;}
+    if(!makeStates(ctx)){state.failed=true;decline(16,"state creation failed");return;}
+    state.armed=true;
 }
-void blackHoleEnd(ID3D11DeviceContext* ctx){
-    if(!state.engaged)return;
-    ctx->PSSetShader(state.saved.Get(),state.classes,state.count);state.saved.Reset();
-    for(UINT i=0;i<state.count;++i){state.classes[i]->Release();state.classes[i]=nullptr;}
-    state.count=0;state.engaged=false;
+// After the game's draw, its constants and depth state still bound: issue the
+// marker (one instance per lens slot) and put back everything it changed.
+void blackHoleEnd(ID3D11DeviceContext* ctx, BlackHoleDrawInstanced draw){
+    if(!state.armed || !draw)return;
+    state.armed=false;
+    Ptr<ID3D11VertexShader> vs;ID3D11ClassInstance* vsc[256]{};UINT vsn=256;ctx->VSGetShader(&vs,vsc,&vsn);
+    Ptr<ID3D11PixelShader> ps;ID3D11ClassInstance* psc[256]{};UINT psn=256;ctx->PSGetShader(&ps,psc,&psn);
+    Ptr<ID3D11GeometryShader> gs;ID3D11ClassInstance* gsc[256]{};UINT gsn=256;ctx->GSGetShader(&gs,gsc,&gsn);
+    Ptr<ID3D11InputLayout> layout;ctx->IAGetInputLayout(&layout);
+    D3D11_PRIMITIVE_TOPOLOGY topo{};ctx->IAGetPrimitiveTopology(&topo);
+    Ptr<ID3D11BlendState> blend;FLOAT factors[4]{};UINT mask=0;ctx->OMGetBlendState(&blend,factors,&mask);
+    Ptr<ID3D11RasterizerState> raster;ctx->RSGetState(&raster);
+    Ptr<ID3D11Buffer> cb0,cb1;ctx->VSGetConstantBuffers(0,1,&cb0);ctx->VSGetConstantBuffers(1,1,&cb1);
+    ID3D11RenderTargetView* rtv=nullptr;ctx->OMGetRenderTargets(1,&rtv,nullptr);
+    void* target=nullptr;
+    if(rtv){Ptr<ID3D11Resource> res;rtv->GetResource(&res);target=res.Get();rtv->Release();}
+
+    ctx->VSSetShader(state.vs.Get(),nullptr,0);
+    ctx->PSSetShader(state.ps.Get(),nullptr,0);
+    ctx->GSSetShader(nullptr,nullptr,0);
+    ctx->IASetInputLayout(nullptr);
+    ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP);
+    const FLOAT ones[4]={1,1,1,1};
+    ctx->OMSetBlendState(state.blend.Get(),ones,0xFFFFFFFFu);
+    ctx->RSSetState(state.raster.Get());
+    draw(ctx,4,2,0,0);
+    ++state.injected;
+
+    ctx->RSSetState(raster.Get());
+    ctx->OMSetBlendState(blend.Get(),factors,mask);
+    ctx->IASetPrimitiveTopology(topo);
+    ctx->IASetInputLayout(layout.Get());
+    ctx->GSSetShader(gs.Get(),gsc,gsn);
+    ctx->PSSetShader(ps.Get(),psc,psn);
+    ctx->VSSetShader(vs.Get(),vsc,vsn);
+    for(UINT i=0;i<vsn;++i)if(vsc[i])vsc[i]->Release();
+    for(UINT i=0;i<psn;++i)if(psc[i])psc[i]->Release();
+    for(UINT i=0;i<gsn;++i)if(gsc[i])gsc[i]->Release();
+    if(!state.noted){state.noted=true;Log::get().note("black hole: first marker drawn on an eye target, after the game's lens-slot star draw; game state restored after each.");}
+    if(cb0 && cb1)probeConstants(ctx,cb0.Get(),cb1.Get(),target);
 }
 void blackHoleShutdown(){state=State{};}
 }

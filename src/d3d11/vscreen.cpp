@@ -1633,8 +1633,8 @@ enum class DrawVerdict {
     // (target_sharp.h): forwarded through a replacement pixel shader.
     kTargetSharp,
     kNightVision,
-    // The black hole lens sphere (black_hole.h): forwarded through a
-    // replacement pixel shader.
+    // The starfield layer carrying the black hole lens slots (black_hole.h):
+    // forwarded as is, followed by an added marker draw.
     kBlackHole,
     // The intro movie's panel drawn with our constants at VS b2
     // (intro_panel.h): forwarded normally, restored after.
@@ -4074,7 +4074,8 @@ __declspec(noinline) void forwardVerdictEnd(ID3D11DeviceContext* self, DrawVerdi
     case DrawVerdict::kScrim:        scrimEnd(self); break;
     case DrawVerdict::kTargetSharp:  targetSharpEnd(self); break;
     case DrawVerdict::kNightVision:  nightVisionEnd(self); break;
-    case DrawVerdict::kBlackHole:    blackHoleEnd(self); break;
+    // An added draw (not a re-issue of the game's): straight to the runtime, uncounted, as cockpit_glass's overlay.
+    case DrawVerdict::kBlackHole:    blackHoleEnd(self, g_state->realDrawInstanced); break;
     case DrawVerdict::kHolo:         holoEnd(self); break;
     case DrawVerdict::kFssPanel:     fssPanelEnd(self); break;
     case DrawVerdict::kRemlok:       remlokScissorEnd(self); break;

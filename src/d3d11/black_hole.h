@@ -1,37 +1,44 @@
 #pragma once
-// Black hole lens replacement (proof of concept, CapricaXIV fork).
+// Black hole rendering (proof of concept, CapricaXIV fork).
 //
-// Elite draws a black hole's lens as a sphere mesh per eye, into that eye's HDR
-// target, with VS 4D516EF05C68FFA5 / PS 147E748F4CD3AE9A (a 9216-index single
-// instance DrawIndexed): a bump-mapped fake refraction of the system's sky
-// texture. Identified and disassembled on 2026-12-08 (NOTES-faisabilite-VR.md
-// at the workspace root). Because the game draws it once per eye with that
-// eye's projection and depth, swapping its pixel shader is correct in VR by
-// construction.
+// Elite draws no black hole: its starfield vertex shaders (VS 538F3A41816B4707
+// and C0B1ABC2A17BF31B, 12-vertex instanced billboards) pull the background
+// stars towards up to two lens slots in the global constants, VS b1 registers
+// 74 and 75 (direction xyz, strength w), radii in 77.x / 78.x, falloff in 84.
+// Found 2026-12-08 by disassembling every dumped shader; an earlier guess, the
+// sphere VS 4D516EF05C68FFA5 / PS 147E748F4CD3AE9A, turned out to be the
+// companion star's surface (NOTES-faisabilite-VR.md at the workspace root).
 //
-// experimental.black_hole_lens = off | tint
-//   off   the game's own shader (default)
-//   tint  a deliberately visible test shader: proves the hook in both eyes
+// So nothing is replaced: after the game's own lens-slot starfield draw (VS
+// 538F3A41816B4707, a handful of instances) in each eye target, a draw of our
+// own is issued with the game's constants still bound, so it lands where the
+// game's lens is, per eye, behind the cockpit (the stars' depth test).
+//
+// experimental.black_hole_lens = off | marker
+//   off     nothing drawn (default)
+//   marker  a test disc per active lens slot (slot 0 magenta, slot 1 cyan,
+//           white rim and centre cross), sized by the slot's pull radius,
+//           plus a once-a-second log of the lens registers
 // experimental.black_hole_hlsl = <full path to a .hlsl file> (optional)
-//   when set and readable, that file replaces the built-in shader text and is
-//   recompiled whenever it changes on disk (checked about once a second), so the
-//   look can be iterated in game without rebuilding the DLL.
+//   replaces the built-in shader text (entries vs_main and ps_main) and is
+//   recompiled whenever it changes on disk (checked about once a second).
 #include <cstdint>
 struct ID3D11DeviceContext;
 namespace edvr {
 class Config;
+// The runtime's own DrawInstanced, past every hook (vscreen.cpp passes it).
+using BlackHoleDrawInstanced = void(__stdcall*)(ID3D11DeviceContext*, unsigned, unsigned, unsigned, unsigned);
 void blackHoleConfigure(Config&);
 namespace detail { extern bool g_blackHoleOn; }
 // Configured to act at all (the draw gate asks this once a frame).
 inline bool blackHoleWantsDraws() { return detail::g_blackHoleOn; }
-// The draw shape, asked inline before the hash test. The index count is NOT
-// part of it: the sphere has distance LODs (9216 and 36864 indices seen on
-// 2026-12-08), so the two shader hashes identify the draw.
+// The draw shape, asked inline before the hash test: the lens-slot starfield
+// layer is a 12-vertex instanced draw with few instances (2 seen).
 inline bool blackHoleShape(char kind, uint32_t count, uint32_t instances) {
-    return kind == 'X' && count >= 192 && instances == 1;
+    return kind == 'N' && count == 12 && instances >= 1 && instances <= 8;
 }
 bool blackHoleMatches(char kind, uint32_t count, uint32_t instances);
 void blackHoleBegin(ID3D11DeviceContext*);
-void blackHoleEnd(ID3D11DeviceContext*);
+void blackHoleEnd(ID3D11DeviceContext*, BlackHoleDrawInstanced draw);
 void blackHoleShutdown();
 }
