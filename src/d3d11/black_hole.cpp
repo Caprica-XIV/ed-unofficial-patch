@@ -17,9 +17,10 @@ template<class T> using Ptr=Microsoft::WRL::ComPtr<T>;
 // (the global constants) are still bound, and the depth state is the stars'.
 // The game's VS 538F3A41816B4707 places a star at 10 * position, offsets its
 // billboard corners along cb1[277] (right) and cb1[278] (up), and projects
-// with rows cb1[270..273]; a lens slot's direction is
-// normalize(cb1[74 or 75].xyz * cb0[0] + cb0[1]) and its pull radius, a chord
-// on the unit sphere, cb1[77 or 78].x. One instance per slot, a quad each.
+// with rows cb1[270..273]; a lens slot's hole direction is
+// -normalize(cb1[74 or 75].xyz * cb0[0] + cb0[1]) and its radius
+// cb1[77 or 78].x is the hole's angular radius, journal Radius / distance
+// (0.1935 at 67.2 km for 13 171 m). One instance per slot, a quad each.
 const char kMarkerHlsl[] = R"HLSL(
 cbuffer CB0 : register(b0) { float4 cb0[2]; };
 cbuffer CB1 : register(b1) { float4 cb1[280]; };
@@ -35,7 +36,9 @@ V vs_main(uint id : SV_VertexID, uint inst : SV_InstanceID) {
     float radius = inst == 0 ? cb1[77].x : cb1[78].x;
     float3 L = lens.xyz * cb0[0].xyz + cb0[1].xyz;
     bool active = radius > 1e-6 && dot(L, L) > 1e-12;
-    float3 d = normalize(L);
+    // The slot holds the direction away from the hole: the hole is at -L
+    // (flight 2026-12-08 23:52, the marker drew directly behind the pilot).
+    float3 d = -normalize(L);
     float h = 10.0 * tan(clamp(radius, 0.0005, 1.2));
     float3 p = 10.0 * d + (cb1[277].xyz * c.x + cb1[278].xyz * c.y) * h;
     o.pos = active ? p.x * cb1[270] + p.y * cb1[271] + p.z * cb1[272] + cb1[273] : float4(0, 0, 0, 1);
@@ -138,7 +141,7 @@ bool slotNdc(const float* c0, const float* c1, int s, float& x, float& y, float&
     const float* lens=c1+4*(74+s);
     float L[3];for(int k=0;k<3;++k)L[k]=lens[k]*c0[k]+c0[4+k];
     float n=std::sqrt(L[0]*L[0]+L[1]*L[1]+L[2]*L[2]);if(n<1e-6f)return false;
-    float p[3];for(int k=0;k<3;++k)p[k]=10.0f*L[k]/n;
+    float p[3];for(int k=0;k<3;++k)p[k]=-10.0f*L[k]/n;   // the hole is at -L (see the VS)
     float clip[4];
     for(int k=0;k<4;++k)clip[k]=p[0]*c1[4*270+k]+p[1]*c1[4*271+k]+p[2]*c1[4*272+k]+c1[4*273+k];
     w=clip[3];if(w<=1e-6f)return false;
