@@ -9,15 +9,15 @@
 // sphere VS 4D516EF05C68FFA5 / PS 147E748F4CD3AE9A, turned out to be the
 // companion star's surface (NOTES-faisabilite-VR.md at the workspace root).
 //
-// So nothing is replaced: after the game's own lens-slot starfield draw (VS
-// 538F3A41816B4707, a handful of instances) in each eye target, a draw of our
-// own is issued with the game's constants still bound, so it lands where the
-// game's lens is, per eye, behind the cockpit (the stars' depth test).
+// So nothing is replaced: after the game's main starfield draw (VS
+// C0B1ABC2A17BF31B) in each eye target, a draw of our own is issued with the
+// game's constants still bound, so it lands where the game's lens is, per
+// eye, behind the cockpit (the stars' depth test).
 //
 // experimental.black_hole_lens = off | marker
 //   off     nothing drawn (default)
-//   marker  a test disc per active lens slot (slot 0 magenta, slot 1 cyan,
-//           white rim and centre cross), sized by the slot's pull radius,
+//   marker  two test discs for lens slot 0, at +L (magenta) and -L (cyan),
+//           with a white rim and centre cross, sized by the hole's angle,
 //           plus a log of the lens registers four times a second
 // experimental.black_hole_hlsl = <full path to a .hlsl file> (optional)
 //   replaces the built-in shader text (entries vs_main and ps_main) and is
@@ -32,10 +32,11 @@ void blackHoleConfigure(Config&);
 namespace detail { extern bool g_blackHoleOn; }
 // Configured to act at all (the draw gate asks this once a frame).
 inline bool blackHoleWantsDraws() { return detail::g_blackHoleOn; }
-// The draw shape, asked inline before the hash test: the lens-slot starfield
-// layer is a 12-vertex instanced draw with few instances (2 seen).
+// The draw shape, asked inline before the hash test: the main starfield layer
+// (VS C0B1ABC2A17BF31B) is a 12-vertex instanced draw, one instance a star
+// (5246 seen).
 inline bool blackHoleShape(char kind, uint32_t count, uint32_t instances) {
-    return kind == 'N' && count == 12 && instances >= 1 && instances <= 8;
+    return kind == 'N' && count == 12 && instances >= 1;
 }
 bool blackHoleMatches(char kind, uint32_t count, uint32_t instances);
 void blackHoleBegin(ID3D11DeviceContext*);
