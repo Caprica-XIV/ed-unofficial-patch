@@ -42,6 +42,11 @@ template<class T> using Ptr=Microsoft::WRL::ComPtr<T>;
 const char kHoleHlsl[] = R"HLSL(
 cbuffer CB0 : register(b0) { float4 cb0[2]; };
 cbuffer CB1 : register(b1) { float4 cb1[280]; };
+// The game's projection rows and camera basis sit one register lower since
+// game build 337337 (2026-12-09 update): BH_HI is -1 there, 0 before.
+#ifndef BH_HI
+#define BH_HI 0
+#endif
 #ifndef BH_RING
 #define BH_RING 1.0
 #endif
@@ -144,9 +149,9 @@ V vs_main(uint id : SV_VertexID, uint inst : SV_InstanceID) {
     float3 L = (inst == 0 ? cb1[74].xyz : cb1[75].xyz) * cb0[0].xyz + cb0[1].xyz;
     bool active = theta > 1e-6 && dot(L, L) > 1e-12;
     float3 d = normalize(lensToView(normalize(L)));
-    float3 r0 = float3(cb1[270].x, cb1[271].x, cb1[272].x);
-    float3 r1 = float3(cb1[270].y, cb1[271].y, cb1[272].y);
-    float3 r2 = float3(cb1[270].w, cb1[271].w, cb1[272].w);
+    float3 r0 = float3(cb1[270 + BH_HI].x, cb1[271 + BH_HI].x, cb1[272 + BH_HI].x);
+    float3 r1 = float3(cb1[270 + BH_HI].y, cb1[271 + BH_HI].y, cb1[272 + BH_HI].y);
+    float3 r2 = float3(cb1[270 + BH_HI].w, cb1[271 + BH_HI].w, cb1[272 + BH_HI].w);
 #ifdef BH_MARKER
     float edge = clamp(theta, 0.0005, 1.2);
     float outer = edge;
@@ -160,14 +165,14 @@ V vs_main(uint id : SV_VertexID, uint inst : SV_InstanceID) {
     bool full = reach > 1.2;
     float outer = full ? 3.2 : reach;
 #endif
-    float3 u = normalize(cb1[277].xyz - d * dot(d, cb1[277].xyz));
-    float3 w = cb1[278].xyz - d * dot(d, cb1[278].xyz);
+    float3 u = normalize(cb1[277 + BH_HI].xyz - d * dot(d, cb1[277 + BH_HI].xyz));
+    float3 w = cb1[278 + BH_HI].xyz - d * dot(d, cb1[278 + BH_HI].xyz);
     float3 v = normalize(w - u * dot(u, w));
 #ifdef BH_MARKER
     float t = tan(outer);
     float3 ray = d + (u * c.x + v * c.y) * t;
     float3 p = 10.0 * ray;
-    o.pos = active ? p.x * cb1[270] + p.y * cb1[271] + p.z * cb1[272] + cb1[273] : float4(0, 0, 0, 1);
+    o.pos = active ? p.x * cb1[270 + BH_HI] + p.y * cb1[271 + BH_HI] + p.z * cb1[272 + BH_HI] + cb1[273 + BH_HI] : float4(0, 0, 0, 1);
 #else
     float3 ray, p;
     if (full) {
@@ -177,12 +182,12 @@ V vs_main(uint id : SV_VertexID, uint inst : SV_InstanceID) {
         float3 m0 = cross(r1, r2), m1 = cross(r2, r0), m2 = cross(r0, r1);
         ray = (c.x * m0 + c.y * m1 + m2) / dot(r0, m0);
         // The stars' depth for a straight-ahead direction (their z is constant, w ~ 10).
-        o.pos = active ? float4(c.x, c.y, cb1[273].z / 10.0, 1.0) : float4(0, 0, 0, 1);
+        o.pos = active ? float4(c.x, c.y, cb1[273 + BH_HI].z / 10.0, 1.0) : float4(0, 0, 0, 1);
     } else {
         float t = tan(outer);
         ray = d + (u * c.x + v * c.y) * t;
         p = 10.0 * ray;
-        o.pos = active ? p.x * cb1[270] + p.y * cb1[271] + p.z * cb1[272] + cb1[273] : float4(0, 0, 0, 1);
+        o.pos = active ? p.x * cb1[270 + BH_HI] + p.y * cb1[271 + BH_HI] + p.z * cb1[272 + BH_HI] + cb1[273 + BH_HI] : float4(0, 0, 0, 1);
     }
 #endif
     o.ray = ray;
@@ -301,7 +306,8 @@ float4 ps_main(V i) : SV_Target {
     float3 base = i.slot < 0.5 ? float3(1.0, 0.0, 1.0) : float3(0.0, 1.0, 1.0);
     float rim = smoothstep(0.9, 0.97, r);
     float2 q = float2(dot(dir, i.eu), dot(dir, i.ev)) / (dot(dir, i.d) * tan(i.edge));
-    float mark = (r < 0.25 && (abs(q.x) < 0.02 || abs(q.y) < 0.02)) ? 1.0 : 0.0;
+)HLSL"
+R"HLSL(    float mark = (r < 0.25 && (abs(q.x) < 0.02 || abs(q.y) < 0.02)) ? 1.0 : 0.0;
     return float4(lerp(base, float3(4.0, 4.0, 4.0), max(rim, mark)), 1.0);
 #else
     float a = i.edge;
@@ -309,8 +315,7 @@ float4 ps_main(V i) : SV_Target {
 #ifdef BH_DEPTH
     if (sceneDepth.Load(int3(i.pos.xy, 0)) < BH_SCENE_NEAR) discard;   // a ship or a station in front
 #endif
-)HLSL"
-R"HLSL(    float shadow = 1.0 - smoothstep(a - px, a + px, ang);
+    float shadow = 1.0 - smoothstep(a - px, a + px, ang);
     float x = (ang - a * 1.012) / (a * 0.012 + px);     // the photon ring
     float ring = exp(-x * x);
     // Stand-in for lensed light: a soft shoulder plus a long power-law tail.
@@ -372,7 +377,18 @@ R"HLSL(    float shadow = 1.0 - smoothstep(a - px, a + px, ang);
 )HLSL";
 
 enum Mode { kOff=0, kMarker=1, kShadow=2 };
-constexpr UINT kCb0Regs=2, kCb1Regs=280;
+// Game build 337337 (Steam update of 2026-12-09) dropped one register of the
+// global constants between cb1[211] and cb1[269]: the projection rows and the
+// camera basis moved down by one (old 270..279 are 269..278), and the shaders
+// that read them were recompiled under new hashes. The lens registers
+// (cb1[64..66], [74..79]) did not move. Both builds are recognised by the
+// starfield's VS hash; hiShift is the move (0 or -1), passed to the shader
+// as BH_HI.
+constexpr uint64_t kStarfieldVs334925=0xC0B1ABC2A17BF31Bull, kStarfieldVs337337=0x8D086FDD7F5BE29Bull;
+constexpr uint64_t kQuadAVs337337=0x0A190932D6A6975Bull, kQuadBVs337337=0x1F148B1E2B0E3584ull,
+                   kRingVs337337=0x3424B5F5874AD629ull, kInstancedPs337337=0xEBA3FAA76D616AB6ull;
+int hiShift=0;
+constexpr UINT kCb0Regs=2, kCb1Regs=279;   // read up to old cb1[278], the camera's up: present in both builds
 struct State {
     Ptr<ID3D11VertexShader> vs;
     Ptr<ID3D11PixelShader> ps, psDepth, psOcc;
@@ -383,6 +399,7 @@ struct State {
     uint32_t lookRevision=0;           // of the values in it
     uint64_t lookFrame=~0ull;          // the frame the look was last ticked in
     int compiledMode=-1;         // the mode the current shaders were compiled for
+    int compiledHi=1;            // the hiShift they were compiled for
     bool armed=false, failed=false, noted=false;
     unsigned declined=0;         // bits: reasons already logged
     std::string source;          // text the current shaders were compiled from
@@ -414,7 +431,7 @@ bool readFile(const std::string& path, std::string& out, FILETIME& stamp){
 void refreshShaders(ID3D11DeviceContext* ctx){
     ULONGLONG now=GetTickCount64();
     const bool have=state.vs && state.ps;
-    const bool modeChanged=state.compiledMode!=static_cast<int>(mode);
+    const bool modeChanged=state.compiledMode!=static_cast<int>(mode) || state.compiledHi!=hiShift;
     if(have && !modeChanged && now-state.lastCheck<1000)return;
     state.lastCheck=now;
     std::string text;FILETIME stamp{};const char* origin="built-in";
@@ -427,24 +444,26 @@ void refreshShaders(ID3D11DeviceContext* ctx){
     if(text.empty())text.assign(kHoleHlsl,sizeof(kHoleHlsl)-1);
     if(have && !modeChanged && text==state.source){state.stamp=stamp;return;}
     // BH_MARKER selects the test disc; without it, the shadow and the ring.
-    const SwapMacro marker[]={{"BH_MARKER","1"},{nullptr,nullptr}};
-    const SwapMacro* macros=mode==kMarker?marker:nullptr;
+    const char* hi=hiShift<0?"-1":"0";
+    const SwapMacro marker[]={{"BH_MARKER","1"},{"BH_HI",hi},{nullptr,nullptr}};
+    const SwapMacro plain[]={{"BH_HI",hi},{nullptr,nullptr}};
+    const SwapMacro* macros=mode==kMarker?marker:plain;
     Ptr<ID3D11VertexShader> vs;Ptr<ID3D11PixelShader> ps,psDepth,psOcc;
     vs.Attach(shaderSwapCompileVs(ctx,text.data(),text.size(),"vs_main","black_hole_vs",macros,"black hole"));
     if(vs)ps.Attach(shaderSwapCompilePs(ctx,text.data(),text.size(),"ps_main","black_hole_ps",macros,"black hole"));
     // After the star: tested against its depth copy (BH_DEPTH), and the
     // re-cover for a late star pass (BH_OCCLUDE). Either may be missing.
     if(vs && ps && mode==kShadow){
-        const SwapMacro depth[]={{"BH_DEPTH","1"},{nullptr,nullptr}};
-        const SwapMacro occ[]={{"BH_DEPTH","1"},{"BH_OCCLUDE","1"},{nullptr,nullptr}};
+        const SwapMacro depth[]={{"BH_DEPTH","1"},{"BH_HI",hi},{nullptr,nullptr}};
+        const SwapMacro occ[]={{"BH_DEPTH","1"},{"BH_OCCLUDE","1"},{"BH_HI",hi},{nullptr,nullptr}};
         psDepth.Attach(shaderSwapCompilePs(ctx,text.data(),text.size(),"ps_main","black_hole_ps_depth",depth,"black hole"));
         psOcc.Attach(shaderSwapCompilePs(ctx,text.data(),text.size(),"ps_main","black_hole_ps_occlude",occ,"black hole"));
     }
-    state.source=text;state.stamp=stamp;state.compiledMode=static_cast<int>(mode);
+    state.source=text;state.stamp=stamp;state.compiledMode=static_cast<int>(mode);state.compiledHi=hiShift;
     if(vs && ps){
         state.vs=vs;state.ps=ps;state.psDepth=psDepth;state.psOcc=psOcc;state.failed=false;
-        Log::get().note("black hole: %s shaders compiled from %s%s%s.",mode==kMarker?"marker":"shadow",origin,
-            *origin=='f'?" ":"",*origin=='f'?hlslPath.c_str():"");
+        Log::get().note("black hole: %s shaders compiled from %s%s%s, for game build %s.",mode==kMarker?"marker":"shadow",origin,
+            *origin=='f'?" ":"",*origin=='f'?hlslPath.c_str():"",hiShift<0?"337337 (camera registers one lower)":"334925");
     } else if(!have){
         state.failed=true;   // nothing usable: nothing is drawn
         Log::get().note("black hole: shader compile failed (%s); nothing is drawn.",origin);
@@ -480,7 +499,8 @@ bool slotNdc(const float* c0, const float* c1, int s, float& x, float& y, float&
     float m=std::sqrt(R[0]*R[0]+R[1]*R[1]+R[2]*R[2]);if(m<1e-6f)return false;
     float p[3];for(int k=0;k<3;++k)p[k]=10.0f*R[k]/m;
     float clip[4];
-    for(int k=0;k<4;++k)clip[k]=p[0]*c1[4*270+k]+p[1]*c1[4*271+k]+p[2]*c1[4*272+k]+c1[4*273+k];
+    const int v=4*(270+hiShift);
+    for(int k=0;k<4;++k)clip[k]=p[0]*c1[v+k]+p[1]*c1[v+4+k]+p[2]*c1[v+8+k]+c1[v+12+k];
     w=clip[3];if(w<=1e-6f)return false;
     x=clip[0]/w;y=clip[1]/w;return true;
 }
@@ -498,23 +518,23 @@ void probeConstants(ID3D11DeviceContext* ctx, ID3D11Buffer* cb0, ID3D11Buffer* c
         if(h1==DXGI_ERROR_WAS_STILL_DRAWING){ctx->Unmap(state.probe0.Get(),0);return;}
         if(FAILED(h1)){ctx->Unmap(state.probe0.Get(),0);state.probeFailed=true;return;}
         const float* a=static_cast<const float*>(m0.pData);const float* b=static_cast<const float*>(m1.pData);
-        auto r=[b](int i){return b+4*i;};
+        auto r=[b](int i){return b+4*(i>=270?i+hiShift:i);};   // the old build's numbers
         Log::get().note("black hole: probe target %p cb0=(%g %g %g)(%g %g %g) cb1[72]=(%g %g %g %g) [74]=(%g %g %g %g) [75]=(%g %g %g %g) [76]=(%g %g %g %g)",
             state.probeTarget,a[0],a[1],a[2],a[4],a[5],a[6],
             r(72)[0],r(72)[1],r(72)[2],r(72)[3],r(74)[0],r(74)[1],r(74)[2],r(74)[3],
             r(75)[0],r(75)[1],r(75)[2],r(75)[3],r(76)[0],r(76)[1],r(76)[2],r(76)[3]);
-        Log::get().note("black hole: probe [77]=(%g %g %g %g) [78]=(%g %g %g %g) [79]=(%g %g %g %g) [84]=(%g %g %g %g) [275]=(%g %g %g) [279]=(%g %g %g)",
+        Log::get().note("black hole: probe [77]=(%g %g %g %g) [78]=(%g %g %g %g) [79]=(%g %g %g %g) [84]=(%g %g %g %g) [275]=(%g %g %g) [278]=(%g %g %g)",
             r(77)[0],r(77)[1],r(77)[2],r(77)[3],r(78)[0],r(78)[1],r(78)[2],r(78)[3],
             r(79)[0],r(79)[1],r(79)[2],r(79)[3],r(84)[0],r(84)[1],r(84)[2],r(84)[3],
-            r(275)[0],r(275)[1],r(275)[2],r(279)[0],r(279)[1],r(279)[2]);
+            r(275)[0],r(275)[1],r(275)[2],r(278)[0],r(278)[1],r(278)[2]);
         // The eye's projection rows and camera basis, so a pixel of an eye
         // dump taken at this moment can be turned back into a direction.
         Log::get().note("black hole: probe vp [270]=(%.7g %.7g %.7g %.7g) [271]=(%.7g %.7g %.7g %.7g) [272]=(%.7g %.7g %.7g %.7g) [273]=(%.7g %.7g %.7g %.7g)",
             r(270)[0],r(270)[1],r(270)[2],r(270)[3],r(271)[0],r(271)[1],r(271)[2],r(271)[3],
             r(272)[0],r(272)[1],r(272)[2],r(272)[3],r(273)[0],r(273)[1],r(273)[2],r(273)[3]);
-        Log::get().note("black hole: probe basis [277]=(%.7g %.7g %.7g %.7g) [278]=(%.7g %.7g %.7g %.7g) [279]=(%.7g %.7g %.7g %.7g) [125]=(%.7g %.7g %.7g %.7g) [74]=(%.7g %.7g %.7g)",
+        Log::get().note("black hole: probe basis [277]=(%.7g %.7g %.7g %.7g) [278]=(%.7g %.7g %.7g %.7g) [276]=(%.7g %.7g %.7g %.7g) [125]=(%.7g %.7g %.7g %.7g) [74]=(%.7g %.7g %.7g)",
             r(277)[0],r(277)[1],r(277)[2],r(277)[3],r(278)[0],r(278)[1],r(278)[2],r(278)[3],
-            r(279)[0],r(279)[1],r(279)[2],r(279)[3],r(125)[0],r(125)[1],r(125)[2],r(125)[3],
+            r(276)[0],r(276)[1],r(276)[2],r(276)[3],r(125)[0],r(125)[1],r(125)[2],r(125)[3],
             r(74)[0],r(74)[1],r(74)[2]);
         Log::get().note("black hole: probe lens rotation [64]=(%.7g %.7g %.7g) [65]=(%.7g %.7g %.7g) [66]=(%.7g %.7g %.7g)",
             r(64)[0],r(64)[1],r(64)[2],r(65)[0],r(65)[1],r(65)[2],r(66)[0],r(66)[1],r(66)[2]);
@@ -558,8 +578,16 @@ void blackHoleConfigure(Config& cfg){
     detail::g_blackHoleOn=mode!=kOff;
 }
 bool blackHoleMatches(char kind,uint32_t count,uint32_t instances){
-    return mode!=kOff && !state.failed && blackHoleShape(kind,count,instances) &&
-        bindingShaderHash(BindSlot::Vs)==0xC0B1ABC2A17BF31Bull;
+    if(mode==kOff || state.failed || !blackHoleShape(kind,count,instances))return false;
+    const uint64_t vs=bindingShaderHash(BindSlot::Vs);
+    if(vs!=kStarfieldVs334925 && vs!=kStarfieldVs337337)return false;
+    const int shift=vs==kStarfieldVs337337?-1:0;
+    if(shift!=hiShift){
+        hiShift=shift;
+        Log::get().note("black hole: starfield of game build %s; the camera registers are read %s.",
+            shift<0?"337337":"334925",shift<0?"one lower (cb1[269..277])":"at cb1[270..278]");
+    }
+    return true;
 }
 // Before the game's draw: only decide whether the marker follows it.
 void blackHoleBegin(ID3D11DeviceContext* ctx){
@@ -619,14 +647,18 @@ Eye* eyeFor(void* target,bool create){
 // I instanced, A and B the halo quads, C the arcs, R the ring; 0 for none.
 char starRole(uint64_t vs){
     uint64_t want=0;char role=0;
+    // Build 337337 recompiled the halos' and the ring's VS and the instanced
+    // pass's PS (they read the moved registers); the rest kept their hashes.
+    uint64_t alt=0;
     if(vs==kFlatStarSurfaceVs){want=kFlatStarSurfacePs;role='S';}
-    else if(vs==kFlatStarInstancedVs){want=kFlatStarInstancedPs;role='I';}
-    else if(vs==kFlatStarQuadAVs){want=kFlatStarQuadAPs;role='A';}
-    else if(vs==kFlatStarQuadBVs){want=kFlatStarQuadBPs;role='B';}
+    else if(vs==kFlatStarInstancedVs){want=kFlatStarInstancedPs;alt=kInstancedPs337337;role='I';}
+    else if(vs==kFlatStarQuadAVs || vs==kQuadAVs337337){want=kFlatStarQuadAPs;role='A';}
+    else if(vs==kFlatStarQuadBVs || vs==kQuadBVs337337){want=kFlatStarQuadBPs;role='B';}
     else if(vs==kFlatStarArcsVs){want=kFlatStarArcsPs;role='C';}
-    else if(vs==kFlatStarRingVs){want=kFlatStarRingPs;role='R';}
+    else if(vs==kFlatStarRingVs || vs==kRingVs337337){want=kFlatStarRingPs;role='R';}
     else return 0;
-    return bindingShaderHash(BindSlot::Ps)==want?role:0;
+    const uint64_t ps=bindingShaderHash(BindSlot::Ps);
+    return ps==want || (alt && ps==alt)?role:0;
 }
 bool copyConstants(ID3D11DeviceContext* ctx,Eye& e,ID3D11Buffer* cb0,ID3D11Buffer* cb1){
     if(!e.c0 || !e.c1){
