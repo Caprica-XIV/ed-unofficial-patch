@@ -6,6 +6,7 @@
 #include <cmath>
 #include <string>
 #include "binding_shadow.h"
+#include "black_hole_params.h"
 #include "flat_star_glow_math.h"
 #include "shader_swap.h"
 #include "../common/config.h"
@@ -89,6 +90,16 @@ cbuffer CB1 : register(b1) { float4 cb1[280]; };
 #ifndef BH_WEAK_B
 #define BH_WEAK_B 40.0
 #endif
+// The hole's own disk, from the game's journal or a test preset (b3, bound by
+// the draw): x gain, y inner and z outer radius (rs), w colour scale; look.x
+// the halo, look.w 1 when set. Unset (all zero), the macros above apply.
+cbuffer BHP : register(b3) { float4 bhDisk; float4 bhLook; };
+#define BH_LIVE (bhLook.w > 0.5)
+#define DISK_GAIN (BH_LIVE ? bhDisk.x : BH_DISK)
+#define DISK_IN (BH_LIVE ? bhDisk.y : BH_DISK_IN)
+#define DISK_OUT (BH_LIVE ? bhDisk.z : BH_DISK_OUT)
+#define DISK_HUE (BH_LIVE ? bhDisk.w : 1.0)
+#define HALO_GAIN (BH_LIVE ? bhLook.x : BH_HALO)
 #ifdef BH_DEPTH
 // The companion star's copy of the eye's linear depth (metres; the sky is far
 // past the star). Bound when the draw follows the star's passes.
@@ -143,7 +154,7 @@ V vs_main(uint id : SV_VertexID, uint inst : SV_InstanceID) {
     float s = 2.5980762 * theta * sqrt(saturate(1.0 - theta));
     float edge = theta >= 1.0 ? 1.5 : asin(min(s, 0.9999));
     float reach = edge * 4.0;                          // the halo fades to zero before this
-    if (BH_DISK > 0) reach = max(reach, atan(1.4 * BH_DISK_OUT * theta) + 0.15);
+    if (DISK_GAIN > 0) reach = max(reach, atan(1.4 * DISK_OUT * theta) + 0.15);
     if (BH_SKY > 0) reach = max(reach, 2.0 * theta / BH_SKY_PIXEL);   // where the sky still moves
     // Past ~70 degrees the quad would cut what it draws: cover the whole eye.
     bool full = reach > 1.2;
@@ -210,7 +221,7 @@ void traceRay(V i, float3 dir, float psi, inout float3 col, inout float trans, o
     float lq = length(across);
     if (th >= 0.9 || lq < 1e-6) return;
     float b = lq / (th * sqrt(1.0 - th));               // impact parameter, rs
-    if (b > BH_WEAK_B && b > 2.0 * BH_DISK_OUT) {
+    if (b > BH_WEAK_B && b > 2.0 * DISK_OUT) {
         // Far from the hole: no disk in reach, and the weak-field bending
         // (2 rs/b + 15 pi rs^2 / 16 b^2, the share past the eye for an eye at D).
         if (!kNeedSky) return;
@@ -228,7 +239,7 @@ void traceRay(V i, float3 dir, float psi, inout float3 col, inout float trans, o
     float du = th * sqrt(1.0 - th) * cpsi / lq;         // cot of the static observer's angle psi
     float ph = 0.0, gPrev = n1;
     float rimFade = 1.0 - smoothstep(i.outer * 0.85, i.outer, psi);
-    const float farU = 1.0 / (1.5 * BH_DISK_OUT);
+    const float farU = 1.0 / (1.5 * DISK_OUT);
     [loop] for (int k = 0; k < BH_DISK_STEPS; k++) {
         float h = (kNeedSky && u < farU) ? BH_SKY_STEP : BH_DISK_STEP;
         float dh = du + 0.5 * h * (-u + 1.5 * u * u);
@@ -238,11 +249,11 @@ void traceRay(V i, float3 dir, float psi, inout float3 col, inout float trans, o
         float sn, cs;
         sincos(phn, sn, cs);
         float gN = cs * n1 + sn * n2;
-        if (BH_DISK > 0 && gPrev * gN <= 0.0 && gPrev != gN) {
+        if (DISK_GAIN > 0 && gPrev * gN <= 0.0 && gPrev != gN) {
             float f = gPrev / (gPrev - gN);
             float uh = lerp(u, un, f);
             float r = uh > 0.0 ? 1.0 / uh : 1e9;
-            if (r > BH_DISK_IN && r < BH_DISK_OUT) {
+            if (r > DISK_IN && r < DISK_OUT) {
                 float sh, ch;
                 sincos(ph + f * h, sh, ch);
                 float3 er = ch * e1 + sh * e2;
@@ -253,15 +264,15 @@ void traceRay(V i, float3 dir, float psi, inout float3 col, inout float trans, o
                 float beta = min(sqrt(0.5 / (r - 1.0)), 0.99);
                 float gam = rsqrt(1.0 - beta * beta);
                 float g = sqrt((1.0 - uh) / (1.0 - th)) / (gam * (1.0 - beta * dot(vh, kv)));
-                float x = r / BH_DISK_IN;
+                float x = r / DISK_IN;
                 float F = max((1.0 - rsqrt(x)) / (x * x * x), 0.0) / 0.0567;   // thin-disk flux, peak 1
                 float lr = log(r);
                 float az = atan2(dot(er, b2), dot(er, i.b1));
                 float tex = 0.82 + 0.10 * sin(38.0 * lr + 2.0 * az) + 0.08 * sin(97.0 * lr - 3.0 * az);
-                float fade = smoothstep(BH_DISK_OUT, BH_DISK_OUT * 0.6, r) * smoothstep(BH_DISK_IN, BH_DISK_IN * 1.06, r);
+                float fade = smoothstep(DISK_OUT, DISK_OUT * 0.6, r) * smoothstep(DISK_IN, DISK_IN * 1.06, r);
                 float al = BH_DISK_OPACITY * fade * rimFade;
                 float g2 = g * g;
-                col += trans * al * diskColour(sqrt(sqrt(F)) * g) * (BH_DISK * F * g2 * g2 * tex);
+                col += trans * al * diskColour(sqrt(sqrt(F)) * g * DISK_HUE) * (DISK_GAIN * F * g2 * g2 * tex);
                 trans *= 1.0 - al;
                 if (trans < 0.01) break;
             }
@@ -277,7 +288,7 @@ void traceRay(V i, float3 dir, float psi, inout float3 col, inout float trans, o
         }
         u = un; du = dun; ph = phn; gPrev = gN;
         if (u >= 1.0) break;                                            // fell in
-        if (!kNeedSky && du < 0.0 && u * BH_DISK_OUT < 1.0) break;      // outbound past the disk
+        if (!kNeedSky && du < 0.0 && u * DISK_OUT < 1.0) break;      // outbound past the disk
     }
 }
 float4 ps_main(V i) : SV_Target {
@@ -298,7 +309,8 @@ float4 ps_main(V i) : SV_Target {
 #ifdef BH_DEPTH
     if (sceneDepth.Load(int3(i.pos.xy, 0)) < BH_SCENE_NEAR) discard;   // a ship or a station in front
 #endif
-    float shadow = 1.0 - smoothstep(a - px, a + px, ang);
+)HLSL"
+R"HLSL(    float shadow = 1.0 - smoothstep(a - px, a + px, ang);
     float x = (ang - a * 1.012) / (a * 0.012 + px);     // the photon ring
     float ring = exp(-x * x);
     // Stand-in for lensed light: a soft shoulder plus a long power-law tail.
@@ -306,17 +318,17 @@ float4 ps_main(V i) : SV_Target {
     float halo = ang > a ? 0.6 * exp(-(ang - a) / (a * 0.45)) + 0.4 * rr * rr * rr : 0.0;
     float hr = min(a * 4.0, 1.5);                      // the halo's own reach, whatever covers the eye
     halo *= 1.0 - smoothstep(lerp(a, hr, 0.35), hr, ang);
-    float glow = ring * BH_RING + halo * BH_HALO;
+    float glow = ring * BH_RING + halo * HALO_GAIN;
     float3 disk = float3(0.0, 0.0, 0.0);
     float trans = 1.0;
     float3 esc = dir;
     float escaped = 0.0;
 #ifdef BH_OCCLUDE
     // Only the shadow and the disk are drawn again: nothing past their reach is traced.
-    float diskReach = BH_DISK > 0 ? atan(1.4 * BH_DISK_OUT * i.theta) + 0.15 : 0.0;
+    float diskReach = DISK_GAIN > 0 ? atan(1.4 * DISK_OUT * i.theta) + 0.15 : 0.0;
     if (ang > max(a + 2.0 * px, diskReach)) discard;
 #endif
-    if (BH_DISK > 0 || kNeedSky) traceRay(i, dir, ang, disk, trans, esc, escaped);
+    if (DISK_GAIN > 0 || kNeedSky) traceRay(i, dir, ang, disk, trans, esc, escaped);
     // One-level dither so a video encoder does not band the soft gradients.
     float dz = (frac(52.9829189 * frac(dot(i.pos.xy, float2(0.06711056, 0.00583715)))) - 0.5) / 255.0;
     float3 back = float3(1.0, 0.86, 0.68) * max(glow + dz * step(1e-3, glow), 0.0) * (1.0 - shadow);
@@ -367,6 +379,9 @@ struct State {
     Ptr<ID3D11BlendState> blendOpaque, blendPremul;
     Ptr<ID3D11RasterizerState> raster;
     Ptr<ID3D11SamplerState> sampler;   // linear, clamped: the bent sky
+    Ptr<ID3D11Buffer> look;            // b3: the disk and halo (black_hole_params.h)
+    uint32_t lookRevision=0;           // of the values in it
+    uint64_t lookFrame=~0ull;          // the frame the look was last ticked in
     int compiledMode=-1;         // the mode the current shaders were compiled for
     bool armed=false, failed=false, noted=false;
     unsigned declined=0;         // bits: reasons already logged
@@ -666,6 +681,22 @@ bool copySky(ID3D11DeviceContext* ctx,Eye& e){
     ctx->CopySubresourceRegion(e.sky.Get(),0,0,0,0,tex.Get(),D3D11CalcSubresource(mip,slice,td.MipLevels),nullptr);
     return true;
 }
+// The journal's or a preset's disk and halo into b3, when they changed. Zeros
+// (no look) leave the shader on its built-in values.
+void updateLook(ID3D11DeviceContext* ctx){
+    const BlackHoleLook& k=blackHoleLookTick();
+    if(!state.look){
+        Ptr<ID3D11Device> dev;ctx->GetDevice(&dev);if(!dev)return;
+        D3D11_BUFFER_DESC bd{};bd.ByteWidth=32;bd.Usage=D3D11_USAGE_DEFAULT;bd.BindFlags=D3D11_BIND_CONSTANT_BUFFER;
+        const float zero[8]{};D3D11_SUBRESOURCE_DATA init{zero,0,0};
+        if(FAILED(dev->CreateBuffer(&bd,&init,&state.look)))return;
+        state.lookRevision=0;
+    }
+    if(k.revision==state.lookRevision)return;
+    state.lookRevision=k.revision;
+    const float v[8]={k.gain,k.rin,k.rout,k.hue,k.halo,0,0,k.valid?1.0f:0.0f};
+    ctx->UpdateSubresource(state.look.Get(),0,nullptr,v,0,0);
+}
 enum Pass { kPlain=0, kAfterStar=1, kRecover=2 };
 // Our draw (one instance per lens slot), everything it changes put back. With
 // `e`, the starfield's constants and depth state come from the eye's copies,
@@ -681,6 +712,12 @@ void issue(ID3D11DeviceContext* ctx,BlackHoleDrawInstanced draw,Eye* e,Pass pass
     // draw starts at vertex 4, which tells the shader to leave the sky alone.
     const bool withSky=e && pass!=kRecover && mode==kShadow && state.sampler && copySky(ctx,*e);
     ID3D11Buffer* gcb[2]{};ID3D11DepthStencilState* gdss=nullptr;UINT gref=0;ID3D11ShaderResourceView* gsrv=nullptr;
+    ID3D11Buffer* glook[2]{};
+    const bool withLook=state.look!=nullptr;
+    if(withLook){
+        ctx->VSGetConstantBuffers(3,1,&glook[0]);ctx->PSGetConstantBuffers(3,1,&glook[1]);
+        ID3D11Buffer* b=state.look.Get();ctx->VSSetConstantBuffers(3,1,&b);ctx->PSSetConstantBuffers(3,1,&b);
+    }
     ID3D11ShaderResourceView* gsky=nullptr;ID3D11SamplerState* gsamp=nullptr;
     if(withSky){
         ctx->PSGetShaderResources(1,1,&gsky);ctx->PSGetSamplers(0,1,&gsamp);
@@ -724,6 +761,10 @@ void issue(ID3D11DeviceContext* ctx,BlackHoleDrawInstanced draw,Eye* e,Pass pass
     for(UINT i=0;i<gsn;++i)if(gsc[i])gsc[i]->Release();
     if(withDepth){ctx->PSSetShaderResources(0,1,&gsrv);if(gsrv)gsrv->Release();}
     if(withSky){ctx->PSSetShaderResources(1,1,&gsky);ctx->PSSetSamplers(0,1,&gsamp);if(gsky)gsky->Release();if(gsamp)gsamp->Release();}
+    if(withLook){
+        ctx->VSSetConstantBuffers(3,1,&glook[0]);ctx->PSSetConstantBuffers(3,1,&glook[1]);
+        for(auto* b:glook)if(b)b->Release();
+    }
     if(useCopies){
         ctx->OMSetDepthStencilState(gdss,gref);ctx->VSSetConstantBuffers(0,2,gcb);
         if(gdss)gdss->Release();
@@ -747,6 +788,7 @@ namespace detail{bool g_blackHoleWaiting=false;}
 void blackHoleEnd(ID3D11DeviceContext* ctx, BlackHoleDrawInstanced draw, uint64_t frame){
     if(!state.armed || !draw)return;
     state.armed=false;
+    if(mode==kShadow && state.lookFrame!=frame){state.lookFrame=frame;updateLook(ctx);}
     Ptr<ID3D11Buffer> cb0,cb1;ctx->VSGetConstantBuffers(0,1,&cb0);ctx->VSGetConstantBuffers(1,1,&cb1);
     void* target=boundTarget(ctx);
     Eye* e=nullptr;
@@ -816,5 +858,5 @@ void blackHoleAfterDraw(ID3D11DeviceContext* ctx, BlackHoleDrawInstanced draw, u
         issue(ctx,draw,e,kRecover);++tally.recovers;
     }
 }
-void blackHoleShutdown(){state=State{};for(auto& e:eyes)e=Eye{};tally={};detail::g_blackHoleWaiting=false;}
+void blackHoleShutdown(){blackHoleLookShutdown();state=State{};for(auto& e:eyes)e=Eye{};tally={};detail::g_blackHoleWaiting=false;}
 }

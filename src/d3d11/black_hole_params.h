@@ -1,0 +1,38 @@
+// The black hole's own look (black_hole.cpp): how bright, how large and how
+// hot its accretion disk is, how close to the shadow it reaches, and its halo.
+//
+// From the game's journal: the system's Scan events give the hole's mass and
+// rotation period and the stars around it. The companion's wind (by spectral
+// type and luminosity class, falling off as the square of the separation) or
+// its overflow of the Roche lobe (Eggleton) sets the feeding, and so the
+// disk's brightness, size and colour; the spin (from the rotation period, the
+// horizon's angular velocity) sets the innermost stable orbit, where the disk
+// starts.
+//
+// A hotkey (experimental.black_hole_preset_key) steps through test presets of
+// known holes, real ones and the game's own (EDSM's published values), then
+// back to the journal: a look can be tried without flying there. The hole's
+// size on the sky stays the game's.
+//
+// The file work is on a worker thread of its own, started by the first tick;
+// the tick takes its results with a try-lock and never waits.
+#pragma once
+
+#include <cstdint>
+
+namespace edvr {
+
+struct BlackHoleLook {
+    bool valid = false;     // false: the shader keeps its built-in values
+    float gain = 0, rin = 0, rout = 0, hue = 1, halo = 0;
+    uint32_t revision = 0;  // changes whenever the values do
+};
+
+// Once a frame, from the render thread, while the lens draws: polls the
+// hotkey, takes the worker's newest result, and returns the look in force.
+const BlackHoleLook& blackHoleLookTick();
+
+// Stops the worker (without waiting) and forgets the state.
+void blackHoleLookShutdown();
+
+}  // namespace edvr

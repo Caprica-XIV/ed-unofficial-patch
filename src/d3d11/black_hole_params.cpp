@@ -1,0 +1,465 @@
+#include "black_hole_params.h"
+
+#include <windows.h>
+
+#include <algorithm>
+#include <atomic>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <map>
+#include <mutex>
+#include <string>
+#include <thread>
+#include <vector>
+
+#include "journal_watch.h"   // journalKnownSavedGamesFolder
+#include "../common/config.h"
+#include "../common/elite_journal_folder.h"
+#include "../common/hotkey.h"
+#include "../common/log.h"
+
+namespace edvr {
+namespace {
+
+// ---------------------------------------------------------------- physics
+
+// One star of a system, in the journal's units (metres, seconds, suns).
+struct Body {
+    int id = -1;
+    char parentKind = 0;     // 'N' barycentre, 'S' star, 0 none or other
+    int parentId = -1;
+    std::string name, type, lum;
+    double mass = 0, radius = 0, rotation = 0, sma = 0, arrival = 0;
+};
+
+bool isHole(const Body& b) { return b.type == "H" || b.type == "SupermassiveBlackHole"; }
+
+// How strongly a star of this type blows a wind, an O dwarf being 1: the
+// hot, massive and evolved stars blow hard, the cool dwarfs and the remnants
+// hardly or not at all. Giants and supergiants (by type or by luminosity
+// class I to III) three times their dwarf's.
+double windOf(const Body& s) {
+    const std::string& t = s.type;
+    if (t.empty() || isHole(s) || t == "N" || t[0] == 'D') return 0.0;   // remnants: no wind
+    double w = 0.05;
+    if (t[0] == 'W') w = 1.2;                    // Wolf-Rayet
+    else if (t[0] == 'O') w = 1.0;
+    else if (t[0] == 'B') w = 0.6;
+    else if (t[0] == 'A' || t == "AeBe") w = 0.2;
+    else if (t[0] == 'F') w = 0.1;
+    const bool giant = t.find("Giant") != std::string::npos;
+    const std::string& l = s.lum;
+    const bool bright = !l.empty() && l[0] == 'I' && l.rfind("IV", 0) != 0;   // I, Ia, Iab, Ib, II, III
+    return giant || bright ? 3.0 * w : w;
+}
+
+// Eggleton (1983): the Roche lobe's radius over the separation, q = the
+// star's mass over the hole's.
+double rocheFraction(double q) {
+    const double q3 = std::cbrt(q), q23 = q3 * q3;
+    return 0.49 * q23 / (0.6 * q23 + std::log(1.0 + q3));
+}
+
+// Kerr: the innermost stable circular orbit, prograde, in units of M.
+double iscoM(double a) {
+    const double z1 = 1.0 + std::cbrt(1.0 - a * a) * (std::cbrt(1.0 + a) + std::cbrt(1.0 - a));
+    const double z2 = std::sqrt(3.0 * a * a + z1 * z1);
+    return 3.0 + z2 - std::sqrt((3.0 - z1) * (3.0 + z1 + 2.0 * z2));
+}
+
+// The spin a* of a hole whose horizon turns once in `period` seconds:
+// Omega_H = a / (2 M r+), r+ = M (1 + sqrt(1 - a^2)), solved for a with
+// y = Omega_H M (GM/c^3 = 4.925e-6 s a sun): a = 4y / (1 + 4y^2).
+double spinOf(double massSun, double period) {
+    if (period <= 0 || massSun <= 0) return 0.0;
+    const double y = 6.283185307 / period * massSun * 4.925491e-6;
+    if (y >= 0.5) return 0.998;
+    return std::min(0.998, 4.0 * y / (1.0 + 4.0 * y * y));
+}
+
+struct Derived {
+    BlackHoleLook look;
+    std::string text;
+};
+
+constexpr double kLs = 299792458.0;
+constexpr double kSun = 6.957e8;   // solar radius, metres
+
+// The look of hole `h` among `stars`; `spinGiven` >= 0 overrides the rotation period.
+Derived derive(const Body& h, const std::vector<Body>& stars, double spinGiven, const char* source) {
+    const double a = spinGiven >= 0 ? spinGiven : spinOf(h.mass, h.rotation);
+    const double rin = std::max(1.6, iscoM(a) / 2.0);   // rs = 2M; the tracer's orbits need r > 1.5
+    // The feeding: the strongest of the stars it shares an orbit with.
+    double best = 0, bestSep = 0, bestFill = 0;
+    const Body* feeder = nullptr;
+    bool overflow = false;
+    for (const Body& s : stars) {
+        if (s.id == h.id || isHole(s) || s.mass <= 0) continue;
+        double sep = 0;
+        if (h.parentKind == 'N' && s.parentKind == 'N' && s.parentId == h.parentId) sep = s.sma + h.sma;
+        else if (h.parentKind == 'S' && h.parentId == s.id) sep = h.sma;
+        else if (s.parentKind == 'S' && s.parentId == h.id) sep = s.sma;
+        if (sep <= 0) continue;
+        double m = windOf(s) * std::pow(100.0 * kLs / sep, 2.0);   // ~1 for an O dwarf 100 light-seconds away
+        const double fill = s.radius / (rocheFraction(s.mass / h.mass) * sep);
+        const bool over = fill >= 0.9 && windOf(s) > 0;
+        if (over) m = std::max(m, 30.0 * fill);   // the stream through L1 outfeeds any wind
+        if (m > best) { best = m; bestSep = sep; bestFill = fill; feeder = &s; overflow = over; }
+    }
+    double level = best > 0 ? std::clamp(1.0 + 0.25 * std::log10(best), 0.0, 1.75) : 0.0;
+    const bool super = h.type == "SupermassiveBlackHole" || h.mass > 1e5;
+    if (super) level = std::max(level, 0.3);   // the crowded centre's winds feed it whatever the catalogue lists
+    Derived d;
+    BlackHoleLook& k = d.look;
+    k.valid = true;
+    k.gain = level > 0.05 ? float(0.8 * level) : 0.04f;
+    k.rin = float(rin);
+    k.rout = float(overflow ? 18.0 : std::clamp(8.0 + 6.0 * level, 8.0, 18.0));
+    k.rout = std::max(k.rout, k.rin * 2.5f);
+    k.hue = float(std::clamp(std::pow(10.0 / std::max(h.mass, 0.1), 0.125) * std::pow(std::max(level, 0.05), 0.25), 0.45, 1.6));
+    k.halo = float(0.05 * std::clamp(0.3 + 0.7 * level, 0.3, 1.5));
+    char buf[512];
+    std::snprintf(buf, sizeof(buf),
+        "%s: %s, %.4g suns, spin a* %.3f (innermost orbit %.2f rs); feeding %s%s%s%s, separation %.0f light-seconds, "
+        "Roche lobe filled %.0f%%%s; disk gain %.2f, %.2f to %.1f rs, colour x%.2f, halo %.3f",
+        source, h.name.c_str(), h.mass, a, rin,
+        feeder ? feeder->name.c_str() : "nothing (no star shares its orbit)",
+        feeder ? " (" : "", feeder ? feeder->type.c_str() : "", feeder ? ")" : "",
+        bestSep / kLs, bestFill * 100.0, overflow ? ", overflowing" : (feeder ? ", wind-fed" : ""),
+        k.gain, k.rin, k.rout, k.hue, k.halo);
+    d.text = buf;
+    return d;
+}
+
+// ---------------------------------------------------------------- presets
+
+Body star(int id, const char* name, const char* type, const char* lum, double mass, double radiusSun,
+          char parentKind, int parentId, double smaAu) {
+    Body b;
+    b.id = id; b.name = name; b.type = type; b.lum = lum; b.mass = mass; b.radius = radiusSun * kSun;
+    b.parentKind = parentKind; b.parentId = parentId; b.sma = smaAu * 1.495978707e11;
+    return b;
+}
+
+struct Preset {
+    const char* title;
+    double spin;              // < 0: from the hole's rotation period
+    std::vector<Body> stars;  // the hole first
+};
+
+// Real holes, from the literature (masses, spins and orbits rounded), and the
+// game's own, as EDSM publishes their Scan values.
+const std::vector<Preset>& presets() {
+    static const std::vector<Preset> p = [] {
+        std::vector<Preset> v;
+        auto hole = [](const char* name, const char* type, double mass, double rotation, char pk, int pid, double smaAu) {
+            Body b = star(0, name, type, "VII", mass, 0, pk, pid, smaAu);
+            b.rotation = rotation;
+            return b;
+        };
+        v.push_back({"preset Cygnus X-1 (real): an O supergiant's wind, nearly filling its lobe", 0.95,
+                     {hole("Cygnus X-1", "H", 21.2, 0, 'N', 9, 0.13), star(1, "HDE 226868", "O", "Iab", 40.6, 20.0, 'N', 9, 0.07)}});
+        v.push_back({"preset GRS 1915+105 (real): a K giant overflowing its lobe", 0.98,
+                     {hole("GRS 1915+105", "H", 12.4, 0, 'N', 9, 0.02), star(1, "V1487 Aql", "K_OrangeGiant", "III", 0.5, 16.5, 'N', 9, 0.46)}});
+        v.push_back({"preset V404 Cygni (real): a K subgiant overflowing its lobe", 0.5,
+                     {hole("V404 Cygni", "H", 9.0, 0, 'N', 9, 0.011), star(1, "V404 Cyg", "K", "IV", 0.7, 6.0, 'N', 9, 0.134)}});
+        v.push_back({"preset Sagittarius A* (real): the galaxy's centre, fed thinly by the cluster's winds", 0.9,
+                     {hole("Sagittarius A*", "SupermassiveBlackHole", 4.3e6, 0, 0, -1, 0)}});
+        v.push_back({"preset M87* (real, another galaxy): the first imaged shadow", 0.9,
+                     {hole("M87*", "SupermassiveBlackHole", 6.5e9, 0, 0, -1, 0)}});
+        v.push_back({"preset Sagittarius A* (the game's, EDSM)", -1,
+                     {hole("Sagittarius A*", "SupermassiveBlackHole", 516608, 0.003494990 * 86400, 'N', 0, 0.00348),
+                      star(2, "Source 2", "B", "V", 15, 5.4059, 'N', 0, 119.997)}});
+        v.push_back({"preset V404 Cygni (the game's, EDSM)", -1,
+                     {hole("GS 2023+338", "H", 153.13, 9.544676e-7 * 86400, 'N', 0, 0.0594),
+                      star(1, "V404 Cygni", "K_OrangeGiant", "IV", 0.7617, 0.888, 'N', 0, 11.9406)}});
+        v.push_back({"preset V4641 Sagittarii (the game's, EDSM)", -1,
+                     {hole("SAX J1819.3-2525", "H", 7.0, 1.306678e-6 * 86400, 'N', 0, 0.5107),
+                      star(1, "V4641 Sagittarii", "B_BlueWhiteSuperGiant", "II", 7.3047, 11.734, 'N', 0, 0.4894)}});
+        v.push_back({"preset an isolated hole, nothing to feed it", 0.0,
+                     {hole("isolated hole", "H", 10.0, 0, 0, -1, 0)}});
+        return v;
+    }();
+    return p;
+}
+
+// ---------------------------------------------------------------- journal
+
+// The value after "key": in one journal line, as text (quotes removed) or a number.
+bool field(const std::string& line, const char* key, std::string* text, double* num) {
+    std::string k = std::string("\"") + key + "\":";
+    size_t at = line.find(k);
+    if (at == std::string::npos) return false;
+    at += k.size();
+    while (at < line.size() && line[at] == ' ') ++at;
+    if (at >= line.size()) return false;
+    if (line[at] == '"') {
+        const size_t end = line.find('"', at + 1);
+        if (end == std::string::npos) return false;
+        if (text) *text = line.substr(at + 1, end - at - 1);
+        return true;
+    }
+    char* stop = nullptr;
+    const double v = std::strtod(line.c_str() + at, &stop);
+    if (stop == line.c_str() + at) return false;
+    if (num) *num = v;
+    if (text) *text = line.substr(at, size_t(stop - (line.c_str() + at)));
+    return true;
+}
+
+bool parseScan(const std::string& line, uint64_t* system, Body* b) {
+    std::string type, s;
+    double v = 0;
+    if (!field(line, "StarType", &type, nullptr)) return false;
+    if (!field(line, "SystemAddress", &s, nullptr)) return false;
+    *system = std::strtoull(s.c_str(), nullptr, 10);
+    b->type = type;
+    field(line, "BodyName", &b->name, nullptr);
+    field(line, "Luminosity", &b->lum, nullptr);
+    if (field(line, "BodyID", nullptr, &v)) b->id = int(v);
+    field(line, "StellarMass", nullptr, &b->mass);
+    field(line, "Radius", nullptr, &b->radius);
+    field(line, "RotationPeriod", nullptr, &b->rotation);
+    field(line, "SemiMajorAxis", nullptr, &b->sma);
+    field(line, "DistanceFromArrivalLS", nullptr, &b->arrival);
+    const size_t p = line.find("\"Parents\":[{\"");
+    if (p != std::string::npos) {
+        const size_t k = p + 12;
+        const size_t q = line.find('"', k);
+        if (q != std::string::npos && q + 2 < line.size()) {
+            const std::string kind = line.substr(k, q - k);
+            b->parentKind = kind == "Null" ? 'N' : kind == "Star" ? 'S' : 0;
+            b->parentId = std::atoi(line.c_str() + q + 2);
+        }
+    }
+    return b->id >= 0;
+}
+
+bool isArrival(const std::string& line, uint64_t* system) {
+    if (line.find("\"event\":\"FSDJump\"") == std::string::npos && line.find("\"event\":\"Location\"") == std::string::npos &&
+        line.find("\"event\":\"CarrierJump\"") == std::string::npos)
+        return false;
+    std::string s;
+    if (!field(line, "SystemAddress", &s, nullptr)) return false;
+    *system = std::strtoull(s.c_str(), nullptr, 10);
+    return true;
+}
+
+bool readAll(const std::wstring& path, uint64_t from, std::string& out, uint64_t* size) {
+    HANDLE h = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+                           OPEN_EXISTING, 0, nullptr);
+    if (h == INVALID_HANDLE_VALUE) return false;
+    LARGE_INTEGER sz{};
+    bool ok = GetFileSizeEx(h, &sz) != 0;
+    if (ok) {
+        *size = uint64_t(sz.QuadPart);
+        if (*size < from) from = 0;   // a new file under the old name
+        const uint64_t n = std::min<uint64_t>(*size - from, 64ull << 20);
+        LARGE_INTEGER pos;
+        pos.QuadPart = LONGLONG(from);
+        out.resize(size_t(n));
+        DWORD got = 0;
+        ok = SetFilePointerEx(h, pos, nullptr, FILE_BEGIN) && (n == 0 || (ReadFile(h, out.data(), DWORD(n), &got, nullptr) && got == n));
+        // Keep whole lines only: the rest is read next time.
+        const size_t last = out.rfind('\n');
+        out.resize(last == std::string::npos ? 0 : last + 1);
+        *size = from + out.size();
+    }
+    CloseHandle(h);
+    return ok;
+}
+
+template <class F> void eachLine(const std::string& text, F f) {
+    size_t at = 0;
+    while (at < text.size()) {
+        size_t end = text.find('\n', at);
+        if (end == std::string::npos) end = text.size();
+        f(text.substr(at, end - at));
+        at = end + 1;
+    }
+}
+
+struct Published {
+    Derived look;
+    bool have = false;
+    uint32_t revision = 0;
+};
+
+struct Worker {
+    std::mutex lock;
+    Published out;
+    std::atomic<bool> stop{false};
+};
+Worker* g_worker = nullptr;   // never freed: a worker still finishing after shutdown has nothing to fault on
+
+void run(Worker* w, std::wstring dir) {
+    std::map<uint64_t, std::map<int, Body>> systems;   // stars only
+    uint64_t current = 0;
+    std::wstring liveFile;
+    uint64_t liveSize = 0;
+    std::string lastText;
+    auto feed = [&](const std::string& text) {
+        eachLine(text, [&](const std::string& line) {
+            uint64_t sys = 0;
+            if (isArrival(line, &sys)) { current = sys; return; }
+            if (line.find("\"event\":\"Scan\"") == std::string::npos) return;
+            Body b;
+            if (parseScan(line, &sys, &b)) systems[sys][b.id] = b;
+        });
+    };
+    // The history, oldest first: the newest 400 journals.
+    {
+        std::vector<std::pair<uint64_t, std::wstring>> files;
+        WIN32_FIND_DATAW fd{};
+        HANDLE f = FindFirstFileW((dir + L"\\Journal.*.log").c_str(), &fd);
+        if (f != INVALID_HANDLE_VALUE) {
+            do {
+                const uint64_t t = (uint64_t(fd.ftLastWriteTime.dwHighDateTime) << 32) | fd.ftLastWriteTime.dwLowDateTime;
+                files.push_back({t, dir + L"\\" + fd.cFileName});
+            } while (FindNextFileW(f, &fd));
+            FindClose(f);
+        }
+        std::sort(files.begin(), files.end());
+        if (files.size() > 400) files.erase(files.begin(), files.end() - 400);
+        for (auto& file : files) {
+            if (w->stop.load()) return;
+            std::string text;
+            uint64_t size = 0;
+            if (readAll(file.second, 0, text, &size)) feed(text);
+            liveFile = file.second;
+            liveSize = size;
+        }
+    }
+    while (!w->stop.load()) {
+        // Follow the newest journal.
+        WIN32_FIND_DATAW fd{};
+        HANDLE f = FindFirstFileW((dir + L"\\Journal.*.log").c_str(), &fd);
+        if (f != INVALID_HANDLE_VALUE) {
+            uint64_t bestT = 0;
+            std::wstring best;
+            do {
+                const uint64_t t = (uint64_t(fd.ftLastWriteTime.dwHighDateTime) << 32) | fd.ftLastWriteTime.dwLowDateTime;
+                if (t >= bestT) { bestT = t; best = dir + L"\\" + fd.cFileName; }
+            } while (FindNextFileW(f, &fd));
+            FindClose(f);
+            if (!best.empty() && best != liveFile) { liveFile = best; liveSize = 0; }
+        }
+        std::string text;
+        uint64_t size = liveSize;
+        if (!liveFile.empty() && readAll(liveFile, liveSize, text, &size)) { feed(text); liveSize = size; }
+        // Which hole: the one Status.json names when the commander is near it, else the nearest to arrival.
+        std::string status, nearBody;
+        uint64_t ssize = 0;
+        if (readAll(dir + L"\\Status.json", 0, status, &ssize)) field(status, "BodyName", &nearBody, nullptr);
+        Derived d;
+        bool have = false;
+        auto it = systems.find(current);
+        if (it != systems.end()) {
+            std::vector<Body> stars;
+            const Body* hole = nullptr;
+            for (auto& kv : it->second) stars.push_back(kv.second);
+            for (const Body& b : stars) {
+                if (!isHole(b)) continue;
+                if (!nearBody.empty() && b.name == nearBody) { hole = &b; break; }
+                if (!hole || b.arrival < hole->arrival) hole = &b;
+            }
+            if (hole) { d = derive(*hole, stars, -1, "journal"); have = true; }
+        }
+        if (!have) d.text = "journal: no scanned black hole in this system";
+        if (d.text != lastText) {
+            lastText = d.text;
+            std::lock_guard<std::mutex> g(w->lock);
+            w->out.look = d;
+            w->out.have = have;
+            ++w->out.revision;
+        }
+        for (int i = 0; i < 20 && !w->stop.load(); ++i) Sleep(100);
+    }
+}
+
+// ---------------------------------------------------------------- render thread
+
+struct Tick {
+    bool started = false, failed = false;
+    Hotkey key;
+    std::string keyText;
+    uint32_t keyGen = ~0u;
+    int preset = -1;            // -1 the journal
+    uint32_t taken = 0;         // the worker revision last taken
+    Derived journal;            // its newest
+    bool journalHave = false;
+    BlackHoleLook look;
+    uint32_t revision = 0;
+} tick;
+
+void apply(const Derived* d, const char* why) {
+    BlackHoleLook next = d && d->look.valid ? d->look : BlackHoleLook{};
+    next.revision = ++tick.revision;
+    tick.look = next;
+    Log::get().note("black hole look (%s): %s.", why, d ? d->text.c_str() : "built-in values");
+}
+
+}  // namespace
+
+const BlackHoleLook& blackHoleLookTick() {
+    Config& cfg = Config::get();
+    if (cfg.generation() != tick.keyGen) {
+        tick.keyGen = cfg.generation();
+        const std::string text = cfg.getString("experimental.black_hole_preset_key", "CTRL+SHIFT+B");
+        if (text != tick.keyText) {
+            tick.keyText = text;
+            tick.key.setBinding(text.c_str());
+            Log::get().note("black hole: preset key %s%s (experimental.black_hole_preset_key): each press steps to the next "
+                            "known hole, then back to the journal's.", text.empty() ? "(none)" : text.c_str(), tick.key.bound() ? "" : " binds nothing");
+        }
+    }
+    if (!tick.started) {
+        tick.started = true;
+        wchar_t profile[MAX_PATH] = {};
+        const DWORD n = GetEnvironmentVariableW(L"USERPROFILE", profile, MAX_PATH);
+        const std::wstring user = (n == 0 || n >= MAX_PATH) ? std::wstring() : std::wstring(profile, n);
+        std::wstring dir;
+        const std::string set = cfg.getString("d3d11.journal_dir", "");
+        if (!set.empty()) dir.assign(set.begin(), set.end());
+        else dir = eliteJournalFolder(std::wstring(), journalKnownSavedGamesFolder(), user);
+        if (dir.empty()) {
+            tick.failed = true;
+            Log::get().note("black hole: no journal folder, so the disk keeps its built-in look (presets still work).");
+        } else {
+            if (g_worker) g_worker->stop.store(true);   // an earlier one, if any, leaves on its own
+            g_worker = new Worker();
+            std::thread(run, g_worker, dir).detach();
+        }
+    }
+    if (g_worker && !tick.failed) {
+        std::unique_lock<std::mutex> g(g_worker->lock, std::try_to_lock);
+        if (g.owns_lock() && g_worker->out.revision != tick.taken) {
+            tick.taken = g_worker->out.revision;
+            tick.journal = g_worker->out.look;
+            tick.journalHave = g_worker->out.have;
+            g.unlock();
+            if (tick.preset < 0) apply(tick.journalHave ? &tick.journal : nullptr, tick.journalHave ? "journal" : tick.journal.text.c_str());
+        }
+    }
+    if (tick.key.pressed()) {
+        const int count = int(presets().size());
+        tick.preset = tick.preset + 1 >= count ? -1 : tick.preset + 1;
+        if (tick.preset < 0) {
+            apply(tick.journalHave ? &tick.journal : nullptr, "back to the journal");
+        } else {
+            const Preset& p = presets()[size_t(tick.preset)];
+            const Derived d = derive(p.stars[0], p.stars, p.spin, p.title);
+            apply(&d, "key");
+        }
+    }
+    return tick.look;
+}
+
+void blackHoleLookShutdown() {
+    if (g_worker) g_worker->stop.store(true);
+    tick = Tick{};
+}
+
+}  // namespace edvr
