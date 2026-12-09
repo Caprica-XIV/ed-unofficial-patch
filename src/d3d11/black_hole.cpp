@@ -97,6 +97,11 @@ Texture2D<float> sceneDepth : register(t0);
 #define BH_SCENE_NEAR 1.0e7
 #endif
 #endif
+#ifdef BH_OCCLUDE
+static const bool kNeedSky = false;   // the re-cover never redraws the sky
+#else
+static const bool kNeedSky = BH_SKY > 0;
+#endif
 Texture2D<float3> skyCopy : register(t1);
 SamplerState skySampler : register(s0);
 struct V {
@@ -208,7 +213,7 @@ void traceRay(V i, float3 dir, float psi, inout float3 col, inout float trans, o
     if (b > BH_WEAK_B && b > 2.0 * BH_DISK_OUT) {
         // Far from the hole: no disk in reach, and the weak-field bending
         // (2 rs/b + 15 pi rs^2 / 16 b^2, the share past the eye for an eye at D).
-        if (BH_SKY <= 0) return;
+        if (!kNeedSky) return;
         float bend = 0.5 * (1.0 + cpsi) * (2.0 / b + 2.9452431 / (b * b));
         float3 toward = (i.d - dir * cpsi) / lq;        // across, towards the hole
         esc = dir * cos(bend) + toward * sin(bend);
@@ -225,7 +230,7 @@ void traceRay(V i, float3 dir, float psi, inout float3 col, inout float trans, o
     float rimFade = 1.0 - smoothstep(i.outer * 0.85, i.outer, psi);
     const float farU = 1.0 / (1.5 * BH_DISK_OUT);
     [loop] for (int k = 0; k < BH_DISK_STEPS; k++) {
-        float h = (BH_SKY > 0 && u < farU) ? BH_SKY_STEP : BH_DISK_STEP;
+        float h = (kNeedSky && u < farU) ? BH_SKY_STEP : BH_DISK_STEP;
         float dh = du + 0.5 * h * (-u + 1.5 * u * u);
         float un = u + h * dh;
         float dun = dh + 0.5 * h * (-un + 1.5 * un * un);
@@ -272,7 +277,7 @@ void traceRay(V i, float3 dir, float psi, inout float3 col, inout float trans, o
         }
         u = un; du = dun; ph = phn; gPrev = gN;
         if (u >= 1.0) break;                                            // fell in
-        if (BH_SKY <= 0 && du < 0.0 && u * BH_DISK_OUT < 1.0) break;    // outbound past the disk
+        if (!kNeedSky && du < 0.0 && u * BH_DISK_OUT < 1.0) break;      // outbound past the disk
     }
 }
 float4 ps_main(V i) : SV_Target {
@@ -306,7 +311,12 @@ float4 ps_main(V i) : SV_Target {
     float trans = 1.0;
     float3 esc = dir;
     float escaped = 0.0;
-    if (BH_DISK > 0 || BH_SKY > 0) traceRay(i, dir, ang, disk, trans, esc, escaped);
+#ifdef BH_OCCLUDE
+    // Only the shadow and the disk are drawn again: nothing past their reach is traced.
+    float diskReach = BH_DISK > 0 ? atan(1.4 * BH_DISK_OUT * i.theta) + 0.15 : 0.0;
+    if (ang > max(a + 2.0 * px, diskReach)) discard;
+#endif
+    if (BH_DISK > 0 || kNeedSky) traceRay(i, dir, ang, disk, trans, esc, escaped);
     // One-level dither so a video encoder does not band the soft gradients.
     float dz = (frac(52.9829189 * frac(dot(i.pos.xy, float2(0.06711056, 0.00583715)))) - 0.5) / 255.0;
     float3 back = float3(1.0, 0.86, 0.68) * max(glow + dz * step(1e-3, glow), 0.0) * (1.0 - shadow);
@@ -797,7 +807,10 @@ void blackHoleAfterDraw(ID3D11DeviceContext* ctx, BlackHoleDrawInstanced draw, u
         }
         if(srv)srv->Release();
     }
-    if(e->pending && e->seen>=e->last){
+    // The ring (R) is in every sequence seen ("AIBR" without the surface in view, "SAIBRC" with it):
+    // drawing at it at the latest means a frame that loses passes never goes without; a later
+    // pass (the arcs) gets the re-cover.
+    if(e->pending && (e->seen>=e->last || role=='R')){
         issue(ctx,draw,e,kAfterStar);e->pending=false;e->drawn=true;++tally.afterStar;
     } else if(e->drawn && e->copied && e->depth && state.psOcc){
         issue(ctx,draw,e,kRecover);++tally.recovers;
