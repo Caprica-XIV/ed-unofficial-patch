@@ -31,7 +31,8 @@ template<class T> using Ptr=Microsoft::WRL::ComPtr<T>;
 // Mode shadow (BH_MARKER not defined): the shadow of a Schwarzschild hole as a
 // static observer at distance D sees it, sin(a) = (3*sqrt(3)/2) * (rs/D) *
 // sqrt(1 - rs/D), with rs/D = cb1[77].x, drawn opaque black, plus a thin warm
-// photon ring just outside its edge and a faint halo, added to the sky. The
+// photon ring just outside its edge and a faint halo, added to the sky, and
+// an accretion disk traced per pixel along the bent light ray (BH_DISK). The
 // quad lies in the plane tangent to the hole's direction, so each pixel knows
 // its exact angle from the centre (uv = tangent-plane coordinates).
 // Mode marker (BH_MARKER defined): the validated test disc of radius rs/D.
@@ -44,30 +45,63 @@ cbuffer CB1 : register(b1) { float4 cb1[280]; };
 #ifndef BH_HALO
 #define BH_HALO 0.10
 #endif
+// Accretion disk, in units of rs. 0 turns it off.
+#ifndef BH_DISK
+#define BH_DISK 0.8
+#endif
+#ifndef BH_DISK_IN
+#define BH_DISK_IN 3.0
+#endif
+#ifndef BH_DISK_OUT
+#define BH_DISK_OUT 10.0
+#endif
+#ifndef BH_DISK_OPACITY
+#define BH_DISK_OPACITY 0.95
+#endif
+// The disk's axis in the star layer's sky-fixed space (it stays put in the world).
+#ifndef BH_DISK_NORMAL
+#define BH_DISK_NORMAL float3(0.25, 1.0, 0.35)
+#endif
+#ifndef BH_DISK_STEP
+#define BH_DISK_STEP 0.02
+#endif
+#ifndef BH_DISK_STEPS
+#define BH_DISK_STEPS 320
+#endif
 struct V {
     float4 pos : SV_Position;
     float2 uv : TEXCOORD0;
     nointerpolation float slot : TEXCOORD1;
     nointerpolation float edge : TEXCOORD2;
     nointerpolation float outer : TEXCOORD3;
+    nointerpolation float theta : TEXCOORD4;
+    nointerpolation float3 d : TEXCOORD5;    // to the hole, projection space
+    nointerpolation float3 eu : TEXCOORD6;   // the quad's axes
+    nointerpolation float3 ev : TEXCOORD7;
+    nointerpolation float3 n : TEXCOORD8;    // disk axis
+    nointerpolation float3 b1 : TEXCOORD9;   // a fixed direction in the disk plane
 };
+float3 lensToView(float3 x) {
+    // The star layer bends its stars in lens space, then rotates them into
+    // the projection's space by the rows cb1[64..66] before the x10.
+    return float3(dot(cb1[64].xyz, x), dot(cb1[65].xyz, x), dot(cb1[66].xyz, x));
+}
 V vs_main(uint id : SV_VertexID, uint inst : SV_InstanceID) {
     V o;
     float2 c = float2((id & 1) ? 1.0 : -1.0, (id & 2) ? 1.0 : -1.0);
     float theta = inst == 0 ? cb1[77].x : cb1[78].x;   // rs / D
     float3 L = (inst == 0 ? cb1[74].xyz : cb1[75].xyz) * cb0[0].xyz + cb0[1].xyz;
     bool active = theta > 1e-6 && dot(L, L) > 1e-12;
-    // The star layer bends its stars in lens space, then rotates them into
-    // the projection's space by the rows cb1[64..66] before the x10.
-    float3 Ln = normalize(L);
-    float3 d = normalize(float3(dot(cb1[64].xyz, Ln), dot(cb1[65].xyz, Ln), dot(cb1[66].xyz, Ln)));
+    float3 d = normalize(lensToView(normalize(L)));
 #ifdef BH_MARKER
     float edge = clamp(theta, 0.0005, 1.2);
     float outer = edge;
 #else
     float s = 2.5980762 * theta * sqrt(saturate(1.0 - theta));
     float edge = theta >= 1.0 ? 1.5 : asin(min(s, 0.9999));
-    float outer = min(edge * 4.0, 1.5);    // the halo fades to zero before this
+    float reach = edge * 4.0;                          // the halo fades to zero before this
+    if (BH_DISK > 0) reach = max(reach, atan(1.4 * BH_DISK_OUT * theta));
+    float outer = min(reach, 1.5);
 #endif
     float3 u = normalize(cb1[277].xyz - d * dot(d, cb1[277].xyz));
     float3 w = cb1[278].xyz - d * dot(d, cb1[278].xyz);
@@ -79,7 +113,77 @@ V vs_main(uint id : SV_VertexID, uint inst : SV_InstanceID) {
     o.slot = inst;
     o.edge = edge;
     o.outer = outer;
+    o.theta = theta;
+    o.d = d;
+    o.eu = u;
+    o.ev = v;
+    float3 nl = normalize(BH_DISK_NORMAL);
+    float3 bl = normalize(cross(nl, abs(nl.x) < 0.9 ? float3(1, 0, 0) : float3(0, 0, 1)));
+    o.n = normalize(lensToView(nl));
+    o.b1 = normalize(lensToView(bl));
     return o;
+}
+float3 diskColour(float t) {
+    // A rough blackbody: deep orange when cool, white, then blue-white when hot.
+    float3 c = lerp(float3(1.0, 0.28, 0.06), float3(1.0, 0.86, 0.66), saturate(t * 1.1 - 0.45));
+    return lerp(c, float3(0.78, 0.86, 1.0), saturate(t * 1.6 - 1.5));
+}
+// Follows the ray of this pixel back from the eye around a Schwarzschild hole
+// (rs = 1, orbit equation u'' = -u + 1.5 u^2 with u = 1/r) and adds what it
+// meets each time it crosses the disk plane, front to back.
+void traceDisk(V i, float psi, inout float3 col, inout float trans) {
+    float th = i.theta;
+    float lq = length(i.uv);
+    if (th >= 0.9 || lq < 1e-6) return;
+    float3 e1 = -i.d;                                   // hole to eye
+    float3 e2 = (i.eu * i.uv.x + i.ev * i.uv.y) / lq;   // across, in the ray's plane
+    float n1 = dot(e1, i.n), n2 = dot(e2, i.n);
+    float3 b2 = cross(i.n, i.b1);
+    float u = th;
+    float du = th * sqrt(1.0 - th) / tan(psi);          // static observer's angle psi
+    const float h = BH_DISK_STEP;
+    float ph = 0.0, gPrev = n1;
+    float rimFade = 1.0 - smoothstep(i.outer * 0.85, i.outer, psi);
+    [loop] for (int k = 0; k < BH_DISK_STEPS; k++) {
+        float dh = du + 0.5 * h * (-u + 1.5 * u * u);
+        float un = u + h * dh;
+        float dun = dh + 0.5 * h * (-un + 1.5 * un * un);
+        float phn = ph + h;
+        float sn, cs;
+        sincos(phn, sn, cs);
+        float gN = cs * n1 + sn * n2;
+        if (gPrev * gN <= 0.0 && gPrev != gN) {
+            float f = gPrev / (gPrev - gN);
+            float uh = lerp(u, un, f);
+            float r = uh > 0.0 ? 1.0 / uh : 1e9;
+            if (r > BH_DISK_IN && r < BH_DISK_OUT) {
+                float sh, ch;
+                sincos(ph + f * h, sh, ch);
+                float3 er = ch * e1 + sh * e2;
+                float3 ep = -sh * e1 + ch * e2;
+                float duh = lerp(du, dun, f);
+                float3 kv = normalize(duh * er - uh * ep);     // the light's way, disk to eye
+                float3 vh = normalize(cross(i.n, er));        // the gas's orbit
+                float beta = min(sqrt(0.5 / (r - 1.0)), 0.99);
+                float gam = rsqrt(1.0 - beta * beta);
+                float g = sqrt((1.0 - uh) / (1.0 - th)) / (gam * (1.0 - beta * dot(vh, kv)));
+                float x = r / BH_DISK_IN;
+                float F = max((1.0 - rsqrt(x)) / (x * x * x), 0.0) / 0.0567;   // thin-disk flux, peak 1
+                float lr = log(r);
+                float az = atan2(dot(er, b2), dot(er, i.b1));
+                float tex = 0.82 + 0.10 * sin(38.0 * lr + 2.0 * az) + 0.08 * sin(97.0 * lr - 3.0 * az);
+                float fade = smoothstep(BH_DISK_OUT, BH_DISK_OUT * 0.6, r) * smoothstep(BH_DISK_IN, BH_DISK_IN * 1.06, r);
+                float al = BH_DISK_OPACITY * fade * rimFade;
+                float g2 = g * g;
+                col += trans * al * diskColour(sqrt(sqrt(F)) * g) * (BH_DISK * F * g2 * g2 * tex);
+                trans *= 1.0 - al;
+                if (trans < 0.01) break;
+            }
+        }
+        u = un; du = dun; ph = phn; gPrev = gN;
+        if (u >= 1.0 || u <= 0.0) break;                       // fell in, or gone
+        if (du < 0.0 && u * BH_DISK_OUT < 1.0) break;          // outbound past the disk
+    }
 }
 float4 ps_main(V i) : SV_Target {
     float ang = atan(length(i.uv));   // angle from the hole's centre, radians
@@ -102,11 +206,15 @@ float4 ps_main(V i) : SV_Target {
     float halo = ang > a ? 0.6 * exp(-(ang - a) / (a * 0.45)) + 0.4 * rr * rr * rr : 0.0;
     halo *= 1.0 - smoothstep(lerp(a, i.outer, 0.35), i.outer, ang);   // no cut at the quad's edge
     float glow = ring * BH_RING + halo * BH_HALO;
-    if (shadow < 1e-3 && glow < 1e-3) discard;
-    // One-level dither so a video encoder does not band the soft gradient.
-    glow += (frac(52.9829189 * frac(dot(i.pos.xy, float2(0.06711056, 0.00583715)))) - 0.5) / 255.0 * step(1e-3, glow);
-    // Premultiplied: colour added, the sky behind kept by (1 - shadow).
-    return float4(float3(1.0, 0.86, 0.68) * glow * (1.0 - shadow), shadow);
+    float3 disk = float3(0.0, 0.0, 0.0);
+    float trans = 1.0;
+    if (BH_DISK > 0) traceDisk(i, ang, disk, trans);
+    if (shadow < 1e-3 && glow < 1e-3 && trans > 0.999) discard;
+    // One-level dither so a video encoder does not band the soft gradients.
+    float dz = (frac(52.9829189 * frac(dot(i.pos.xy, float2(0.06711056, 0.00583715)))) - 0.5) / 255.0;
+    float3 back = float3(1.0, 0.86, 0.68) * max(glow + dz * step(1e-3, glow), 0.0) * (1.0 - shadow);
+    // Premultiplied: the disk over the shadow and glow, the sky behind kept by what is left.
+    return float4(disk + dz * step(1e-3, 1.0 - trans) + trans * back, 1.0 - trans * (1.0 - shadow));
 #endif
 }
 )HLSL";
