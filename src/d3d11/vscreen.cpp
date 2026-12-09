@@ -1636,6 +1636,9 @@ enum class DrawVerdict {
     // The starfield layer carrying the black hole lens slots (black_hole.h):
     // forwarded as is, followed by an added marker draw.
     kBlackHole,
+    // The game's other sky layers that bend round the lens: forwarded with the
+    // game's own lens switched off in their constants (black_hole.h).
+    kBlackHoleUnlens,
     // The intro movie's panel drawn with our constants at VS b2
     // (intro_panel.h): forwarded normally, restored after.
     kIntroPanel,
@@ -1671,6 +1674,7 @@ const char* drawVerdictName(DrawVerdict v) {
         case DrawVerdict::kTargetSharp: return "target-sharp";
         case DrawVerdict::kNightVision: return "night-vision";
         case DrawVerdict::kBlackHole: return "black-hole";
+        case DrawVerdict::kBlackHoleUnlens: return "black-hole-unlens";
         case DrawVerdict::kIntroPanel: return "intro-panel";
         case DrawVerdict::kGlareClamp: return "glare-clamp";
         case DrawVerdict::kGlareSteady: return "glare-steady";
@@ -2845,6 +2849,10 @@ DrawVerdict beginPanelOverride(ID3D11DeviceContext* self, char kind, UINT count,
         !(kind == 'X' && count == 6 && bindingShaderHash(BindSlot::Vs) == kIntroCompositeVsHash)) {
         s->curveThisDraw = true;
     }
+
+    // Last, so every other fix keeps its draws: a sky layer the game bends round
+    // the black hole draws unbent when the bent sky is ours to draw (black_hole.h).
+    if (blackHoleWantsDraws() && blackHoleUnlensMatches()) return DrawVerdict::kBlackHoleUnlens;
 
     if (!s->distanceEnabled) return DrawVerdict::kNone;
 
@@ -4059,6 +4067,7 @@ __declspec(noinline) void forwardVerdictBegin(ID3D11DeviceContext* self, DrawVer
     case DrawVerdict::kTargetSharp:  targetSharpBegin(self); break;
     case DrawVerdict::kNightVision:  nightVisionBegin(self); break;
     case DrawVerdict::kBlackHole:    blackHoleBegin(self); break;
+    case DrawVerdict::kBlackHoleUnlens: blackHoleUnlensBegin(self); break;
     case DrawVerdict::kScrim:        scrimBegin(self); break;
     case DrawVerdict::kGlareSteady:  sunglareBegin(self); break;
     case DrawVerdict::kParticle:     particleBegin(self); break;
@@ -4076,6 +4085,7 @@ __declspec(noinline) void forwardVerdictEnd(ID3D11DeviceContext* self, DrawVerdi
     case DrawVerdict::kNightVision:  nightVisionEnd(self); break;
     // An added draw (not a re-issue of the game's): straight to the runtime, uncounted, as cockpit_glass's overlay.
     case DrawVerdict::kBlackHole:    blackHoleEnd(self, g_state->realDrawInstanced, g_state->frameNo); break;
+    case DrawVerdict::kBlackHoleUnlens: blackHoleUnlensEnd(self); break;
     case DrawVerdict::kHolo:         holoEnd(self); break;
     case DrawVerdict::kFssPanel:     fssPanelEnd(self); break;
     case DrawVerdict::kRemlok:       remlokScissorEnd(self); break;
@@ -4099,6 +4109,7 @@ constexpr AlteredFix alteredFixOf(DrawVerdict v) noexcept {
     case DrawVerdict::kTargetSharp:  return AlteredFix::TargetSharp;
     case DrawVerdict::kNightVision:  return AlteredFix::NightVision;
     case DrawVerdict::kBlackHole:    return AlteredFix::BlackHole;
+    case DrawVerdict::kBlackHoleUnlens: return AlteredFix::BlackHole;
     case DrawVerdict::kIntroPanel:   return AlteredFix::IntroPanel;
     case DrawVerdict::kGlareClamp:   return AlteredFix::GlareClamp;
     case DrawVerdict::kGlareSteady:  return AlteredFix::GlareSteady;

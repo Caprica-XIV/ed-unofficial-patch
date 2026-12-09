@@ -88,7 +88,7 @@ constexpr double kLs = 299792458.0;
 constexpr double kSun = 6.957e8;   // solar radius, metres
 
 // The look of hole `h` among `stars`; `spinGiven` >= 0 overrides the rotation period.
-Derived derive(const Body& h, const std::vector<Body>& stars, double spinGiven, const char* source) {
+Derived derive(const Body& h, const std::vector<Body>& stars, double spinGiven, double eddGiven, const char* source) {
     const double a = spinGiven >= 0 ? spinGiven : spinOf(h.mass, h.rotation);
     const double rin = std::max(1.6, iscoM(a) / 2.0);   // rs = 2M; the tracer's orbits need r > 1.5
     // The feeding: the strongest of the stars it shares an orbit with.
@@ -120,15 +120,26 @@ Derived derive(const Body& h, const std::vector<Body>& stars, double spinGiven, 
     k.rout = std::max(k.rout, k.rin * 2.5f);
     k.hue = float(std::clamp(std::pow(10.0 / std::max(h.mass, 0.1), 0.125) * std::pow(std::max(level, 0.05), 0.25), 0.45, 1.6));
     k.halo = float(0.05 * std::clamp(0.3 + 0.7 * level, 0.3, 1.5));
-    char buf[512];
+    // The inner edge's temperature, from the thin disk's peak (Shakura and
+    // Sunyaev): ~4.4e7 K (M / sun)^-1/4 (accretion / Eddington)^1/4. A fed
+    // stellar hole is millions of kelvin, so a pale blue-white; a quiet giant
+    // one (Sagittarius A* takes a hundred-millionth of its Eddington rate)
+    // thousands, so white to yellow, its outer disk orange.
+    double edd = eddGiven;
+    if (edd < 0) {
+        edd = super ? 1e-6 * std::pow(10.0, 4.0 * (level - 0.3)) : 0.1 * std::pow(10.0, 4.0 * (level - 1.0));
+        edd = std::clamp(edd, 1e-9, super ? 1e-3 : 1.0);
+    }
+    k.tIn = float(4.4e7 * std::pow(std::max(h.mass, 0.1), -0.25) * std::pow(edd, 0.25));
+    char buf[600];
     std::snprintf(buf, sizeof(buf),
         "%s: %s, %.4g suns, spin a* %.3f (innermost orbit %.2f rs); feeding %s%s%s%s, separation %.0f light-seconds, "
-        "Roche lobe filled %.0f%%%s; disk gain %.2f, %.2f to %.1f rs, colour x%.2f, halo %.3f",
+        "Roche lobe filled %.0f%%%s; accretion %.2g of Eddington, inner edge %.0f K; disk gain %.2f, %.2f to %.1f rs, halo %.3f",
         source, h.name.c_str(), h.mass, a, rin,
         feeder ? feeder->name.c_str() : "nothing (no star shares its orbit)",
         feeder ? " (" : "", feeder ? feeder->type.c_str() : "", feeder ? ")" : "",
         bestSep / kLs, bestFill * 100.0, overflow ? ", overflowing" : (feeder ? ", wind-fed" : ""),
-        k.gain, k.rin, k.rout, k.hue, k.halo);
+        edd, double(k.tIn), k.gain, k.rin, k.rout, k.halo);
     d.text = buf;
     return d;
 }
@@ -146,6 +157,7 @@ Body star(int id, const char* name, const char* type, const char* lum, double ma
 struct Preset {
     const char* title;
     double spin;              // < 0: from the hole's rotation period
+    double edd;               // accretion over the Eddington rate; < 0: from the feeding
     std::vector<Body> stars;  // the hole first
 };
 
@@ -159,26 +171,26 @@ const std::vector<Preset>& presets() {
             b.rotation = rotation;
             return b;
         };
-        v.push_back({"preset Cygnus X-1 (real): an O supergiant's wind, nearly filling its lobe", 0.95,
+        v.push_back({"preset Cygnus X-1 (real): an O supergiant's wind, nearly filling its lobe", 0.95, 0.02,
                      {hole("Cygnus X-1", "H", 21.2, 0, 'N', 9, 0.13), star(1, "HDE 226868", "O", "Iab", 40.6, 20.0, 'N', 9, 0.07)}});
-        v.push_back({"preset GRS 1915+105 (real): a K giant overflowing its lobe", 0.98,
+        v.push_back({"preset GRS 1915+105 (real): a K giant overflowing its lobe", 0.98, 0.7,
                      {hole("GRS 1915+105", "H", 12.4, 0, 'N', 9, 0.02), star(1, "V1487 Aql", "K_OrangeGiant", "III", 0.5, 16.5, 'N', 9, 0.46)}});
-        v.push_back({"preset V404 Cygni (real): a K subgiant overflowing its lobe", 0.5,
+        v.push_back({"preset V404 Cygni (real): a K subgiant overflowing its lobe", 0.5, 0.1,
                      {hole("V404 Cygni", "H", 9.0, 0, 'N', 9, 0.011), star(1, "V404 Cyg", "K", "IV", 0.7, 6.0, 'N', 9, 0.134)}});
-        v.push_back({"preset Sagittarius A* (real): the galaxy's centre, fed thinly by the cluster's winds", 0.9,
+        v.push_back({"preset Sagittarius A* (real): the galaxy's centre, fed thinly by the cluster's winds", 0.9, 1e-8,
                      {hole("Sagittarius A*", "SupermassiveBlackHole", 4.3e6, 0, 0, -1, 0)}});
-        v.push_back({"preset M87* (real, another galaxy): the first imaged shadow", 0.9,
+        v.push_back({"preset M87* (real, another galaxy): the first imaged shadow", 0.9, 1e-5,
                      {hole("M87*", "SupermassiveBlackHole", 6.5e9, 0, 0, -1, 0)}});
-        v.push_back({"preset Sagittarius A* (the game's, EDSM)", -1,
+        v.push_back({"preset Sagittarius A* (the game's, EDSM)", -1, -1,
                      {hole("Sagittarius A*", "SupermassiveBlackHole", 516608, 0.003494990 * 86400, 'N', 0, 0.00348),
                       star(2, "Source 2", "B", "V", 15, 5.4059, 'N', 0, 119.997)}});
-        v.push_back({"preset V404 Cygni (the game's, EDSM)", -1,
+        v.push_back({"preset V404 Cygni (the game's, EDSM)", -1, -1,
                      {hole("GS 2023+338", "H", 153.13, 9.544676e-7 * 86400, 'N', 0, 0.0594),
                       star(1, "V404 Cygni", "K_OrangeGiant", "IV", 0.7617, 0.888, 'N', 0, 11.9406)}});
-        v.push_back({"preset V4641 Sagittarii (the game's, EDSM)", -1,
+        v.push_back({"preset V4641 Sagittarii (the game's, EDSM)", -1, -1,
                      {hole("SAX J1819.3-2525", "H", 7.0, 1.306678e-6 * 86400, 'N', 0, 0.5107),
                       star(1, "V4641 Sagittarii", "B_BlueWhiteSuperGiant", "II", 7.3047, 11.734, 'N', 0, 0.4894)}});
-        v.push_back({"preset an isolated hole, nothing to feed it", 0.0,
+        v.push_back({"preset an isolated hole, nothing to feed it", 0.0, 1e-9,
                      {hole("isolated hole", "H", 10.0, 0, 0, -1, 0)}});
         return v;
     }();
@@ -224,9 +236,15 @@ bool parseScan(const std::string& line, uint64_t* system, Body* b) {
     field(line, "RotationPeriod", nullptr, &b->rotation);
     field(line, "SemiMajorAxis", nullptr, &b->sma);
     field(line, "DistanceFromArrivalLS", nullptr, &b->arrival);
-    const size_t p = line.find("\"Parents\":[{\"");
+    // Written "Parents":[ {"Null":1}, {"Null":0} ], with a space after the bracket.
+    size_t p = line.find("\"Parents\":[");
     if (p != std::string::npos) {
-        const size_t k = p + 12;
+        p += 11;
+        while (p < line.size() && line[p] == ' ') ++p;
+        if (p + 1 >= line.size() || line[p] != '{' || line[p + 1] != '"') p = std::string::npos;
+    }
+    if (p != std::string::npos) {
+        const size_t k = p + 2;
         const size_t q = line.find('"', k);
         if (q != std::string::npos && q + 2 < line.size()) {
             const std::string kind = line.substr(k, q - k);
@@ -365,7 +383,7 @@ void run(Worker* w, std::wstring dir) {
                 if (!nearBody.empty() && b.name == nearBody) { hole = &b; break; }
                 if (!hole || b.arrival < hole->arrival) hole = &b;
             }
-            if (hole) { d = derive(*hole, stars, -1, "journal"); have = true; }
+            if (hole) { d = derive(*hole, stars, -1, -1, "journal"); have = true; }
         }
         if (!have) d.text = "journal: no scanned black hole in this system";
         if (d.text != lastText) {
@@ -450,7 +468,7 @@ const BlackHoleLook& blackHoleLookTick() {
             apply(tick.journalHave ? &tick.journal : nullptr, "back to the journal");
         } else {
             const Preset& p = presets()[size_t(tick.preset)];
-            const Derived d = derive(p.stars[0], p.stars, p.spin, p.title);
+            const Derived d = derive(p.stars[0], p.stars, p.spin, p.edd, p.title);
             apply(&d, "key");
         }
     }

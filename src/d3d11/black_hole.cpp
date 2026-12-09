@@ -97,7 +97,8 @@ cbuffer CB1 : register(b1) { float4 cb1[280]; };
 #endif
 // The hole's own disk, from the game's journal or a test preset (b3, bound by
 // the draw): x gain, y inner and z outer radius (rs), w colour scale; look.x
-// the halo, look.w 1 when set. Unset (all zero), the macros above apply.
+// the halo, look.y the inner edge's temperature (K; 0: the warm palette),
+// look.z the time (s), look.w 1 when set. Unset (all zero), the macros above apply.
 cbuffer BHP : register(b3) { float4 bhDisk; float4 bhLook; };
 #define BH_LIVE (bhLook.w > 0.5)
 #define DISK_GAIN (BH_LIVE ? bhDisk.x : BH_DISK)
@@ -208,6 +209,28 @@ V vs_main(uint id : SV_VertexID, uint inst : SV_InstanceID) {
     o.skyOk = (id & 4) ? 0.0 : 1.0;
     return o;
 }
+// A blackbody's colour, brightest channel 1, linear (Helland's fit to the
+// Planckian locus, which holds to 40000 K: past it the colour hardly moves).
+float3 blackbody(float T) {
+    float t = clamp(T, 1000.0, 40000.0) / 100.0;
+    float r = t <= 66.0 ? 1.0 : 1.2929362 * pow(max(t - 60.0, 1.0), -0.1332048);
+    float g = t <= 66.0 ? 0.3900816 * log(t) - 0.6318414 : 1.1298909 * pow(max(t - 60.0, 1.0), -0.0755148);
+    float b = t >= 66.0 ? 1.0 : (t <= 19.0 ? 0.0 : 0.5432068 * log(t - 10.0) - 1.1962541);
+    return pow(saturate(float3(r, g, b)), 2.2);
+}
+// The gas's pattern at (r, az), turning at the Kepler rate: the inner edge of
+// a non-spinning hole's disk (3 rs) once every 4 s, a spinning one's closer
+// edge faster. Two copies, restarted in turn and crossfaded, so the shear
+// never winds the pattern up past a few turns.
+float diskPattern(float lr, float az, float r, float time) {
+    float w = 1.5707963 * pow(abs(3.0 / r), 1.5);            // rad/s
+    float cyc = frac(time / 12.0);
+    float a0 = az - w * cyc * 12.0, a1 = az - w * frac(cyc + 0.5) * 12.0 + 1.7;
+    float p0 = 0.10 * sin(38.0 * lr + 2.0 * a0) + 0.08 * sin(97.0 * lr - 3.0 * a0);
+    float p1 = 0.10 * sin(38.0 * lr + 2.0 * a1) + 0.08 * sin(97.0 * lr - 3.0 * a1);
+    float w0 = 1.0 - abs(2.0 * cyc - 1.0);              // copy 0 restarts at cyc 0, copy 1 at 0.5: each unseen then
+    return 0.82 + p0 * w0 + p1 * (1.0 - w0);
+}
 float3 diskColour(float t) {
     // A rough blackbody: deep orange when cool, white, then blue-white when hot.
     float3 c = lerp(float3(1.0, 0.28, 0.06), float3(1.0, 0.86, 0.66), saturate(t * 1.1 - 0.45));
@@ -273,11 +296,19 @@ void traceRay(V i, float3 dir, float psi, inout float3 col, inout float trans, o
                 float F = max((1.0 - rsqrt(x)) / (x * x * x), 0.0) / 0.0567;   // thin-disk flux, peak 1
                 float lr = log(r);
                 float az = atan2(dot(er, b2), dot(er, i.b1));
-                float tex = 0.82 + 0.10 * sin(38.0 * lr + 2.0 * az) + 0.08 * sin(97.0 * lr - 3.0 * az);
+                float tex = diskPattern(lr, az, r, bhLook.z);
+)HLSL"
+R"HLSL(                // A hot spot riding the orbit just outside the inner edge, as the flares seen at Sagittarius A*.
+                float rh = DISK_IN * 1.4;
+                float dA = az - 1.5707963 * pow(abs(3.0 / rh), 1.5) * bhLook.z;
+                dA = dA - 6.2831853 * floor(dA / 6.2831853 + 0.5);
+                tex *= 1.0 + 1.5 * exp(-dA * dA / 0.12) * exp(-((r - rh) * (r - rh)) / (0.09 * rh * rh));
                 float fade = smoothstep(DISK_OUT, DISK_OUT * 0.6, r) * smoothstep(DISK_IN, DISK_IN * 1.06, r);
                 float al = BH_DISK_OPACITY * fade * rimFade;
                 float g2 = g * g;
-                col += trans * al * diskColour(sqrt(sqrt(F)) * g * DISK_HUE) * (DISK_GAIN * F * g2 * g2 * tex);
+                // Colour: the gas's temperature (T ~ F^1/4) seen through the shift g, as a blackbody.
+                float3 hueC = bhLook.y > 0.0 ? blackbody(bhLook.y * sqrt(sqrt(F)) * g) : diskColour(sqrt(sqrt(F)) * g * DISK_HUE);
+                col += trans * al * hueC * (DISK_GAIN * F * g2 * g2 * tex);
                 trans *= 1.0 - al;
                 if (trans < 0.01) break;
             }
@@ -306,8 +337,7 @@ float4 ps_main(V i) : SV_Target {
     float3 base = i.slot < 0.5 ? float3(1.0, 0.0, 1.0) : float3(0.0, 1.0, 1.0);
     float rim = smoothstep(0.9, 0.97, r);
     float2 q = float2(dot(dir, i.eu), dot(dir, i.ev)) / (dot(dir, i.d) * tan(i.edge));
-)HLSL"
-R"HLSL(    float mark = (r < 0.25 && (abs(q.x) < 0.02 || abs(q.y) < 0.02)) ? 1.0 : 0.0;
+    float mark = (r < 0.25 && (abs(q.x) < 0.02 || abs(q.y) < 0.02)) ? 1.0 : 0.0;
     return float4(lerp(base, float3(4.0, 4.0, 4.0), max(rim, mark)), 1.0);
 #else
     float a = i.edge;
@@ -398,6 +428,9 @@ struct State {
     Ptr<ID3D11Buffer> look;            // b3: the disk and halo (black_hole_params.h)
     uint32_t lookRevision=0;           // of the values in it
     uint64_t lookFrame=~0ull;          // the frame the look was last ticked in
+    Ptr<ID3D11Buffer> unlensed, zeros;  // the game's cb1 with its own lens switched off; 16 zero bytes
+    Ptr<ID3D11Buffer> unlensOrig;       // the game's cb1, put back after the draw
+    bool unlensFailed=false, unlensNoted=false;
     int compiledMode=-1;         // the mode the current shaders were compiled for
     int compiledHi=1;            // the hiShift they were compiled for
     bool armed=false, failed=false, noted=false;
@@ -564,8 +597,74 @@ void probeConstants(ID3D11DeviceContext* ctx, ID3D11Buffer* cb0, ID3D11Buffer* c
     ctx->CopySubresourceRegion(state.probe1.Get(),0,0,0,0,cb1,0,&b1);
     state.lastProbe=now;state.probePending=true;state.probeTarget=target;
 }
+// The game's own lens, switched off for its sky layers. Each of the shaders
+// below pushes the stars (and the galaxy's glow) out of a disc of radius
+// cb1[77].x / [78].x round the lens slots cb1[74] / [75], and two of them
+// also pull the ones around it outwards, with strength cb1[74].w / [75].w;
+// all of them draw the secondary images themselves. The bent sky lenses the
+// eye's picture again: the game's emptied disc became a dark Einstein ring
+// (flight 2026-12-09 18:47, at sqrt(2 rs/D), as the physics puts it). The
+// draw runs with a copy of cb1 whose four values are zero, which turns every
+// part of the game's lens off (slot 3, cb1[79], is all zeros in flight and
+// takes the same path); the lens registers stay where they are in both builds.
+bool unlensVs(uint64_t vs){
+    switch(vs){
+    case 0xC0B1ABC2A17BF31Bull: case 0x8D086FDD7F5BE29Bull:   // the main starfield (334925, 337337)
+    case 0x538F3A41816B4707ull: case 0xD672C79D149BA449ull:   // the small instanced layer
+    case 0x00335B6F7B68B3EEull: case 0x01745153E2901CBBull: case 0x09B30E8B163379D5ull: case 0x4688D6C4F1EE3A27ull:
+    case 0x59F9D1121243A3EFull: case 0x7EA8C7BA556F984Full: case 0x89E9EA8731B41871ull: case 0x94E601720309E35Dull:
+    case 0xB35CDE3517121763ull: case 0xBF43DB9575CE648Cull:
+        return true;
+    default: return false;
+    }
+}
+bool unlensBegin(ID3D11DeviceContext* ctx){
+    state.unlensOrig.Reset();
+    if(state.unlensFailed || mode!=kShadow || ctx->GetType()!=D3D11_DEVICE_CONTEXT_IMMEDIATE)return false;
+    ID3D11RenderTargetView* rtv=nullptr;ctx->OMGetRenderTargets(1,&rtv,nullptr);
+    UINT w=0,h=0;
+    if(rtv){
+        Ptr<ID3D11Resource> res;rtv->GetResource(&res);Ptr<ID3D11Texture2D> tex;
+        if(SUCCEEDED(res.As(&tex))){D3D11_TEXTURE2D_DESC td{};tex->GetDesc(&td);w=td.Width;h=td.Height;}
+        rtv->Release();
+    }
+    if(w<512 || h<512)return false;   // an eye's picture only: reflections and maps keep the game's lens
+    Ptr<ID3D11Buffer> cb1;ctx->VSGetConstantBuffers(1,1,&cb1);
+    if(!cb1)return false;
+    D3D11_BUFFER_DESC d{};cb1->GetDesc(&d);
+    if(d.ByteWidth<80*16)return false;
+    Ptr<ID3D11Device> dev;ctx->GetDevice(&dev);if(!dev)return false;
+    if(state.unlensed){D3D11_BUFFER_DESC u{};state.unlensed->GetDesc(&u);if(u.ByteWidth!=d.ByteWidth)state.unlensed.Reset();}
+    if(!state.unlensed){
+        D3D11_BUFFER_DESC u{};u.ByteWidth=d.ByteWidth;u.Usage=D3D11_USAGE_DEFAULT;u.BindFlags=D3D11_BIND_CONSTANT_BUFFER;
+        if(FAILED(dev->CreateBuffer(&u,nullptr,&state.unlensed))){state.unlensFailed=true;return false;}
+    }
+    if(!state.zeros){
+        D3D11_BUFFER_DESC z{};z.ByteWidth=16;z.Usage=D3D11_USAGE_DEFAULT;z.BindFlags=D3D11_BIND_CONSTANT_BUFFER;
+        const float zero[4]{};D3D11_SUBRESOURCE_DATA init{zero,0,0};
+        if(FAILED(dev->CreateBuffer(&z,&init,&state.zeros))){state.unlensFailed=true;return false;}
+    }
+    ctx->CopyResource(state.unlensed.Get(),cb1.Get());
+    const D3D11_BOX four{0,0,0,4,1,1};
+    const UINT at[4]={74*16+12,75*16+12,77*16,78*16};   // [74].w, [75].w, [77].x, [78].x
+    for(UINT o:at)ctx->CopySubresourceRegion(state.unlensed.Get(),0,o,0,0,state.zeros.Get(),0,&four);
+    ID3D11Buffer* b=state.unlensed.Get();ctx->VSSetConstantBuffers(1,1,&b);
+    state.unlensOrig=cb1;
+    if(!state.unlensNoted){state.unlensNoted=true;Log::get().note("black hole: the game's own lens is switched off in its sky layers (eye targets), so the bent sky lenses an unbent sky.");}
+    return true;
+}
+void unlensEnd(ID3D11DeviceContext* ctx){
+    if(!state.unlensOrig)return;
+    ID3D11Buffer* b=state.unlensOrig.Get();ctx->VSSetConstantBuffers(1,1,&b);
+    state.unlensOrig.Reset();
+}
 }
 namespace detail{bool g_blackHoleOn=false;}
+bool blackHoleUnlensMatches(){
+    return mode==kShadow && !state.failed && !state.unlensFailed && unlensVs(bindingShaderHash(BindSlot::Vs));
+}
+void blackHoleUnlensBegin(ID3D11DeviceContext* ctx){unlensBegin(ctx);}
+void blackHoleUnlensEnd(ID3D11DeviceContext* ctx){unlensEnd(ctx);}
 void blackHoleConfigure(Config& cfg){
     std::string value=cfg.getString("experimental.black_hole_lens","off");
     Mode want=value=="marker"?kMarker:value=="shadow"?kShadow:kOff;
@@ -614,6 +713,7 @@ void blackHoleBegin(ID3D11DeviceContext* ctx){
     if(!state.vs || !state.ps){decline(8,"no compiled marker shaders");return;}
     if(!makeStates(ctx)){state.failed=true;decline(16,"state creation failed");return;}
     state.armed=true;
+    unlensBegin(ctx);   // the starfield itself draws without the game's lens
 }
 namespace {
 // One eye target's wait for the companion star (black_hole.h, blackHoleAfterDraw).
@@ -724,9 +824,11 @@ void updateLook(ID3D11DeviceContext* ctx){
         if(FAILED(dev->CreateBuffer(&bd,&init,&state.look)))return;
         state.lookRevision=0;
     }
-    if(k.revision==state.lookRevision)return;
+    // Every frame: the clock turns the disk.
     state.lookRevision=k.revision;
-    const float v[8]={k.gain,k.rin,k.rout,k.hue,k.halo,0,0,k.valid?1.0f:0.0f};
+    static const ULONGLONG start=GetTickCount64();
+    const float seconds=float((GetTickCount64()-start)%3600000ull)/1000.0f;
+    const float v[8]={k.gain,k.rin,k.rout,k.hue,k.halo,k.tIn,seconds,k.valid?1.0f:0.0f};
     ctx->UpdateSubresource(state.look.Get(),0,nullptr,v,0,0);
 }
 enum Pass { kPlain=0, kAfterStar=1, kRecover=2 };
@@ -818,6 +920,7 @@ namespace detail{bool g_blackHoleWaiting=false;}
 // needs are kept and it is drawn after the fewest star passes any of those
 // frames had (blackHoleAfterDraw), so a frame with fewer never goes without.
 void blackHoleEnd(ID3D11DeviceContext* ctx, BlackHoleDrawInstanced draw, uint64_t frame){
+    unlensEnd(ctx);     // the game's own cb1 back before anything reads it
     if(!state.armed || !draw)return;
     state.armed=false;
     if(mode==kShadow && state.lookFrame!=frame){state.lookFrame=frame;updateLook(ctx);}

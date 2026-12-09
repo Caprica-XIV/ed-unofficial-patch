@@ -25,6 +25,7 @@ namespace edvr {
 struct BlackHoleLook {
     bool valid = false;     // false: the shader keeps its built-in values
     float gain = 0, rin = 0, rout = 0, hue = 1, halo = 0;
+    float tIn = 0;          // the inner edge's temperature, K: the disk's colour as a blackbody
     uint32_t revision = 0;  // changes whenever the values do
 };
 
