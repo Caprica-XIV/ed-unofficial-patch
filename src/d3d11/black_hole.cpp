@@ -5,6 +5,7 @@
 #include <cmath>
 #include <string>
 #include "binding_shadow.h"
+#include "flat_star_glow_math.h"
 #include "shader_swap.h"
 #include "../common/config.h"
 #include "../common/log.h"
@@ -43,7 +44,7 @@ cbuffer CB1 : register(b1) { float4 cb1[280]; };
 #define BH_RING 1.0
 #endif
 #ifndef BH_HALO
-#define BH_HALO 0.10
+#define BH_HALO 0.05
 #endif
 // Accretion disk, in units of rs. 0 turns it off.
 #ifndef BH_DISK
@@ -70,7 +71,7 @@ cbuffer CB1 : register(b1) { float4 cb1[280]; };
 #endif
 struct V {
     float4 pos : SV_Position;
-    float2 uv : TEXCOORD0;
+    float3 ray : TEXCOORD0;                  // this pixel's direction (not normalized), projection space
     nointerpolation float slot : TEXCOORD1;
     nointerpolation float edge : TEXCOORD2;
     nointerpolation float outer : TEXCOORD3;
@@ -100,16 +101,40 @@ V vs_main(uint id : SV_VertexID, uint inst : SV_InstanceID) {
     float s = 2.5980762 * theta * sqrt(saturate(1.0 - theta));
     float edge = theta >= 1.0 ? 1.5 : asin(min(s, 0.9999));
     float reach = edge * 4.0;                          // the halo fades to zero before this
-    if (BH_DISK > 0) reach = max(reach, atan(1.4 * BH_DISK_OUT * theta));
-    float outer = min(reach, 1.5);
+    if (BH_DISK > 0) reach = max(reach, atan(1.4 * BH_DISK_OUT * theta) + 0.15);
+    // Past ~70 degrees the quad would cut what it draws: cover the whole eye.
+    bool full = reach > 1.2;
+    float outer = full ? 3.2 : reach;
 #endif
     float3 u = normalize(cb1[277].xyz - d * dot(d, cb1[277].xyz));
     float3 w = cb1[278].xyz - d * dot(d, cb1[278].xyz);
     float3 v = normalize(w - u * dot(u, w));
+#ifdef BH_MARKER
     float t = tan(outer);
-    float3 p = 10.0 * (d + (u * c.x + v * c.y) * t);
+    float3 ray = d + (u * c.x + v * c.y) * t;
+    float3 p = 10.0 * ray;
     o.pos = active ? p.x * cb1[270] + p.y * cb1[271] + p.z * cb1[272] + cb1[273] : float4(0, 0, 0, 1);
-    o.uv = c * t;
+#else
+    float3 ray, p;
+    if (full) {
+        // The eye's projection without its depth row: (clip x, y, w) = M p, and
+        // a screen point (x, y) looks along M^-1 (x, y, 1), linear across the
+        // screen, so the corners' directions interpolate exactly.
+        float3 r0 = float3(cb1[270].x, cb1[271].x, cb1[272].x);
+        float3 r1 = float3(cb1[270].y, cb1[271].y, cb1[272].y);
+        float3 r2 = float3(cb1[270].w, cb1[271].w, cb1[272].w);
+        float3 m0 = cross(r1, r2), m1 = cross(r2, r0), m2 = cross(r0, r1);
+        ray = (c.x * m0 + c.y * m1 + m2) / dot(r0, m0);
+        // The stars' depth for a straight-ahead direction (their z is constant, w ~ 10).
+        o.pos = active ? float4(c.x, c.y, cb1[273].z / 10.0, 1.0) : float4(0, 0, 0, 1);
+    } else {
+        float t = tan(outer);
+        ray = d + (u * c.x + v * c.y) * t;
+        p = 10.0 * ray;
+        o.pos = active ? p.x * cb1[270] + p.y * cb1[271] + p.z * cb1[272] + cb1[273] : float4(0, 0, 0, 1);
+    }
+#endif
+    o.ray = ray;
     o.slot = inst;
     o.edge = edge;
     o.outer = outer;
@@ -131,16 +156,17 @@ float3 diskColour(float t) {
 // Follows the ray of this pixel back from the eye around a Schwarzschild hole
 // (rs = 1, orbit equation u'' = -u + 1.5 u^2 with u = 1/r) and adds what it
 // meets each time it crosses the disk plane, front to back.
-void traceDisk(V i, float psi, inout float3 col, inout float trans) {
+void traceDisk(V i, float3 dir, float psi, inout float3 col, inout float trans) {
     float th = i.theta;
-    float lq = length(i.uv);
+    float3 across = dir - i.d * dot(dir, i.d);
+    float lq = length(across);
     if (th >= 0.9 || lq < 1e-6) return;
     float3 e1 = -i.d;                                   // hole to eye
-    float3 e2 = (i.eu * i.uv.x + i.ev * i.uv.y) / lq;   // across, in the ray's plane
+    float3 e2 = across / lq;                            // across, in the ray's plane
     float n1 = dot(e1, i.n), n2 = dot(e2, i.n);
     float3 b2 = cross(i.n, i.b1);
     float u = th;
-    float du = th * sqrt(1.0 - th) / tan(psi);          // static observer's angle psi
+    float du = th * sqrt(1.0 - th) * dot(dir, i.d) / lq;   // cot of the static observer's angle psi
     const float h = BH_DISK_STEP;
     float ph = 0.0, gPrev = n1;
     float rimFade = 1.0 - smoothstep(i.outer * 0.85, i.outer, psi);
@@ -186,13 +212,15 @@ void traceDisk(V i, float psi, inout float3 col, inout float trans) {
     }
 }
 float4 ps_main(V i) : SV_Target {
-    float ang = atan(length(i.uv));   // angle from the hole's centre, radians
+    float3 dir = normalize(i.ray);
+    // Angle from the hole's centre, radians; atan2 keeps it exact when tiny.
+    float ang = atan2(length(cross(dir, i.d)), dot(dir, i.d));
 #ifdef BH_MARKER
     float r = ang / i.edge;
     if (r > 1.0) discard;
     float3 base = i.slot < 0.5 ? float3(1.0, 0.0, 1.0) : float3(0.0, 1.0, 1.0);
     float rim = smoothstep(0.9, 0.97, r);
-    float2 q = i.uv / tan(i.edge);
+    float2 q = float2(dot(dir, i.eu), dot(dir, i.ev)) / (dot(dir, i.d) * tan(i.edge));
     float mark = (r < 0.25 && (abs(q.x) < 0.02 || abs(q.y) < 0.02)) ? 1.0 : 0.0;
     return float4(lerp(base, float3(4.0, 4.0, 4.0), max(rim, mark)), 1.0);
 #else
@@ -204,11 +232,12 @@ float4 ps_main(V i) : SV_Target {
     // Stand-in for lensed light: a soft shoulder plus a long power-law tail.
     float rr = a / max(ang, 1e-6);
     float halo = ang > a ? 0.6 * exp(-(ang - a) / (a * 0.45)) + 0.4 * rr * rr * rr : 0.0;
-    halo *= 1.0 - smoothstep(lerp(a, i.outer, 0.35), i.outer, ang);   // no cut at the quad's edge
+    float hr = min(a * 4.0, 1.5);                      // the halo's own reach, whatever covers the eye
+    halo *= 1.0 - smoothstep(lerp(a, hr, 0.35), hr, ang);
     float glow = ring * BH_RING + halo * BH_HALO;
     float3 disk = float3(0.0, 0.0, 0.0);
     float trans = 1.0;
-    if (BH_DISK > 0) traceDisk(i, ang, disk, trans);
+    if (BH_DISK > 0) traceDisk(i, dir, ang, disk, trans);
     if (shadow < 1e-3 && glow < 1e-3 && trans > 0.999) discard;
     // One-level dither so a video encoder does not band the soft gradients.
     float dz = (frac(52.9829189 * frac(dot(i.pos.xy, float2(0.06711056, 0.00583715)))) - 0.5) / 255.0;
@@ -421,11 +450,64 @@ void blackHoleBegin(ID3D11DeviceContext* ctx){
     if(!makeStates(ctx)){state.failed=true;decline(16,"state creation failed");return;}
     state.armed=true;
 }
-// After the game's draw, its constants and depth state still bound: issue the
-// marker (one instance per lens slot) and put back everything it changed.
-void blackHoleEnd(ID3D11DeviceContext* ctx, BlackHoleDrawInstanced draw){
-    if(!state.armed || !draw)return;
-    state.armed=false;
+namespace {
+// One eye target's wait for the companion star (black_hole.h, blackHoleAfterDraw).
+struct Eye {
+    void* target=nullptr;                 // identity only, never dereferenced
+    Ptr<ID3D11Buffer> c0,c1;              // copies of the starfield draw's VS b0 / b1
+    Ptr<ID3D11DepthStencilState> dss;UINT ref=0;   // and its depth state
+    uint64_t frame=0;                     // the frame of its last starfield draw
+    int seen=0,last=0;                    // star passes after the starfield: this frame, the frame before
+    int prevRole=0;
+    bool pending=false;
+    unsigned misses=0;                    // consecutive frames whose wait never ended
+    ULONGLONG holdUntil=0;                // waiting off (draw at once) until then
+};
+Eye eyes[2];
+unsigned eyeNext=0;
+struct { unsigned long long atStars=0,afterStar=0,missed=0,holds=0; ULONGLONG lastLog=0; bool earlyNoted=false; } tally;
+
+Eye* eyeFor(void* target,bool create){
+    if(!target)return nullptr;
+    for(auto& e:eyes)if(e.target==target)return &e;
+    if(!create)return nullptr;
+    Eye& e=eyes[eyeNext];eyeNext^=1u;e=Eye{};e.target=target;return &e;
+}
+// 0: not a pass of a star; 1: a pass; 3: a halo quad; 2: the ring, which is
+// also the drives' smoke ribbon, so counted only after a quad.
+int starRole(uint64_t vs){
+    using namespace edvr;
+    uint64_t want=0;int role=1;
+    if(vs==kFlatStarSurfaceVs)want=kFlatStarSurfacePs;
+    else if(vs==kFlatStarInstancedVs)want=kFlatStarInstancedPs;
+    else if(vs==kFlatStarQuadAVs){want=kFlatStarQuadAPs;role=3;}
+    else if(vs==kFlatStarQuadBVs){want=kFlatStarQuadBPs;role=3;}
+    else if(vs==kFlatStarArcsVs)want=kFlatStarArcsPs;
+    else if(vs==kFlatStarRingVs){want=kFlatStarRingPs;role=2;}
+    else return 0;
+    return bindingShaderHash(BindSlot::Ps)==want?role:0;
+}
+bool copyConstants(ID3D11DeviceContext* ctx,Eye& e,ID3D11Buffer* cb0,ID3D11Buffer* cb1){
+    if(!e.c0 || !e.c1){
+        Ptr<ID3D11Device> dev;ctx->GetDevice(&dev);if(!dev)return false;
+        D3D11_BUFFER_DESC bd{};bd.Usage=D3D11_USAGE_DEFAULT;bd.BindFlags=D3D11_BIND_CONSTANT_BUFFER;
+        bd.ByteWidth=kCb0Regs*16;if(FAILED(dev->CreateBuffer(&bd,nullptr,&e.c0)))return false;
+        bd.ByteWidth=kCb1Regs*16;if(FAILED(dev->CreateBuffer(&bd,nullptr,&e.c1))){e.c0.Reset();return false;}
+    }
+    D3D11_BOX b0{0,0,0,kCb0Regs*16,1,1},b1{0,0,0,kCb1Regs*16,1,1};
+    ctx->CopySubresourceRegion(e.c0.Get(),0,0,0,0,cb0,0,&b0);
+    ctx->CopySubresourceRegion(e.c1.Get(),0,0,0,0,cb1,0,&b1);
+    return true;
+}
+// Our draw (one instance per lens slot), everything it changes put back. With
+// `e`, the starfield's constants and depth state come from the eye's copies.
+void issue(ID3D11DeviceContext* ctx,BlackHoleDrawInstanced draw,const Eye* e){
+    ID3D11Buffer* gcb[2]{};ID3D11DepthStencilState* gdss=nullptr;UINT gref=0;
+    if(e){
+        ctx->VSGetConstantBuffers(0,2,gcb);ctx->OMGetDepthStencilState(&gdss,&gref);
+        ID3D11Buffer* mine[2]={e->c0.Get(),e->c1.Get()};
+        ctx->VSSetConstantBuffers(0,2,mine);ctx->OMSetDepthStencilState(e->dss.Get(),e->ref);
+    }
     Ptr<ID3D11VertexShader> vs;ID3D11ClassInstance* vsc[256]{};UINT vsn=256;ctx->VSGetShader(&vs,vsc,&vsn);
     Ptr<ID3D11PixelShader> ps;ID3D11ClassInstance* psc[256]{};UINT psn=256;ctx->PSGetShader(&ps,psc,&psn);
     Ptr<ID3D11GeometryShader> gs;ID3D11ClassInstance* gsc[256]{};UINT gsn=256;ctx->GSGetShader(&gs,gsc,&gsn);
@@ -433,10 +515,6 @@ void blackHoleEnd(ID3D11DeviceContext* ctx, BlackHoleDrawInstanced draw){
     D3D11_PRIMITIVE_TOPOLOGY topo{};ctx->IAGetPrimitiveTopology(&topo);
     Ptr<ID3D11BlendState> blend;FLOAT factors[4]{};UINT mask=0;ctx->OMGetBlendState(&blend,factors,&mask);
     Ptr<ID3D11RasterizerState> raster;ctx->RSGetState(&raster);
-    Ptr<ID3D11Buffer> cb0,cb1;ctx->VSGetConstantBuffers(0,1,&cb0);ctx->VSGetConstantBuffers(1,1,&cb1);
-    ID3D11RenderTargetView* rtv=nullptr;ctx->OMGetRenderTargets(1,&rtv,nullptr);
-    void* target=nullptr;
-    if(rtv){Ptr<ID3D11Resource> res;rtv->GetResource(&res);target=res.Get();rtv->Release();}
 
     ctx->VSSetShader(state.vs.Get(),nullptr,0);
     ctx->PSSetShader(state.ps.Get(),nullptr,0);
@@ -459,8 +537,73 @@ void blackHoleEnd(ID3D11DeviceContext* ctx, BlackHoleDrawInstanced draw){
     for(UINT i=0;i<vsn;++i)if(vsc[i])vsc[i]->Release();
     for(UINT i=0;i<psn;++i)if(psc[i])psc[i]->Release();
     for(UINT i=0;i<gsn;++i)if(gsc[i])gsc[i]->Release();
-    if(!state.noted){state.noted=true;Log::get().note("black hole: first marker drawn on an eye target, after the game's main star draw; game state restored after each.");}
+    if(e){
+        ctx->OMSetDepthStencilState(gdss,gref);ctx->VSSetConstantBuffers(0,2,gcb);
+        if(gdss)gdss->Release();
+        for(auto* b:gcb)if(b)b->Release();
+    }
+}
+void* boundTarget(ID3D11DeviceContext* ctx){
+    ID3D11RenderTargetView* rtv=nullptr;ctx->OMGetRenderTargets(1,&rtv,nullptr);
+    void* target=nullptr;
+    if(rtv){Ptr<ID3D11Resource> res;rtv->GetResource(&res);target=res.Get();rtv->Release();}
+    return target;
+}
+}
+namespace detail{bool g_blackHoleWaiting=false;}
+
+// After the game's starfield draw, its constants and depth state still bound.
+// The shadow is drawn at once unless the companion star was drawn after the
+// starfield in this eye last frame: then copies of what it needs are kept and
+// it is drawn after that many star passes (blackHoleAfterDraw).
+void blackHoleEnd(ID3D11DeviceContext* ctx, BlackHoleDrawInstanced draw, uint64_t frame){
+    if(!state.armed || !draw)return;
+    state.armed=false;
+    Ptr<ID3D11Buffer> cb0,cb1;ctx->VSGetConstantBuffers(0,1,&cb0);ctx->VSGetConstantBuffers(1,1,&cb1);
+    void* target=boundTarget(ctx);
+    bool now=true;
+    if(mode==kShadow && cb0 && cb1){
+        if(Eye* e=eyeFor(target,true)){
+            if(e->pending){   // last frame's wait never ended: nothing was drawn in this eye then
+                ++tally.missed;
+                if(++e->misses>=3){e->misses=0;e->holdUntil=GetTickCount64()+2000;++tally.holds;}
+            }
+            e->last=frame-e->frame<=1?e->seen:0;
+            e->seen=0;e->prevRole=0;e->frame=frame;e->pending=false;
+            if(e->last>0 && GetTickCount64()>=e->holdUntil && copyConstants(ctx,*e,cb0.Get(),cb1.Get())){
+                e->dss.Reset();ctx->OMGetDepthStencilState(&e->dss,&e->ref);
+                e->pending=true;now=false;
+            }
+            detail::g_blackHoleWaiting=true;
+        }
+    }
+    if(now){issue(ctx,draw,nullptr);++tally.atStars;}
+    if(!state.noted){state.noted=true;Log::get().note("black hole: first draw on an eye target, after the game's starfield draw; game state restored after each.");}
+    const ULONGLONG t=GetTickCount64();
+    if(t-tally.lastLog>=10000){
+        tally.lastLog=t;
+        Log::get().note("black hole: draws at the starfield %llu, after the companion star %llu, waits that never ended %llu (holds %llu); eye passes last frame %d / %d.",
+            tally.atStars,tally.afterStar,tally.missed,tally.holds,eyes[0].last,eyes[1].last);
+    }
     if(cb0 && cb1)probeConstants(ctx,cb0.Get(),cb1.Get(),target);
 }
-void blackHoleShutdown(){state=State{};}
+void blackHoleAfterDraw(ID3D11DeviceContext* ctx, BlackHoleDrawInstanced draw, uint64_t frame){
+    if(mode!=kShadow || !ctx || !draw)return;
+    const int role=starRole(bindingShaderHash(BindSlot::Vs));
+    if(!role || ctx->GetType()!=D3D11_DEVICE_CONTEXT_IMMEDIATE)return;
+    Eye* e=eyeFor(boundTarget(ctx),false);
+    if(!e)return;
+    if(e->frame!=frame){
+        // A star pass in this eye before its starfield this frame: the tally
+        // from one starfield to the next would then count it. Said once.
+        if(!tally.earlyNoted && e->frame+1==frame){tally.earlyNoted=true;Log::get().note("black hole: a star pass (role %d) came before the starfield in an eye this frame; it is not counted.",role);}
+        return;
+    }
+    if(role==2 && e->prevRole!=3)return;   // the drives' smoke, not the star's ring
+    e->prevRole=role;++e->seen;
+    if(e->pending && e->seen>=e->last){
+        issue(ctx,draw,e);e->pending=false;e->misses=0;++tally.afterStar;
+    }
+}
+void blackHoleShutdown(){state=State{};for(auto& e:eyes)e=Eye{};tally={};detail::g_blackHoleWaiting=false;}
 }

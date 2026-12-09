@@ -11,8 +11,9 @@
 //
 // So nothing is replaced: after the game's main starfield draw (VS
 // C0B1ABC2A17BF31B) in each eye target, a draw of our own is issued with the
-// game's constants still bound, so it lands where the game's lens is, per
-// eye, behind the cockpit (the stars' depth test).
+// game's constants, so it lands where the game's lens is, per eye, behind the
+// cockpit (the stars' depth test) -- straight away, or after the companion
+// star's passes when the star is drawn in that eye (blackHoleAfterDraw).
 //
 // experimental.black_hole_lens = off | shadow | marker
 //   off     nothing drawn (default)
@@ -42,6 +43,15 @@ inline bool blackHoleShape(char kind, uint32_t count, uint32_t instances) {
 }
 bool blackHoleMatches(char kind, uint32_t count, uint32_t instances);
 void blackHoleBegin(ID3D11DeviceContext*);
-void blackHoleEnd(ID3D11DeviceContext*, BlackHoleDrawInstanced draw);
+// `frame` is the frame in progress (g_state->frameCounter).
+void blackHoleEnd(ID3D11DeviceContext*, BlackHoleDrawInstanced draw, uint64_t frame);
+// The companion star is drawn after the starfield, so it would cover the
+// shadow. While an eye waits for its draw, every eye draw is offered here:
+// the star's own passes (flat_star_glow_math.h's pairs) are counted, and the
+// draw is issued after the one that was the last in that eye last frame,
+// with copies of the starfield's constants and depth state.
+namespace detail { extern bool g_blackHoleWaiting; }
+inline bool blackHoleWaiting() { return detail::g_blackHoleWaiting; }
+void blackHoleAfterDraw(ID3D11DeviceContext*, BlackHoleDrawInstanced draw, uint64_t frame);
 void blackHoleShutdown();
 }

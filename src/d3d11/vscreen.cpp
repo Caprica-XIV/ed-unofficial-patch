@@ -4075,7 +4075,7 @@ __declspec(noinline) void forwardVerdictEnd(ID3D11DeviceContext* self, DrawVerdi
     case DrawVerdict::kTargetSharp:  targetSharpEnd(self); break;
     case DrawVerdict::kNightVision:  nightVisionEnd(self); break;
     // An added draw (not a re-issue of the game's): straight to the runtime, uncounted, as cockpit_glass's overlay.
-    case DrawVerdict::kBlackHole:    blackHoleEnd(self, g_state->realDrawInstanced); break;
+    case DrawVerdict::kBlackHole:    blackHoleEnd(self, g_state->realDrawInstanced, g_state->frameNo); break;
     case DrawVerdict::kHolo:         holoEnd(self); break;
     case DrawVerdict::kFssPanel:     fssPanelEnd(self); break;
     case DrawVerdict::kRemlok:       remlokScissorEnd(self); break;
@@ -4913,6 +4913,9 @@ void forwardWithVerdict(ID3D11DeviceContext* self, DrawVerdict v, const DrawCall
         mapDirectSecondIssues(self, kind, count, instances, args);
     }
     if (markerFixed) nativeOnFootMarkerFixEnd(self);   // F47: the game's b0 back, after every issue of the draw
+    // The black hole waits for the companion star's passes (black_hole.h): each is offered after the game's own issue, its
+    // state back. One relaxed load while the black hole is off.
+    if (originalIssued && blackHoleWaiting()) blackHoleAfterDraw(self, g_state->realDrawInstanced, g_state->frameNo);
     // the crisp-HUD half of fix.ui_quality: the game's tonemap draw, admitted in the eye-draw branch
     // while the HDR HUD layer holds this frame's HUD draws, is issued once
     // more with the layer as its HDR source -- tonemapping the HUD into the
