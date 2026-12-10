@@ -54,8 +54,11 @@ namespace detail { extern bool g_blackHoleWaiting; }
 inline bool blackHoleWaiting() { return detail::g_blackHoleWaiting; }
 void blackHoleAfterDraw(ID3D11DeviceContext*, BlackHoleDrawInstanced draw, uint64_t frame);
 // The game's vertex shader of a particle billboard draw, noted before the billboard fix swaps in its own: the next
-// blackHoleAfterDraw tells the star's solar flares by it.
-void blackHoleNoteParticleVs(uint64_t vs);
+// blackHoleAfterDraw tells the star's solar flares by it, and a flare over a hole this frame is drawn into a layer of
+// its own, added back through the lens once the flares' run is over.
+void blackHoleNoteParticleVs(ID3D11DeviceContext* ctx, uint64_t vs, uint64_t frame);
+// The billboard fix's End for that draw: the eye's targets back if the flare went into the layer.
+void blackHoleParticleDrawn(ID3D11DeviceContext* ctx);
 // The game's own lens switched off in its sky layers' draws (eye targets,
 // shadow mode), so the bent sky lenses an unbent sky. Asked per eye draw.
 bool blackHoleUnlensMatches();

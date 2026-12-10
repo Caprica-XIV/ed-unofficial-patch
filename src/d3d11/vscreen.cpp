@@ -4113,7 +4113,7 @@ __declspec(noinline) void forwardVerdictBegin(ID3D11DeviceContext* self, DrawVer
     case DrawVerdict::kScrim:        scrimBegin(self); break;
     case DrawVerdict::kGlareSteady:  sunglareBegin(self); break;
     // The black hole tells the star's flares by the game's own vertex shader, read here before the billboard fix swaps it.
-    case DrawVerdict::kParticle:     if (blackHoleWaiting()) blackHoleNoteParticleVs(bindingShaderHash(BindSlot::Vs)); particleBegin(self); break;
+    case DrawVerdict::kParticle:     if (blackHoleWaiting()) blackHoleNoteParticleVs(self, bindingShaderHash(BindSlot::Vs), g_state->frameNo); particleBegin(self); break;
     case DrawVerdict::kBackdrop:     backdropBegin(self); break;
     default: break;
     }
@@ -4121,7 +4121,7 @@ __declspec(noinline) void forwardVerdictBegin(ID3D11DeviceContext* self, DrawVer
 
 __declspec(noinline) void forwardVerdictEnd(ID3D11DeviceContext* self, DrawVerdict v) {
     switch (v) {
-    case DrawVerdict::kParticle:     particleEnd(self); break;
+    case DrawVerdict::kParticle:     particleEnd(self); blackHoleParticleDrawn(self); break;
     case DrawVerdict::kGlareSteady:  sunglareEnd(self); break;
     case DrawVerdict::kScrim:        scrimEnd(self); break;
     case DrawVerdict::kTargetSharp:  targetSharpEnd(self); break;
