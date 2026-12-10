@@ -1147,6 +1147,24 @@ void blackHoleEnd(ID3D11DeviceContext* ctx, BlackHoleDrawInstanced draw, uint64_
 // The star's solar flare billboards (particle_fix.cpp kFlareVs): drawn after
 // the hole, far behind it, and tested only against what is nearer.
 constexpr uint64_t kSolarFlareVs=0x06DFDD62A0DF8791ull;
+// What the game draws after the star's flares, once every 30 s in one eye:
+// the draws that follow the first flare until 40 are seen or the eye's next
+// starfield, each as its shader (low 16 bits), F for a flare, * when it draws
+// into that eye. Says where a layer of the flares could be bent and added.
+struct { ULONGLONG last=0; bool on=false; void* target=nullptr; uint64_t frame=0; int n=0; int flares=0; char text[900]{}; size_t at=0; } order;
+void orderFlush(const char* why){
+    if(!order.on)return;
+    order.on=false;
+    Log::get().note("black hole: draws after the first solar flare in an eye (frame %llu, %d flares among them; %s): %s.",
+        (unsigned long long)order.frame,order.flares,why,order.text);
+}
+void orderNote(uint64_t vs,bool flare,bool onEye){
+    if(!order.on)return;
+    if(order.at+24<sizeof(order.text))
+        order.at+=std::snprintf(order.text+order.at,sizeof(order.text)-order.at,"%s%s%04X%s",order.n?" ":"",flare?"F":"",unsigned(vs&0xFFFF),onEye?"*":"");
+    ++order.n;if(flare)++order.flares;
+    if(order.n>=40)orderFlush("40 draws");
+}
 uint64_t g_particleVs=0;   // blackHoleNoteParticleVs: the draw in flight, taken by the next blackHoleAfterDraw
 void blackHoleNoteParticleVs(uint64_t vs){g_particleVs=vs;}
 void blackHoleAfterDraw(ID3D11DeviceContext* ctx, BlackHoleDrawInstanced draw, uint64_t frame){
@@ -1155,6 +1173,10 @@ void blackHoleAfterDraw(ID3D11DeviceContext* ctx, BlackHoleDrawInstanced draw, u
     const uint64_t vsHash=noted?noted:bindingShaderHash(BindSlot::Vs);
     const char role=noted?0:starRole(vsHash);
     const bool flare=!role && vsHash==kSolarFlareVs;
+    if(order.on){
+        if(frame!=order.frame)orderFlush("the next frame began");
+        else orderNote(vsHash,flare,boundTarget(ctx)==order.target);
+    }
     if((!role && !flare) || ctx->GetType()!=D3D11_DEVICE_CONTEXT_IMMEDIATE)return;
     ID3D11RenderTargetView* rtv=nullptr;ID3D11DepthStencilView* dsv=nullptr;ctx->OMGetRenderTargets(1,&rtv,&dsv);
     const bool haveDsv=dsv!=nullptr;if(dsv)dsv->Release();
@@ -1163,6 +1185,10 @@ void blackHoleAfterDraw(ID3D11DeviceContext* ctx, BlackHoleDrawInstanced draw, u
     if(flare)++tally.flares;
     Eye* e=eyeFor(target,false);
     if(!e)return;
+    if(flare && !order.on && e->frame==frame && GetTickCount64()-order.last>=30000){
+        order.last=GetTickCount64();order.on=true;order.target=target;order.frame=frame;order.n=0;order.flares=0;order.at=0;order.text[0]=0;
+        orderNote(vsHash,true,true);
+    }
     if(flare){
         // A flare over the hole this frame: the kept cover copied back where
         // it hides the sky, behind anything nearer in the game's depth buffer.
