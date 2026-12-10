@@ -492,7 +492,31 @@ float4 ps_main(V i) : SV_Target {
 #ifdef BH_DEPTH
             uint dw, dh;
             sceneDepth.GetDimensions(dw, dh);
-            if (sceneDepth.Load(int3(saturate(uv) * float2(dw - 1, dh - 1), 0)) < BH_SCENE_NEAR) wsky = 0.0;   // never bend a ship into the sky
+            float2 dsz = float2(dw - 1, dh - 1);
+            if (wsky > 0.0 && sceneDepth.Load(int3(saturate(uv) * dsz, 0)) < BH_SCENE_NEAR) {
+                // The light comes from behind a ship or a canopy strut: never bend
+                // those into the sky, and do not fall back on the game's unbent
+                // pixel either (near the star it is the star itself, a white
+                // silhouette of the strut). Fill from the sky around the occluder
+                // instead: rings of taps, growing until one sees past it.
+                float3 acc = float3(0.0, 0.0, 0.0);
+                float n = 0.0;
+                float aspect = float(dh) / float(dw);
+                [loop] for (int ringK = 0; ringK < 4 && n < 0.5; ++ringK) {
+                    float rad = 0.02 * exp2(float(ringK) * 1.1);   // 0.02 .. 0.18 of the picture
+                    [unroll] for (int t = 0; t < 8; ++t) {
+                        float s, co;
+                        sincos(0.785398 * (float(t) + 0.5 * float(ringK & 1)), s, co);
+                        float2 tuv = uv + rad * float2(co * aspect, s);
+                        if (any(tuv < 0.0) || any(tuv > 1.0)) continue;
+                        if (sceneDepth.Load(int3(tuv * dsz, 0)) < BH_SCENE_NEAR) continue;
+)HLSL"
+R"HLSL(                        acc += skyCopy.SampleLevel(skySampler, tuv, 0);
+                        n += 1.0;
+                    }
+                }
+                if (n > 0.5) lensed = acc / n; else wsky = 0.0;
+            } else
 #endif
             if (wsky > 0.0) lensed = skyCopy.SampleLevel(skySampler, saturate(uv), 0);
         }
@@ -520,8 +544,7 @@ PSTwo ps_mrt(V i) {
 }
 #endif
 // The cover again, after something far was drawn over the hole (a late star
-)HLSL"
-R"HLSL(// pass, the star's flares): the kept colour where it hides the sky whole.
+// pass, the star's flares): the kept colour where it hides the sky whole.
 // Drawn with the game's depth buffer and the starfield's depth state, so
 // anything nearer drawn since (a ship, the cockpit) stays in front.
 Texture2D<float4> heldHide : register(t2);
