@@ -538,7 +538,15 @@ R"HLSL(        float3 c = float3(dot(esc, i.mx), dot(esc, i.my), dot(esc, i.mw))
         float3 fromCache = float3(0.0, 0.0, 0.0);
         if (wc < 1.0) {
             // Unbound, the cache reads zero and the game's own pixel is kept.
-            float4 k = skyCache.SampleLevel(skySampler, i.l0 * esc.x + i.l1 * esc.y + i.l2 * esc.z, 0);
+            float3 cd = i.l0 * esc.x + i.l1 * esc.y + i.l2 * esc.z;
+            float4 k = skyCache.SampleLevel(skySampler, cd, 0);
+            // Sky no eye has seen yet (behind the cockpit since the hole came in
+            // view): filled from the seen sky around, the coarser mips first
+            // holding some. Not the true sky, a smooth guess, never a hole.
+            [loop] for (float lv = 1.0; k.a < 0.99 && lv < 10.5; lv += 1.0) {
+                float4 m = skyCache.SampleLevel(skySampler, cd, lv);
+                if (m.a > 0.05) { k = float4(k.rgb + (1.0 - k.a) * m.rgb / m.a, 1.0); }
+            }
             wk = (1.0 - wc) * saturate(k.a);
             fromCache = k.rgb / max(k.a, 1e-3);
             // Multiplied only: the sky's own detail stays readable (an added green
@@ -1187,20 +1195,23 @@ void updateLook(ID3D11DeviceContext* ctx){
     const float v[12]={k.gain,k.rin,k.rout,k.hue,k.halo,k.tIn,seconds,k.valid?1.0f:0.0f,k.jet,k.corona*k.fog,0.0f,0.0f};
     ctx->UpdateSubresource(state.look.Get(),0,nullptr,v,0,0);
 }
-// The sky cache: a cube of 1024 texels a face, half floats (48 MB), alpha 1
-// where an eye has seen the sky. Made once; false when it cannot be.
+// The sky cache: a cube of 1024 texels a face, half floats, alpha 1 where an
+// eye has seen the sky, with its mips (64 MB together): regenerated after each
+// fill, they let the shader fill a hole (sky no eye has seen yet, behind the
+// cockpit) from the sky around it. Made once; false when it cannot be.
 constexpr UINT kCacheSize=1024;
 bool ensureCache(ID3D11DeviceContext* ctx){
     if(state.cacheFailed)return false;
     if(state.cache)return true;
     Ptr<ID3D11Device> dev;ctx->GetDevice(&dev);if(!dev)return false;
-    D3D11_TEXTURE2D_DESC cd{};cd.Width=cd.Height=kCacheSize;cd.MipLevels=1;cd.ArraySize=6;cd.Format=DXGI_FORMAT_R16G16B16A16_FLOAT;
-    cd.SampleDesc.Count=1;cd.Usage=D3D11_USAGE_DEFAULT;cd.BindFlags=D3D11_BIND_RENDER_TARGET|D3D11_BIND_SHADER_RESOURCE;cd.MiscFlags=D3D11_RESOURCE_MISC_TEXTURECUBE;
-    D3D11_SHADER_RESOURCE_VIEW_DESC sd{};sd.Format=cd.Format;sd.ViewDimension=D3D11_SRV_DIMENSION_TEXTURECUBE;sd.TextureCube.MipLevels=1;
+    D3D11_TEXTURE2D_DESC cd{};cd.Width=cd.Height=kCacheSize;cd.MipLevels=0;cd.ArraySize=6;cd.Format=DXGI_FORMAT_R16G16B16A16_FLOAT;
+    cd.SampleDesc.Count=1;cd.Usage=D3D11_USAGE_DEFAULT;cd.BindFlags=D3D11_BIND_RENDER_TARGET|D3D11_BIND_SHADER_RESOURCE;
+    cd.MiscFlags=D3D11_RESOURCE_MISC_TEXTURECUBE|D3D11_RESOURCE_MISC_GENERATE_MIPS;
+    D3D11_SHADER_RESOURCE_VIEW_DESC sd{};sd.Format=cd.Format;sd.ViewDimension=D3D11_SRV_DIMENSION_TEXTURECUBE;sd.TextureCube.MipLevels=UINT(-1);
     bool ok=SUCCEEDED(dev->CreateTexture2D(&cd,nullptr,&state.cache)) && SUCCEEDED(dev->CreateShaderResourceView(state.cache.Get(),&sd,&state.cacheSrv));
     for(UINT f=0;ok && f<6;++f){
         D3D11_RENDER_TARGET_VIEW_DESC rd{};rd.Format=cd.Format;rd.ViewDimension=D3D11_RTV_DIMENSION_TEXTURE2DARRAY;
-        rd.Texture2DArray.FirstArraySlice=f;rd.Texture2DArray.ArraySize=1;
+        rd.Texture2DArray.MipSlice=0;rd.Texture2DArray.FirstArraySlice=f;rd.Texture2DArray.ArraySize=1;
         ok=SUCCEEDED(dev->CreateRenderTargetView(state.cache.Get(),&rd,&state.cacheRtv[f]));
     }
     if(!ok){
@@ -1209,8 +1220,8 @@ bool ensureCache(ID3D11DeviceContext* ctx){
         return false;
     }
     const FLOAT zero[4]={0,0,0,0};for(auto& r:state.cacheRtv)ctx->ClearRenderTargetView(r.Get(),zero);
-    Log::get().note("black hole: sky cache made (a cube, %u texels a face, half floats, %u MB): the sky each eye sees past the cockpit, kept by direction and shared by both eyes, for bent rays whose sky is hidden or off the picture.",
-        kCacheSize,unsigned(kCacheSize*kCacheSize*6ull*8ull>>20));
+    Log::get().note("black hole: sky cache made (a cube, %u texels a face, half floats, with mips, %u MB): the sky each eye sees past the cockpit, kept by direction and shared by both eyes, for bent rays whose sky is hidden or off the picture; sky no eye has seen yet is filled from the sky around it.",
+        kCacheSize,unsigned(kCacheSize*kCacheSize*6ull*8ull*4ull/3ull>>20));
     return true;
 }
 // Fill the cache from this eye: the eye's copy (PS t1), the star's depth copy
@@ -1242,6 +1253,9 @@ void fillCache(ID3D11DeviceContext* ctx,BlackHoleDrawInstanced draw,uint64_t fra
     for(auto* r:grtv)if(r)r->Release();
     if(gdsv)gdsv->Release();
     if(gvpn)ctx->RSSetViewports(gvpn,gvp);
+    // Once the faces are no longer bound as targets. Premultiplied (alpha 0 where
+    // unseen), so a mip's rgb / a is the seen sky around.
+    ctx->GenerateMips(state.cacheSrv.Get());
 }
 enum Pass { kPlain=0, kAfterStar=1, kRecover=2, kFlares=3 };   // kFlares: the flare layer added back through the lens (ps_flares)
 // Our draw (one instance per lens slot), everything it changes put back. With
