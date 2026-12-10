@@ -1,5 +1,5 @@
 // The rows of the flat profile's F8 panel, in three tables: the Performance tab (kFlatPageRows, the panel's settings), the Visual tab
-// (kFlatVisualRows, the [visual] options) and the Debug tab (kFlatDebugRows, two toggles every flat user may reach, labelled debug).
+// (kFlatVisualRows, the [visual] options) and the Debug tab (kFlatDebugRows, the rows every flat user may reach for a bug report, labelled debug).
 //
 // menu.cpp builds the pages from them, and tools\flat_sharpen_test reads them to
 // fail the build for any row whose key the flat profile's gate refuses
@@ -84,17 +84,24 @@ inline constexpr FlatPageRow kFlatVisualRows[] = {
     // Legacy glass lights (2026-11-06): which lights reach that dirt. Dimmed unless cockpit_glass is legacy, as the row above.
     {"visual", "cockpit_glass_lights", FlatRowRead::Allowlist},
     {"fix", "particle_billboard", FlatRowRead::Allowlist},
+    // Normal-space dust appearance (2026-12-02): gain adds additive copies, offset copy adds one small viewport-offset copy.
+    // Both live, menu visual, and affect flat/vscreen dust draws.
+    {"fix", "normal_space_dust_gain", FlatRowRead::Allowlist},
+    {"fix", "normal_space_dust_offset_copy", FlatRowRead::Allowlist},
 };
 inline constexpr size_t kFlatVisualRowCount = sizeof(kFlatVisualRows) / sizeof(kFlatVisualRows[0]);
 
-// The Debug tab (2026-10-16). Both are [advanced] keys with `menu debug` on their ui: line in edvr.ini (a per-key exception of
-// tools\gen_settings_schema.py, MENU_ADVANCED_EXCEPTIONS), both toggles, both live, both off by default:
-//   flat_cpu_timing   CPU timing in the log   the census's clocks (flat_cpu.h Census::setClocks, flat_runtime.cpp)
-//   flat_refusal_view Motion source view      the prep's per-pixel class painted over the resolved image
+// The Debug tab (2026-10-16). All are [advanced] keys with `menu debug` on their ui: line in edvr.ini (a per-key exception of
+// tools\gen_settings_schema.py, MENU_ADVANCED_EXCEPTIONS), all live, all off by default:
+//   flat_cpu_timing    CPU timing in the log   a toggle: the census's clocks (flat_cpu.h Census::setClocks, flat_runtime.cpp)
+//   flat_refusal_view  Motion source view      a toggle: the prep's per-pixel class painted over the resolved image
+//   xess_fg_debug_view XeSS-FG debug view      a choice (2026-11-28): XeSS-FG's own
+//                                              debug features (xess_fg.cpp, xess_fg_debug_view.h). Dimmed while they cannot act (menu.cpp).
 // Order is the tab's: menu.cpp walks the generated schema (edvr.ini order) and keeps the `debug` rows named here.
 inline constexpr FlatPageRow kFlatDebugRows[] = {
-    {"advanced", "flat_cpu_timing",   FlatRowRead::Allowlist},
-    {"advanced", "flat_refusal_view", FlatRowRead::Allowlist},
+    {"advanced", "flat_cpu_timing",    FlatRowRead::Allowlist},
+    {"advanced", "flat_refusal_view",  FlatRowRead::Allowlist},
+    {"advanced", "xess_fg_debug_view", FlatRowRead::Allowlist},
 };
 inline constexpr size_t kFlatDebugRowCount = sizeof(kFlatDebugRows) / sizeof(kFlatDebugRows[0]);
 // The generated page name the Debug rows carry (the `menu debug` token).
@@ -137,6 +144,14 @@ inline bool flatSharpenRowDim(bool flatProfile, bool antiAliasingOn) {
 // there is nothing for it to act on. Flat only (VR's menu has no such row). One function so a rig can read the whole truth table; menu.cpp asks it and nothing else.
 inline bool hudAntiAliasingRowDim(bool uiQualityOn, bool antiAliasingOn) {
     return !uiQualityOn || !antiAliasingOn;
+}
+
+// The dust controls only affect normal-space dust taken into the HDR UI layer.
+inline const char* normalSpaceDustDisabledHint(bool dustOn, bool uiQualityOn, bool antiAliasingOn) {
+    if (!dustOn) return "Turn on Normal-space dust to use this.";
+    if (!uiQualityOn) return "Turn on UI quality to use this.";
+    if (!antiAliasingOn) return "Turn on anti-aliasing to use this.";
+    return nullptr;
 }
 
 // The XeSS Frame Generation rows (2026-11-12). Frames are generated only under XeSS-SR, so under any other mode neither row means anything. The performance

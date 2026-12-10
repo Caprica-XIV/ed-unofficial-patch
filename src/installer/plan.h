@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "detect.h"
+#include "edhm_d3dx.h"
 #include "../common/iniedit.h"
 #include "install_manifest.h"
 #include "probe.h"
@@ -94,6 +95,15 @@ struct Survey {
     std::string          nativeConfigText;
     DllInfo              openxrLicense; // Khronos notice
     std::vector<DllInfo> otherD3d11;  // d3d11_*.dll beside it: chain targets, ours or theirs
+    bool                 edhmConfigPresent = false;  // d3dx.ini or EDHM-ini\ beside the game
+    bool                 d3dxIniPresent = false;     // <game>\d3dx.ini exists
+    bool                 d3dxIniUnreadable = false;  // <game>\d3dx.ini exists but could not be read
+    bool                 d3dxIniReadOnly = false;    // <game>\d3dx.ini has FILE_ATTRIBUTE_READONLY
+    bool                 d3dxIniUtf16 = false;       // <game>\d3dx.ini is UTF-16 (unsupported)
+    std::string          d3dxIniText;                // contents of <game>\d3dx.ini when present, readable, and UTF-8/ASCII
+    std::string          d3dxIniSha;                 // SHA-256 of d3dxIniText when present, readable, and UTF-8/ASCII
+    bool                 d3dxCompatChecked = false;  // true once surveyTarget computed d3dxCompat
+    EdhmD3dxEffectiveCompat d3dxCompat;              // effective compat across d3dx.ini, [Include] files, and d3dx_user.ini
     bool                 iniPresent = false;
     bool                 descriptorPresent = false;
     std::string          descriptorSha;
@@ -157,9 +167,20 @@ struct Survey {
     // everything but OdysseyQualified and says why per case.
     EliteExeKind eliteKind = EliteExeKind::Unreadable;
     std::wstring eliteFileVersion;  // as the exe's version resource reports it
+
+    // Other non-legacy product folders in the same parent Products\ directory as
+    // `game.dir`, ranked best-first. Populated by surveyTarget.
+    std::vector<GameInstall> siblingProducts;
+    // True when at least one sibling ranks ahead of `game` (e.g. Odyssey over
+    // non-Odyssey, higher VersionInfo.txt version, or newer exe write time).
+    bool newerSiblingProduct = false;
 };
 
 Survey surveyTarget(const GameInstall& game, const std::wstring& settingsDir = std::wstring());
+
+// Concise summary of Survey::siblingProducts (e.g. "FORC-FDEV-DO-1000 (2026.10.23.334925)"
+// or "FORC-FDEV-DO-1000, +1 more"), or empty when there are none.
+std::string siblingProductsSummary(const Survey& survey);
 
 // The state record is optional; a canonical descriptor (schema 1 or 2, by its exact
 // bytes) still identifies the installed edition after a tool install or a lost
@@ -198,6 +219,7 @@ struct Options {
     bool repair = false;        // rewrite our files even when they look right
     bool removeSettings = false;  // uninstall: delete the installed edition's settings file too
     bool purge = false;           // uninstall: clean purge — also remove both INIs, logs, backups, install dir and mirror
+    bool edhm2dMigoto = false;    // experimental: place signed 2DMigoto d3d11_edhm.dll over EDHM's standard DLL
     std::wstring backupStamp;   // folder name under edup_backup\; caller supplies the clock
     std::string  nowUtc;        // stamped into the install record
     // Per-user settings folder (%LOCALAPPDATA%\EDUP\<install>). When empty, falls back to
@@ -240,6 +262,8 @@ struct Step {
     // passed over instead of rolling back an uninstall that has already finished (the folders it removes hold the
     // rollback's own snapshots).
     bool         bestEffort = false;
+    // Refuse to unlock a read-only target file (e.g. a player's read-only d3dx.ini).
+    bool         refuseReadOnly = false;
 };
 
 struct Plan {
@@ -261,6 +285,26 @@ Plan planInstall(const Survey& survey, const Options& options, const PayloadInfo
 // file, which can only keep more files than the full proof would: callers that remove files pass the payload the installer carries.
 // (Until stage 3 of docs\design-manifest-schema2-2026-11-12.md keeps a record per file id, the ownership proofs name those files by id.)
 Plan planUninstall(const Survey& survey, const Options& options, const PayloadInfo& payload = PayloadInfo());
+// Payload-free restore of the player's backed-up standard d3d11_edhm.dll and d3dx.ini keys (for offline opt-out or antivirus-interference recovery).
+Plan planEdhmRestore(const Survey& survey, const Options& options);
+// Payload-free dismissal when d3d11_edhm.dll is missing and the player chose not to restore it
+// (e.g. they uninstalled EDHM themselves): clears EDHM recovery metadata so later Install/Repair/Uninstall
+// do not put the deleted DLL back.
+Plan planEdhmDismiss(const Survey& survey, const Options& options);
+// EDHM-only toggle plan (installs/updates 2DMigoto + d3dx.ini compat keys when options.edhm2dMigoto is true,
+// or delegates to planEdhmRestore when false) without modifying core ED-UP DLLs or edup*.ini settings.
+Plan planEdhmToggle(const Survey& survey, const Options& options, const PayloadInfo& payload);
+// Narrow plan for toggling one of EDHM's [Logging] keys (show_reload_message or show_warnings)
+// while 2DMigoto is managed: checks Elite running / read-only / UTF-16, records the original value
+// in state.ini, and restores it on uncheck.
+Plan planEdhmLogging(const Survey& survey, const Options& options, const std::string& key, bool wantHide);
+
+// True when the recorded tailored 2DMigoto d3d11_edhm.dll matches on disk (and ED-UP is not chained to another mod).
+bool edhm2dMigotoDllActive(const Survey& survey);
+
+// True when tailored 2DMigoto is on disk AND effective d3dx.ini compatibility (including [Include] files
+// and d3dx_user.ini) is satisfied.
+bool edhm2dMigotoActive(const Survey& survey);
 
 // The one-paragraph summary shown before anything is done.
 std::string planSummary(const Plan& plan);

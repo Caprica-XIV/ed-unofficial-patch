@@ -29,8 +29,10 @@
 #include <d3d12.h>
 #include <dxgi1_2.h>
 #include <wrl/client.h>
+#include "../common/dxgi_vendor_fix.h"  // dxgiVendorSpoofWarning: warn if DXVK's 0x10DE spoof is still active under Wine
 #include "gpu_timing.h"
-// AMD's FidelityFX SDK v2.3.0 headers (the ffx-api: C descriptors over five exported functions), staged by the build under
+#include "d3d12_caps.h"
+// AMD's FidelityFX SDK v2.4.0 headers (the ffx-api: C descriptors over five exported functions), staged by the build under
 // <sdk>\include\FidelityFX\. ffx_api_loader.h is not used: it is a header of inline GetProcAddress calls that this file does by
 // hand, and it #pragma errors off Windows. The headers declare their functions dllexport; nothing here names those functions, it
 // takes the Pfn typedefs and resolves the exports from AMD's loader at run time.
@@ -288,6 +290,7 @@ struct FeatureSlot {
 struct State {
     ComPtr<ID3D11Device> d11;
     ComPtr<ID3D11DeviceContext> ownerContext;
+    ComPtr<ID3D11DeviceContext4> ownerCtx4;
     DWORD ownerThread = 0;
     ComPtr<ID3D11Device5> d11v5;
     ComPtr<ID3D12Device> d12;
@@ -322,6 +325,7 @@ struct State {
         fence12.Reset();
         queue.Reset();
         d12.Reset();
+        ownerCtx4.Reset();
         ownerContext.Reset();
         d11v5.Reset();
         d11.Reset();
@@ -443,11 +447,12 @@ void noteSample(std::vector<double>& samples, double ms) {
 
 // Milliseconds between two QueryPerformanceCounter readings.
 double qpcSpanMs(const LARGE_INTEGER& from, const LARGE_INTEGER& to) {
-    LARGE_INTEGER frequency{};
-    QueryPerformanceFrequency(&frequency);
-    return frequency.QuadPart > 0
-        ? static_cast<double>(to.QuadPart - from.QuadPart) * 1000.0 / static_cast<double>(frequency.QuadPart)
-        : 0.0;
+    static const double kMsPerTick = []() {
+        LARGE_INTEGER frequency{};
+        QueryPerformanceFrequency(&frequency);
+        return frequency.QuadPart > 0 ? 1000.0 / static_cast<double>(frequency.QuadPart) : 0.0;
+    }();
+    return static_cast<double>(to.QuadPart - from.QuadPart) * kMsPerTick;
 }
 
 // Cuts an evaluation's CPU span into phases: each end() adds the time since the previous end (or since the start stamp) to its
@@ -1035,7 +1040,7 @@ bool queryOffered(State& state, std::vector<std::string>& names, std::vector<uin
     ffxReturnCode_t rc = state.api.query(nullptr, &query.header);
     if (rc != FFX_API_RETURN_OK)
         return failProbe(why, "AMD's ffxQuery for the upscaler versions returned %u (%s)%s", unsigned(rc), ffxReturnName(rc),
-                         rc == FFX_API_RETURN_NO_PROVIDER ? "; no provider answered (is amd_fidelityfx_upscaler_dx12.dll loadable beside EDVR?)" : "");
+                         rc == FFX_API_RETURN_NO_PROVIDER ? "; no provider answered (is amd_fidelityfx_upscaler_dx12.dll loadable beside ED-UP?)" : "");
     if (count > kMaxOffered) count = kMaxOffered;
     if (count == 0) return true;   // offered nothing: the caller refuses
     std::vector<uint64_t> versionIds(static_cast<size_t>(count), 0);
@@ -1063,13 +1068,13 @@ bool probeRuntime(State& state, const char** why) {
     HMODULE self = nullptr;
     if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
                             reinterpret_cast<LPCWSTR>(&fsr4BuiltIn), &self) || !self)
-        return failProbe(why, "EDVR module for AMD's FSR 4 DLLs could not be located (Win32=%lu)", GetLastError());
+        return failProbe(why, "ED-UP module for AMD's FSR 4 DLLs could not be located (Win32=%lu)", GetLastError());
     wchar_t directory[MAX_PATH]{};
     const DWORD selfLength = GetModuleFileNameW(self, directory, MAX_PATH);
     if (!selfLength || selfLength >= MAX_PATH)
-        return failProbe(why, "EDVR module path for AMD's FSR 4 DLLs could not be read (Win32=%lu)", GetLastError());
+        return failProbe(why, "ED-UP module path for AMD's FSR 4 DLLs could not be read (Win32=%lu)", GetLastError());
     wchar_t* const slash = wcsrchr(directory, L'\\');
-    if (!slash) return failProbe(why, "EDVR module path has no directory for AMD's FSR 4 DLLs");
+    if (!slash) return failProbe(why, "ED-UP module path has no directory for AMD's FSR 4 DLLs");
     slash[1] = L'\0';   // directory now ends in a backslash
     const size_t directoryLength = wcslen(directory);
 
@@ -1086,25 +1091,25 @@ bool probeRuntime(State& state, const char** why) {
     for (Beside& file : files) {
         const size_t nameLength = wcslen(file.wideName);
         if (directoryLength + nameLength >= MAX_PATH)
-            return failProbe(why, "EDVR module directory path is too long for %s", file.name);
+            return failProbe(why, "ED-UP module directory path is too long for %s", file.name);
         wcscpy_s(file.path, MAX_PATH, directory);
         wcscat_s(file.path, MAX_PATH, file.wideName);
         const DWORD attributes = GetFileAttributesW(file.path);
         if (attributes == INVALID_FILE_ATTRIBUTES) {
             const DWORD code = GetLastError();
             if (code == ERROR_FILE_NOT_FOUND || code == ERROR_PATH_NOT_FOUND)
-                return failProbe(why, "%s is missing beside EDVR (%s)", file.name, file.because);
-            return failProbe(why, "%s beside EDVR cannot be inspected (Win32=%lu)", file.name, code);
+                return failProbe(why, "%s is missing beside ED-UP (%s)", file.name, file.because);
+            return failProbe(why, "%s beside ED-UP cannot be inspected (Win32=%lu)", file.name, code);
         }
-        if (attributes & FILE_ATTRIBUTE_DIRECTORY) return failProbe(why, "%s beside EDVR is a directory", file.name);
+        if (attributes & FILE_ATTRIBUTE_DIRECTORY) return failProbe(why, "%s beside ED-UP is a directory", file.name);
     }
     const wchar_t* const loaderPath = files[0].path;
     state.loaderModule = LoadLibraryExW(loaderPath, nullptr, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
     if (!state.loaderModule) {
         const DWORD code = GetLastError();
         if (code == ERROR_MOD_NOT_FOUND)
-            return failProbe(why, "amd_fidelityfx_loader_dx12.dll exists beside EDVR but a dependency could not be loaded (Win32=126; check the VC++ 2015+ runtime)");
-        return failProbe(why, "amd_fidelityfx_loader_dx12.dll beside EDVR failed to load (Win32=%lu)", code);
+            return failProbe(why, "amd_fidelityfx_loader_dx12.dll exists beside ED-UP but a dependency could not be loaded (Win32=126; check the VC++ 2015+ runtime)");
+        return failProbe(why, "amd_fidelityfx_loader_dx12.dll beside ED-UP failed to load (Win32=%lu)", code);
     }
     wchar_t loadedPath[MAX_PATH]{};
     const DWORD loadedLength = GetModuleFileNameW(state.loaderModule, loadedPath, MAX_PATH);
@@ -1137,8 +1142,9 @@ bool probeRuntime(State& state, const char** why) {
     std::vector<uint64_t> ids;
     if (!queryOffered(state, names, ids, why)) return false;
     const std::string offered = names.empty() ? std::string("no FSR version") : "FSR " + fsr4FormatVersionList(names);
-    Log::get().note("fsr4: AMD's runtime offers %s for this device (%u version%s)", offered.c_str(), unsigned(names.size()),
-                    names.size() == 1 ? "" : "s");
+    const std::string offeredRaw = names.empty() ? std::string("none") : fsr4FormatRawVersionList(names, ids);
+    Log::get().note("fsr4: AMD's runtime offers %s for this device (%u version%s; raw: %s)", offered.c_str(),
+                    unsigned(names.size()), names.size() == 1 ? "" : "s", offeredRaw.c_str());
     Fsr4Version picked;
     const int pick = fsr4PickVersion(names, &picked);
     if (pick < 0) {
@@ -1147,7 +1153,8 @@ bool probeRuntime(State& state, const char** why) {
     }
     state.versionId = ids[static_cast<size_t>(pick)];
     state.versionName = names[static_cast<size_t>(pick)];
-    Log::get().note("fsr4: using AMD's provider %s (version id 0x%llX), the highest 4.x offered", fsr4FormatVersion(picked).c_str(),
+    Log::get().note("fsr4: using AMD's provider %s (raw: %s, version id 0x%llX), the highest 4.x offered",
+                    fsr4FormatVersion(picked).c_str(), state.versionName.c_str(),
                     static_cast<unsigned long long>(state.versionId));
 
     D3D12_COMMAND_QUEUE_DESC queueDesc{};
@@ -1230,9 +1237,15 @@ bool fsr4Available(ID3D11Device* dev, const char** why) {
     const LUID d12Luid = state->d12->GetAdapterLuid();
     if (d12Luid.HighPart != desc.AdapterLuid.HighPart || d12Luid.LowPart != desc.AdapterLuid.LowPart)
         return failProbe(why, "D3D11/D3D12 adapter LUID mismatch");
+    const bool wine = underWine();
     Log::get().note("fsr4: D3D11/D3D12 adapter matched LUID=%08X:%08X vendor=0x%04X device=0x%04X wine=%u",
                     unsigned(desc.AdapterLuid.HighPart), unsigned(desc.AdapterLuid.LowPart),
-                    desc.VendorId, desc.DeviceId, underWine() ? 1u : 0u);
+                    desc.VendorId, desc.DeviceId, wine ? 1u : 0u);
+    if (const std::string spoofWarn = dxgiVendorSpoofWarning(desc.VendorId, desc.DeviceId, desc.Description, wine);
+        !spoofWarn.empty()) {
+        Log::get().note("fsr4: warning: %s", spoofWarn.c_str());
+    }
+    Log::get().note("fsr4: d3d12 caps: %s", formatD3D12Caps(queryD3D12Caps(state->d12.Get())).c_str());
     if (!probeRuntime(*state, why)) return false;
     g_state = state.release();
     g_available = true;
@@ -1300,9 +1313,16 @@ bool fsr4Evaluate(ID3D11DeviceContext* ctx, unsigned slot, ID3D11Texture2D* colo
         return fail(why, "invalid FSR 4 context, dimensions, or jitter");
     LARGE_INTEGER began{};
     QueryPerformanceCounter(&began);
+    const DWORD thread = GetCurrentThreadId();
     ComPtr<ID3D11Device> device;
-    ctx->GetDevice(device.GetAddressOf());
-    if (!fsr4Available(device.Get(), why)) return false;
+    ID3D11Device* devPtr = nullptr;
+    if (g_available && g_state && g_state->ownerThread == thread && g_state->ownerContext.Get() == ctx) {
+        devPtr = g_state->d11.Get();
+    } else {
+        ctx->GetDevice(device.GetAddressOf());
+        if (!fsr4Available(device.Get(), why)) return false;
+        devPtr = device.Get();
+    }
     State& state = *g_state;
     FeatureSlot& holder = state.slots[slot];
     if (state.untrackedSubmission) {
@@ -1314,13 +1334,15 @@ bool fsr4Evaluate(ID3D11DeviceContext* ctx, unsigned slot, ID3D11Texture2D* colo
         if (why) *why = reason;
         return false;
     }
-    const DWORD thread = GetCurrentThreadId();
     if (state.ownerThread && (state.ownerThread != thread || state.ownerContext.Get() != ctx))
         return fail(why, "FSR 4 backend must use its original D3D11 immediate context/render thread");
     if (!state.ownerThread) { state.ownerThread = thread; state.ownerContext = ctx; }
-    ComPtr<ID3D11DeviceContext4> ctx4;
-    HRESULT hr = ctx->QueryInterface(IID_PPV_ARGS(ctx4.GetAddressOf()));
-    if (FAILED(hr)) return fail(why, "ID3D11DeviceContext4/Signal/Wait unavailable 0x%08X", unsigned(hr));
+    HRESULT hr = S_OK;
+    if (!state.ownerCtx4) {
+        hr = ctx->QueryInterface(IID_PPV_ARGS(state.ownerCtx4.GetAddressOf()));
+        if (FAILED(hr)) return fail(why, "ID3D11DeviceContext4/Signal/Wait unavailable 0x%08X", unsigned(hr));
+    }
+    ID3D11DeviceContext4* ctx4 = state.ownerCtx4.Get();
     // Bridge timing is read here, between evaluations, from results the GPU has finished. Its 30 s line is due here too.
     sweepBridge(state, slot, ctx);
     if (holder.window.executed && GetTickCount64() - holder.window.startedAt >= kBridgeReportMs) reportSlot(state, slot);
@@ -1328,11 +1350,31 @@ bool fsr4Evaluate(ID3D11DeviceContext* ctx, unsigned slot, ID3D11Texture2D* colo
     // Everything that can refuse for a reason of the caller's inputs does so before any D3D11 work is queued, so a refusal here
     // leaves nothing in flight and latches nothing.
     SourcePlan colourPlan, depthPlan, motionPlan, outPlan;
-    if (!planInput(colour, Fsr4Role::Colour, w, h, "color", colourPlan, why) ||
-        !planInput(depth, Fsr4Role::Depth, w, h, "depth", depthPlan, why) ||
-        !planInput(mv, Fsr4Role::Motion, w, h, "motion", motionPlan, why) ||
-        !planOutput(out, outW, outH, outPlan, why))
+    const Feature* cached = holder.feature.get();
+    const bool cachedIn = cached && cached->key.inW == w && cached->key.inH == h &&
+                          cached->key.infiniteDepth == infiniteDepth && cached->key.hdr == hdr;
+    const bool cachedOut = cached && cached->key.outW == outW && cached->key.outH == outH &&
+                           cached->key.infiniteDepth == infiniteDepth && cached->key.hdr == hdr;
+    if (cachedIn && colour && colour == cached->color.d11.Get()) {
+        colourPlan = {static_cast<DXGI_FORMAT>(cached->key.colourFormat), true};
+    } else if (!planInput(colour, Fsr4Role::Colour, w, h, "color", colourPlan, why)) {
         return false;
+    }
+    if (cachedIn && depth && (depth == cached->depth.d11.Get() || depth == cached->depthAlt.d11.Get())) {
+        depthPlan = {static_cast<DXGI_FORMAT>(cached->key.depthFormat), true};
+    } else if (!planInput(depth, Fsr4Role::Depth, w, h, "depth", depthPlan, why)) {
+        return false;
+    }
+    if (cachedIn && mv && mv == cached->motion.d11.Get()) {
+        motionPlan = {static_cast<DXGI_FORMAT>(cached->key.motionFormat), true};
+    } else if (!planInput(mv, Fsr4Role::Motion, w, h, "motion", motionPlan, why)) {
+        return false;
+    }
+    if (cachedOut && out && out == cached->output.d11.Get()) {
+        outPlan = {static_cast<DXGI_FORMAT>(cached->key.outFormat), true};
+    } else if (!planOutput(out, outW, outH, outPlan, why)) {
+        return false;
+    }
     float camNear = 0.0f, camFar = 0.0f;
     const char* planesWhy = nullptr;
     if (!fsr4CameraPlanes(nearZ, farZ, infiniteDepth, &camNear, &camFar, &planesWhy)) return fail(why, "%s", planesWhy);
@@ -1478,7 +1520,7 @@ bool fsr4Evaluate(ID3D11DeviceContext* ctx, unsigned slot, ID3D11Texture2D* colo
     }
     phase.end(kPhaseTakeIn);
     // Bridge timing opens before the input copies: total, then copy-in. The guard cancels them on any failure below.
-    BridgeSet* bridge = sampleTiming ? beginBridge(holder, device.Get(), ctx) : nullptr;
+    BridgeSet* bridge = sampleTiming ? beginBridge(holder, devPtr, ctx) : nullptr;
     BridgeGuard guard(bridge, ctx);
     const bool directColor = colour == feature.color.d11.Get();
     const bool directMotion = mv == feature.motion.d11.Get();
@@ -1499,7 +1541,7 @@ bool fsr4Evaluate(ID3D11DeviceContext* ctx, unsigned slot, ID3D11Texture2D* colo
     }
     if (bridge) {   // copy-in ends after the Signal is enqueued; the wait starts there
         bridge->timers[kBridgeCopyIn].end(ctx);
-        bridge->timers[kBridgeWait].begin(device.Get(), ctx);
+        bridge->timers[kBridgeWait].begin(devPtr, ctx);
     }
     ctx->Flush();
     state.unflushedConsumer = 0;
@@ -1539,7 +1581,7 @@ bool fsr4Evaluate(ID3D11DeviceContext* ctx, unsigned slot, ID3D11Texture2D* colo
                                 static_cast<unsigned long long>(done), unsigned(hr));
     if (bridge) {   // the wait ends once the D3D12 signal has passed; copy-out starts there
         bridge->timers[kBridgeWait].end(ctx);
-        bridge->timers[kBridgeCopyOut].begin(device.Get(), ctx);
+        bridge->timers[kBridgeCopyOut].begin(devPtr, ctx);
     }
     phase.end(kPhaseWaitOut);
     SharedTexture* const result[] = {&feature.output};
@@ -1630,6 +1672,7 @@ void fsr4Shutdown() {
         g_state = nullptr;
     }
     forgetFailedProbeDevice();
+    g_messageCount.store(0, std::memory_order_relaxed);
     g_tried = false;
     g_available = false;
     g_fovFallbackNoted = false;   // a re-initialised session says it again

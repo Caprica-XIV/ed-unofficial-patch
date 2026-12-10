@@ -33,13 +33,14 @@
 #include "../common/proxy.h"
 #include "../common/system_d3d11.h"   // chooseSystemD3D11: the DllMain handle, checked by path
 #include "device_hook.h"
+#include "dxgi_vendor_fix_hook.h"  // advanced.amd_vendor_fix: restore AMD 0x1002 under Wine/DXVK before gameVramInstall
 #include "game_vram_hook.h"   // advanced.game_vram: the game's GetDesc answer, installed before its device
+#include "native_resolution.h"   // the flat game's DPI awareness, set before its device
 #include "flat_wrapper_note.h"
 #include "format_support_log.h"
 #include "input_gate.h"
 #include "desktop_window_cursor.h"   // visual.desktop_window: the executable's cursor calls, watched (VR scope)
 #include "loaded_module_match.h"
-#include "net_keepalive.h"  // netKeepaliveInstall: one libcurl handle per HTTP pump, so loading reuses the TLS connection
 #include "vr_ssaa_hold.h"  // vrSsaaHoldEarlyInstall: the Supersampling hold's hooks at DLL load
 #include "mode_watch.h"    // modeWatchStart: the 3D mode watch, started after the profile lines
 #include "oculus_route.h"
@@ -54,6 +55,10 @@ extern "C" {
 extern void* edvr_realProcs_d3d11[];
 void edvr_unresolved_d3d11();
 }
+
+namespace edvr {
+static HMODULE probeSystemModule(bool requireVerified = false);
+}  // namespace edvr
 
 namespace {
 
@@ -86,9 +91,10 @@ typedef HRESULT(WINAPI* PFN_D3D11CreateDeviceAndSwapChain)(
 PFN_D3D11CreateDevice             g_realCreateDevice = nullptr;
 PFN_D3D11CreateDeviceAndSwapChain g_realCreateDeviceAndSwapChain = nullptr;
 // Windows' own, kept separately: when a chained proxy calls back into us these
-// are the only way out of the loop.
-PFN_D3D11CreateDevice             g_systemCreateDevice = nullptr;
-PFN_D3D11CreateDeviceAndSwapChain g_systemCreateDeviceAndSwapChain = nullptr;
+// are the only way out of the loop. Published only after verifying the module
+// outside DllMain.
+std::atomic<PFN_D3D11CreateDevice>             g_systemCreateDevice{nullptr};
+std::atomic<PFN_D3D11CreateDeviceAndSwapChain> g_systemCreateDeviceAndSwapChain{nullptr};
 
 edvr::IatPatch g_patchChainedLoadLibraryA;
 edvr::IatPatch g_patchChainedLoadLibraryW;
@@ -281,7 +287,7 @@ void loaderPhase() {
     // export has somewhere to go for the window between DllMain and the first
     // export call, which is the window a deferred-only design would leave empty.
     g_realModule = edvr::loadRealModule(*g_moduleDir, "", L"d3d11.dll", L"d3d11.dll");
-    g_systemModule = g_realModule;   // kept so chaining can fall back to it
+    g_systemModule = g_realModule;   // verified outside DllMain before it can be used as the system fallback
     if (!g_realModule) {
         edvr::breadcrumb("gfx: FAILED to load real d3d11.dll");
         return;
@@ -296,9 +302,6 @@ void loaderPhase() {
         GetProcAddress(g_realModule, "D3D11CreateDevice"));
     g_realCreateDeviceAndSwapChain = reinterpret_cast<PFN_D3D11CreateDeviceAndSwapChain>(
         GetProcAddress(g_realModule, "D3D11CreateDeviceAndSwapChain"));
-
-    g_systemCreateDevice = g_realCreateDevice;
-    g_systemCreateDeviceAndSwapChain = g_realCreateDeviceAndSwapChain;
 
     edvr::breadcrumb(g_realCreateDevice ? "gfx: exports resolved, loader phase done"
                                         : "gfx: FAILED no D3D11CreateDevice");
@@ -357,7 +360,7 @@ void chainThroughOtherProxy(edvr::Config& cfg) {
     if (GetFullPathNameW(path.c_str(), MAX_PATH, want, nullptr) &&
         _wcsicmp(self, want) == 0) {
         edvr::Log::get().note(
-            "advanced.real_dll points at edvr itself (%S). Ignored -- chaining to "
+            "advanced.real_dll points at ed-up itself (%S). Ignored -- chaining to "
             "ourselves would recurse forever. Point it at the OTHER mod's renamed dll.",
             want);
         return;
@@ -372,7 +375,7 @@ void chainThroughOtherProxy(edvr::Config& cfg) {
     if (!chained) {
         edvr::Log::get().note(
             "advanced.real_dll = %s could not be loaded from %S (error %lu). Still "
-            "forwarding to the system d3d11.dll, so edvr works and the other mod does "
+            "forwarding to the system d3d11.dll, so ed-up works and the other mod does "
             "not. Check the name and that the file is really there.",
             configured.c_str(), path.c_str(), GetLastError());
         return;
@@ -392,22 +395,21 @@ void chainThroughOtherProxy(edvr::Config& cfg) {
         return;
     }
 
-    // Prefer the chained module, fall back to the system copy for anything it
+    // Prefer the chained module, fall back to verified System32 for anything it
     // does not export. EDHM and ReShade wrap the entry points they care about
     // and no more; without the fallback the rest would become no-op stubs and
     // the game would lose functions that work fine in the system dll.
+    const HMODULE systemFallback = edvr::probeSystemModule(true);
     size_t fromSystem = 0;
     const size_t missing = edvr::resolveProcsChained(
-        chained, g_systemModule, kExportNames, kExportCount, edvr_realProcs_d3d11,
+        chained, systemFallback, kExportNames, kExportCount, edvr_realProcs_d3d11,
         reinterpret_cast<void*>(&edvr_unresolved_d3d11), &fromSystem);
 
     g_realModule = chained;
     g_realCreateDevice = create;
-    if (auto* swap = reinterpret_cast<PFN_D3D11CreateDeviceAndSwapChain>(
-            GetProcAddress(chained, "D3D11CreateDeviceAndSwapChain"))) {
-        g_realCreateDeviceAndSwapChain = swap;
-    }
-    // else: keep the system one resolved during the loader phase.
+    const auto swap = reinterpret_cast<PFN_D3D11CreateDeviceAndSwapChain>(
+        GetProcAddress(chained, "D3D11CreateDeviceAndSwapChain"));
+    g_realCreateDeviceAndSwapChain = swap ? swap : g_systemCreateDeviceAndSwapChain.load(std::memory_order_acquire);
 
     // Install IAT hooks on the chained proxy for LoadLibrary to bypass ReShade's deadlock guard
     edvr::iatHookInstallIn(chained, "kernel32.dll", "LoadLibraryA",
@@ -439,7 +441,8 @@ BOOL CALLBACK initOnceCallback(PINIT_ONCE, PVOID, PVOID*) {
     edvr::Config& cfg = edvr::Config::get();
     cfg.init(*g_moduleDir);
     edvr::Log::get().open(cfg.logDir(), L"gfx");
-    edvr::Log::get().note("edvr d3d11 proxy attached; module dir %S",
+    edvr::reportDeprecatedEnvironment();
+    edvr::Log::get().note("ed-up d3d11 proxy attached; module dir %S",
                           g_moduleDir->c_str());
     // THIS DLL IS PINNED HERE, once, before anything can start that outlives a
     // call: the journal worker starts at the first Present tick and fix.ui_quality's
@@ -453,6 +456,8 @@ BOOL CALLBACK initOnceCallback(PINIT_ONCE, PVOID, PVOID*) {
     // this.
     edvr::pinGraphicsModuleOnce(reinterpret_cast<const void*>(&initOnceCallback));
     edvr::Log::get().note("%s", edvr::runtimeProfileLogLine().c_str());
+    // As early as the profile and the settings allow: Windows fixes a window's DPI awareness when the window is made.
+    edvr::nativeResolutionStartup();
     // The launch's profile, for the runtime's headset-while-flat frames (frame_flag.h).
     edvr::setVrProfileActive(edvr::runtimeVrProfile());
     // The seat memory's setting, before any frame: the runtime's start-up reads it to choose between the stored seat and its own centre.
@@ -494,9 +499,6 @@ BOOL CALLBACK initOnceCallback(PINIT_ONCE, PVOID, PVOID*) {
     // The TEMPORARY instrument (advanced.game_update_check): off, nothing; on, on the known build, the resolver runs once on a background
     // thread and logs whether it finds every address where the hooks' constants put it.
     edvr::gameBuildStartup(&edvr::vrSsaaHoldInstallAfterResolve);
-    // Before the menu's Continue: the HTTP pumps pay a TLS handshake per file unless each one keeps its
-    // first libcurl multi handle. Build 334925 only; any other bytes and it leaves the game's calls alone.
-    edvr::netKeepaliveInstall();
 
     if (g_missingExports) {
         edvr::Log::get().note(
@@ -525,8 +527,9 @@ BOOL CALLBACK initOnceCallback(PINIT_ONCE, PVOID, PVOID*) {
     // through; only ShowCursor's count is changed, and only while the cursor is hidden. The game's mouse lock is not touched. A flat-only install has no desktop window and no hooks.
     if (edvr::runtimeScopeIncludesVr()) edvr::desktopWindowCursorInstall();
 
-    // Now, out from under the loader lock, is when another proxy can safely be
-    // brought in.
+    // Publish the verified recursion targets before bringing in a chained proxy.
+    // Both operations run outside DllMain.
+    edvr::probeSystemModule(true);
     chainThroughOtherProxy(cfg);
 
     // Which DLL is really being forwarded to, asked of the module itself rather
@@ -570,7 +573,7 @@ void shutdown() {
     // Before the module goes: a filter pointing into an unmapped image would
     // take the game's own crash reporting down with it.
     edvr::breadcrumbRemoveCrashHandler();
-    edvr::Log::get().note("edvr d3d11 proxy detaching");
+    edvr::Log::get().note("ed-up d3d11 proxy detaching");
     edvr::Log::get().close();
 }
 
@@ -604,8 +607,8 @@ void reportLoopOnce() {
     // no buffering, so they survive whatever happens next.
     edvr::breadcrumb("gfx: chained proxy called us back, routing it to the system dll");
     edvr::Log::get().note(
-        "the chained proxy asked for d3d11.dll and got edvr, because that is the name "
-        "edvr is loaded under. Sending it to the system d3d11.dll instead, which is what "
+        "the chained proxy asked for d3d11.dll and got ed-up, because that is the name "
+        "ed-up is loaded under. Sending it to the system d3d11.dll instead, which is what "
         "it actually wanted. Both mods still work; without this the two would call each "
         "other until the stack ran out.");
 }
@@ -647,20 +650,30 @@ namespace edvr {
 // the wrong image and picks the shared table, and reclaim, which adopts a re-point only from the module it was told
 // implements the context, adopts none of Windows' own. That the rig's draws=0 copies=0 is that, and which module the
 // handle was, is not shown yet; the line this writes names it. This is the one place the module is chosen. It is not
-// decided in DllMain, where nothing can be looked up safely; it is decided here, at the first probe, when the device
-// exists and so System32's d3d11.dll is mapped.
+// decided in DllMain, where nothing can be looked up safely. Startup and the context probe share the verified answer.
+// Only the context probe and slot reclaim accept the original unverified handle when System32 is still unmapped.
 //
 // A verified answer is kept. An unverified one (System32's module not found mapped) is asked again at each call, so a
-// module that was not yet mapped at the first call is still found at the next; it says so each time, three calls
-// a device at most.
-static HMODULE probeSystemModule() {
+// module that was not yet mapped at startup can still be found when the device exists.
+static HMODULE probeSystemModule(bool requireVerified) {
     static std::atomic<HMODULE> verified{nullptr};
     if (HMODULE known = verified.load(std::memory_order_acquire)) return known;
 
-    const SystemD3D11Choice choice = chooseSystemD3D11(g_systemModule);
+    static SRWLOCK lock = SRWLOCK_INIT;
+    AcquireSRWLockExclusive(&lock);
+    struct Unlock {
+        SRWLOCK& lock;
+        ~Unlock() { ReleaseSRWLockExclusive(&lock); }
+    } unlock{lock};
+    if (HMODULE known = verified.load(std::memory_order_acquire)) return known;
+
+    SystemD3D11Choice choice = chooseSystemD3D11(g_systemModule);
+    pinVerifiedSystemD3D11(choice, g_systemModule);
+    const SystemD3D11Exports exports = resolveSystemD3D11ExportsFrom(choice, g_selfModule, nullptr, nullptr);
+    if (requireVerified && !exports.fallbackModule) return nullptr;
     const wchar_t* held = choice.heldPath.empty() ? L"(no module)" : choice.heldPath.c_str();
     const wchar_t* wanted = choice.wantedPath.empty() ? L"<System32>\\d3d11.dll" : choice.wantedPath.c_str();
-    if (!choice.verified) {
+    if (!exports.fallbackModule) {
         Log::get().note(
             "system d3d11.dll: LoadLibrary returned %S for %S at startup, and System32's own module could "
             "not be found mapped, so the context probe and slot reclaim use that handle as it is, UNVERIFIED. "
@@ -681,16 +694,14 @@ static HMODULE probeSystemModule() {
             "is the known way (3Dmigoto and EDHM with load_library_redirect = 2). The context probe and slot "
             "reclaim use the System32 module found mapped instead (%p, by %s). Counted against the handle "
             "at startup, a context whose methods are all Windows' own reads as a wrapper's, and reclaim "
-            "adopts none of Windows' own re-points of EDVR's hooks.",
+            "adopts none of Windows' own re-points of ED-UP's hooks.",
             held, wanted, static_cast<void*>(choice.module), choice.route);
-        // The DllMain load held a reference for the process lifetime; this one is found, not loaded, so it takes its
-        // own. FROM_ADDRESS with the base address, which lies inside the module.
-        HMODULE pinned = nullptr;
-        GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS,
-                           reinterpret_cast<LPCWSTR>(choice.module), &pinned);
     }
-    verified.store(choice.module, std::memory_order_release);
-    return choice.module;
+    g_systemCreateDevice.store(reinterpret_cast<PFN_D3D11CreateDevice>(exports.createDevice), std::memory_order_release);
+    g_systemCreateDeviceAndSwapChain.store(
+        reinterpret_cast<PFN_D3D11CreateDeviceAndSwapChain>(exports.createDeviceAndSwapChain), std::memory_order_release);
+    verified.store(exports.fallbackModule, std::memory_order_release);
+    return exports.fallbackModule;
 }
 
 void* systemD3D11Module() { return probeSystemModule(); }
@@ -797,7 +808,7 @@ HookMode contextHookModeFor(ID3D11DeviceContext* ctx) {
         "context hook mode: %s -- %zu of %zu sampled vtable entries are inside "
         "Windows' d3d11.dll, and the vtable array itself is %s it. The live "
         "private table is chosen when the runtime's own code backs the methods: "
-        "the object then dispatches through a table of EDVR's own in which every "
+        "the object then dispatches through a table of ED-UP's own in which every "
         "entry forwards to the runtime's current method for that slot, read at "
         "the call, so the runtime re-laying its own table every frame -- the "
         "#20/#21 hang -- cannot desync it. InPlace when a wrapper owns them "
@@ -830,7 +841,7 @@ HookMode contextHookModeFor(ID3D11DeviceContext* ctx) {
             }
             Log::get().note(
                 "context hook mode: %s backs %zu of the %zu sampled methods of the immediate context in place of "
-                "Windows' d3d11.dll. That is a graphics wrapper (ReShade and its kind): every call EDVR makes on the "
+                "Windows' d3d11.dll. That is a graphics wrapper (ReShade and its kind): every call ED-UP makes on the "
                 "context goes through it first, and a temporal mode makes thousands of calls a frame. The F8 panel says "
                 "so while a temporal mode is selected.",
                 file, owned, kSample);
@@ -853,15 +864,20 @@ extern "C" HRESULT WINAPI edvr_impl_D3D11CreateDevice(
     const D3D_FEATURE_LEVEL* featureLevels, UINT numFeatureLevels, UINT sdkVersion,
     ID3D11Device** ppDevice, D3D_FEATURE_LEVEL* pFeatureLevel,
     ID3D11DeviceContext** ppContext) {
+    // Re-entry uses the published system target without any initialization or
+    // module lookup. The caller may still be under the loader lock.
+    // Preserve the loader-phase refusal: a redirected dependency may call back
+    // before loaderPhase has published the real export. Do not initialize then.
     if (!g_realCreateDevice) return E_FAIL;
-    ensureInitialised();
-
     CreateDepth depth;
-    PFN_D3D11CreateDevice target = g_realCreateDevice;
-    if (depth.reentrant()) {
+    const bool reentrant = depth.reentrant();
+    if (!reentrant) ensureInitialised();
+    const auto target = reentrant ? g_systemCreateDevice.load(std::memory_order_acquire) : g_realCreateDevice;
+    if (!target) return E_FAIL;
+    if (reentrant) {
         reportLoopOnce();
-        target = g_systemCreateDevice ? g_systemCreateDevice : g_realCreateDevice;
     } else {
+        edvr::dxgiVendorFixInstall(adapter);
         edvr::gameVramInstall(adapter);
     }
 
@@ -870,7 +886,8 @@ extern "C" HRESULT WINAPI edvr_impl_D3D11CreateDevice(
                numFeatureLevels, sdkVersion, ppDevice, pFeatureLevel, ppContext);
     // Only hook on the way out of the OUTERMOST call. Hooking the device a
     // second time on the way back up would install our vtable copy twice.
-    if (SUCCEEDED(hr) && ppDevice && *ppDevice && !depth.reentrant()) {
+    if (SUCCEEDED(hr) && ppDevice && *ppDevice && !reentrant) {
+        edvr::dxgiVendorFixNoteDevice(*ppDevice);
         edvr::gameVramNoteDevice(*ppDevice);
         attachToDevice(*ppDevice, nullptr, driverType, flags, hr);
     }
@@ -884,22 +901,24 @@ extern "C" HRESULT WINAPI edvr_impl_D3D11CreateDeviceAndSwapChain(
     ID3D11Device** ppDevice, D3D_FEATURE_LEVEL* pFeatureLevel,
     ID3D11DeviceContext** ppContext) {
     if (!g_realCreateDeviceAndSwapChain) return E_FAIL;
-    ensureInitialised();
-
     CreateDepth depth;
-    PFN_D3D11CreateDeviceAndSwapChain target = g_realCreateDeviceAndSwapChain;
-    if (depth.reentrant()) {
+    const bool reentrant = depth.reentrant();
+    if (!reentrant) ensureInitialised();
+    const auto target = reentrant
+        ? g_systemCreateDeviceAndSwapChain.load(std::memory_order_acquire) : g_realCreateDeviceAndSwapChain;
+    if (!target) return E_FAIL;
+    if (reentrant) {
         reportLoopOnce();
-        target = g_systemCreateDeviceAndSwapChain ? g_systemCreateDeviceAndSwapChain
-                                                  : g_realCreateDeviceAndSwapChain;
     } else {
+        edvr::dxgiVendorFixInstall(adapter);
         edvr::gameVramInstall(adapter);
     }
 
     const HRESULT hr = target(
         adapter, driverType, software, flags, featureLevels, numFeatureLevels, sdkVersion,
         swapChainDesc, ppSwapChain, ppDevice, pFeatureLevel, ppContext);
-    if (SUCCEEDED(hr) && ppDevice && *ppDevice && !depth.reentrant()) {
+    if (SUCCEEDED(hr) && ppDevice && *ppDevice && !reentrant) {
+        edvr::dxgiVendorFixNoteDevice(*ppDevice);
         edvr::gameVramNoteDevice(*ppDevice);
         attachToDevice(*ppDevice, ppSwapChain ? *ppSwapChain : nullptr, driverType, flags, hr);
     }
@@ -930,6 +949,9 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID reserved) {
             edvr::oculusRouteInstallEarly(true);
             loaderPhase();
             edvr::inputGateInstallEarly();
+            // The flat game's native resolution: the executable's screen-query imports, so flat DPI awareness is set
+            // before Elite measures the monitor without pulling full ED-UP start-up earlier. Pointer swaps only, game process only.
+            edvr::nativeResolutionInstallEarly(g_moduleDir ? g_moduleDir->c_str() : nullptr);
             // The VR Supersampling hold's hooks (vr_ssaa_hold.h): pure memory reads and writes, the build gate first. In a
             // process whose main module is not EliteDangerous64.exe (the installer, say) the resolver resolves nothing, so they
             // refuse silently; on an unknown build of the game they wait for the signature resolve, which never runs here
@@ -939,6 +961,7 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID reserved) {
 
         case DLL_PROCESS_DETACH:
             edvr::oculusRouteUninstallEarly();
+            edvr::nativeResolutionUninstallEarly();
             // reserved != NULL means process termination: other threads are
             // already dead and may have been holding our spinlock or the heap
             // lock. Do the minimum and leak the rest.

@@ -354,6 +354,7 @@ void flatUiLayerEnd(ID3D11DeviceContext* ctx) {
 }
 
 bool flatUiLayerDecidedBars() { return g_decidedFamily == UiLayerFamily::kSupercruiseBars; }
+bool flatUiLayerDecidedNormalDust() { return g_decidedFamily == UiLayerFamily::kNormalSpaceDust; }
 
 void flatUiLayerBarsPrepare(ID3D11DeviceContext* ctx) {
     FlatComputeInternalScope internal;
@@ -734,7 +735,7 @@ void flatUiLayerAtCopy(ID3D11DeviceContext* ctx, uint64_t frame, bool treated, u
     g_w.inH = td.Height;
     g_w.outW = outW;
     g_w.outH = outH;
-    // The door: the next frame's HUD is taken only behind a frame EDVR resolved to the display's size.
+    // The door: the next frame's HUD is taken only behind a frame EDVR resolved to at least the display's size.
     if (flatUiLayerDoorArms(treated, td.Width, td.Height, outW, outH)) {
         uiLayerNoteTemporal(frame, 0, picture.Get());
         uiLayerDoorSeen(frame, 0, picture.Get());
@@ -791,7 +792,7 @@ void flatUiLayerAtCopy(ID3D11DeviceContext* ctx, uint64_t frame, bool treated, u
             Log::get().note("flat ui layer: first composite -- frame %llu, the cockpit HUD layer in place over the %ux%u picture the "
                             "game's output copy reads (display %ux%u, %s), kept at the copy's t0 in view format %d.",
                             static_cast<unsigned long long>(frame), td.Width, td.Height, outW, outH,
-                            treated ? "resolved by EDVR" : "the game's own, the resolve refused", static_cast<int>(vd.Format));
+                            treated ? "resolved by ED-UP" : "the game's own, the resolve refused", static_cast<int>(vd.Format));
         }
         return;
     }
@@ -830,7 +831,7 @@ void flatUiLayerAtCopy(ID3D11DeviceContext* ctx, uint64_t frame, bool treated, u
         Log::get().note("flat ui layer: first composite -- frame %llu, the cockpit HUD layer over the %ux%u picture the "
                         "game's output copy reads (display %ux%u, %s), bound at the copy's t0 in view format %d.",
                         static_cast<unsigned long long>(frame), td.Width, td.Height, outW, outH,
-                        treated ? "resolved by EDVR" : "the game's own, the resolve refused", static_cast<int>(vd.Format));
+                        treated ? "resolved by ED-UP" : "the game's own, the resolve refused", static_cast<int>(vd.Format));
     }
 }
 
@@ -870,7 +871,7 @@ void flatUiLayerRelease() {
     FlatComputeInternalScope internal;
     if (uiLayerFlatRelease())
         Log::get().note("flat ui layer: the swap chain is resizing -- every layer, depth target and composite output "
-                        "released; the next frame EDVR resolves arms a fresh door.");
+                        "released; the next frame ED-UP resolves arms a fresh door.");
 }
 
 void flatUiLayerMapAaFrame(bool engaged, bool jitterWanted) {

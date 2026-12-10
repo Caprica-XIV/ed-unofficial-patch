@@ -114,6 +114,24 @@ inline std::string fsr4FormatVersionList(const std::vector<std::string>& names) 
     return text;
 }
 
+// Logs the provider labels and version IDs reported by AMD's runtime (#256).
+// These describe the available providers; the resolved precision path is unknown.
+inline std::string fsr4FormatRawVersionList(const std::vector<std::string>& names,
+                                            const std::vector<uint64_t>& ids) {
+    std::string text;
+    for (size_t i = 0; i < names.size(); ++i) {
+        if (i) text += ", ";
+        const std::string& raw = names[i];
+        text += raw.empty() ? "?" : raw.substr(0, 48);
+        if (i < ids.size()) {
+            char idBuf[32]{};
+            std::snprintf(idBuf, sizeof(idBuf), " (0x%llX)", static_cast<unsigned long long>(ids[i]));
+            text += idBuf;
+        }
+    }
+    return text;
+}
+
 // The refusal when AMD's runtime offers no 4.x provider (D7). underWine adds the Proton launch option: Valve's Wine routes the
 // version query to AMD's driver-side FSR 4 file only with FSR4_UPGRADE=1.
 inline std::string fsr4RefusalText(const std::vector<std::string>& offered, bool underWine) {
@@ -246,7 +264,7 @@ inline DXGI_FORMAT fsr4TypedFormat(Fsr4Role role, DXGI_FORMAT source) {
 
 // ---- flags ----
 
-// AMD's FidelityFX SDK v2.3.0 ffx_upscale.h bits that are not in hdr_backend_flags.h (which holds the FSR 3.1 DX11 port's). The
+// AMD's FidelityFX SDK v2.4.0 ffx_upscale.h bits that are not in hdr_backend_flags.h (which holds the FSR 3.1 DX11 port's). The
 // engine static_asserts each against the real enum, as it does the shared ones.
 constexpr uint32_t kFsr4FlagNonLinearColourspace = 1u << 8;   // FFX_UPSCALE_ENABLE_NON_LINEAR_COLORSPACE
 constexpr uint32_t kFsr4DispatchNonLinearSrgb = 1u << 1;      // FFX_UPSCALE_FLAG_NON_LINEAR_COLOR_SRGB

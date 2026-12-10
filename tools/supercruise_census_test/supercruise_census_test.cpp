@@ -5,8 +5,8 @@
 //
 //   THE CENSUS TUPLE. Frame 1 of that census holds 244 draw rows, every one into a 2016x1949 target: 120 into the R10G10B10A2 g-buffer, 110 into
 //   the lit R11G11B10 HDR target, 8 into the 8-bit post-tonemap target. Three of them, two eyes each, are the supercruise draws: rows #145/#194
-//   (vs 9BFC7FD232328391 / ps DBF1725726018F52, the space dust: 1800 vertices, additive ONE/ONE, depth GEQUAL no write, stencil ALWAYS/REPLACE
-//   under mask 0x40), the supercruise bars (vs A47A3315FFF5E2E4 / ps 869FFF43E875906E) and the orbit lines (vs C7FA0C0F5DD49180 / ps
+//   (vs 72A645B0F8726E57 / ps DBF1725726018F52, the space dust: 1800 vertices, additive ONE/ONE, depth GEQUAL no write, stencil ALWAYS/REPLACE
+//   under mask 0x40), the supercruise bars (vs A47A3315FFF5E2E4 / ps 869FFF43E875906E) and the orbit lines (vs 922068CF3AB866A7 / ps
 //   6EEF165A350DA30F). The rows' own columns (ds, st, so, bm, bl, the target ids) are turned into the facts the DLL gathers, and the family rule
 //   and the decision run on each: the dust rows are named the space dust and are kRedirect; one-token mutants of the row -- the pixel shader the
 //   flat route pairs the vertex shader with, the blend operation MIN, an 8-bit target, a depth state the layer cannot reproduce, a late tonemap --
@@ -40,6 +40,7 @@
 #include <vector>
 
 #include "../../src/d3d11/ui_layer_math.h"
+#include "../../src/d3d11/normal_space_dust_appearance.h"
 
 using namespace edvr;
 
@@ -189,7 +190,7 @@ static UiLayerFamily frozenFamilyFor(const UiFamilyFacts& f, int set) {
               : (set >= 2 && f.vs == kUiVsSpaceDust && f.ps == kUiPsSpaceDust)             ? UiLayerFamily::kSpaceDust
               : (set >= 2 && f.vs == kVsNormalSpaceDust && f.ps == kPsNormalSpaceDust)     ? UiLayerFamily::kNormalSpaceDust
               : (uiHoloGenericHash(f.vs) ||
-                 (f.vs == kHoloTargetSphere && (f.ps == 0xEA02FAC2BD6C643Cull || f.ps == 0xE95634B0F61D218Full)))
+                 (f.vs == kHoloTargetSphere && (f.ps == 0xF98A4172A82672DDull || f.ps == 0xE6E29EE4A860F7BEull)))
                   ? UiLayerFamily::kHoloGeneric : UiLayerFamily::kNone;
     } else if (f.excluded) {
     } else if (f.panelSized) {
@@ -433,6 +434,63 @@ static bool dustAccepted(const DustStats& s) {
     return s.points > 1500 && s.onSky == 1.0 && s.onStencil5 >= 0.99 && s.withinOne <= 0.02 && s.samples > 3000 && s.p90 <= 8;
 }
 
+// Exercise the draw and viewport callbacks that the renderer wraps around D3D11.
+static void normalSpaceDustAppearanceCases() {
+    struct Viewport {
+        float TopLeftX, TopLeftY, Width, Height;
+    };
+    struct Draws {
+        std::vector<Viewport> viewports;
+        std::vector<std::vector<Viewport>> issued{};
+        unsigned writes = 0;
+
+        void replay(float gain, float offset) {
+            reissueNormalSpaceDustCopies<Viewport, 16>(
+                normalSpaceDustAppearance(gain, offset), 32767.0f,
+                [&] { issued.push_back(viewports); },
+                [&](unsigned capacity, Viewport* out) {
+                    const auto count = static_cast<unsigned>(viewports.size());
+                    if (count <= capacity) std::copy(viewports.begin(), viewports.end(), out);
+                    return count;
+                },
+                [&](unsigned count, const Viewport* values) {
+                    ++writes;
+                    viewports.assign(values, values + count);
+                });
+        }
+    };
+
+    const std::vector<Viewport> original{{0, 10, 600, 400}, {600, 20, 700, 500}};
+    Draws defaults{original};
+    defaults.replay(1.0f, 0.0f);
+    check(defaults.issued.empty() && defaults.writes == 0,
+          "neutral dust settings issue nothing extra and leave viewports alone");
+
+    Draws clamped{original};
+    clamped.replay(1000000.0f, 20000.0f);
+    check(clamped.issued.size() == 3 && clamped.writes == 2,
+          "oversized INI settings issue at most two glow copies and one offset copy");
+    const auto& shifted = clamped.issued.back();
+    check(shifted.size() == 2 && shifted[0].TopLeftX == 6 && shifted[0].TopLeftY == 13 &&
+              shifted[1].TopLeftX == 606 && shifted[1].TopLeftY == 23 &&
+              shifted[0].Width == 600 && shifted[1].Height == 500,
+          "the offset copy shifts both layer viewports with their extents intact");
+    check(clamped.viewports.size() == 2 && clamped.viewports[0].TopLeftX == 0 &&
+              clamped.viewports[0].TopLeftY == 10 && clamped.viewports[1].TopLeftX == 600 &&
+              clamped.viewports[1].TopLeftY == 20,
+          "the offset copy restores both original viewports");
+
+    Draws outOfBounds{{{32000, 0, 764, 500}}};
+    outOfBounds.replay(2.0f, 3.0f);
+    check(outOfBounds.issued.size() == 1 && outOfBounds.writes == 0,
+          "an invalid shifted extent omits the offset copy and keeps the glow copy");
+
+    Draws noViewports{};
+    noViewports.replay(1.0f, 1.0f);
+    check(noViewports.issued.empty() && noViewports.writes == 0,
+          "with no viewports to shift the offset copy is omitted");
+}
+
 int main(int argc, char** argv) {
     try {
         if (argc == 2 && !std::strcmp(argv[1], "--dry-run")) {
@@ -443,6 +501,7 @@ int main(int argc, char** argv) {
             std::puts("usage: supercruise_census_test --self-test | --dry-run");
             return 2;
         }
+        normalSpaceDustAppearanceCases();
         const Census census = loadCensus("tools/supercruise_census_test/fixtures/census_054801_f1.txt");
         check(census.rows.size() == 244 && census.ids.size() == 18, "the census fixture is frame 1 of census 1: 244 draw rows, 18 target ids");
         unsigned gbuffer = 0, hdr = 0, ldr = 0, other = 0;
@@ -471,11 +530,19 @@ int main(int argc, char** argv) {
                   "a dust row on the lit HDR target is named the space dust and is kRedirect (it tests depth, writes stencil)");
             check(verdictOf(census, *r, 2, Tweak{}, true).family == UiLayerFamily::kSpaceDust && verdictOf(census, *r, 2, Tweak{}, true).decision == UiLayerDecision::kRedirect,
                   "...and so does the production rule, run on the same row");
-            Tweak flatPs;
-            flatPs.overridePs = true;
-            flatPs.ps = 0xCB7AF179DF4E6A60ull;
-            const Verdict a = verdictOf(census, *r, 2, flatPs, true);
-            check(a.family == UiLayerFamily::kNone && a.decision == UiLayerDecision::kNotUi, "mutant: the flat route's pixel shader (CB7AF179) for the same vertex shader is not the family: not UI");
+            Tweak patchedPs;
+            patchedPs.overridePs = true;
+            patchedPs.ps = kPsSpaceDustEdhm;
+            const Verdict patched = verdictOf(census, *r, 2, patchedPs, true);
+            check(patched.family == UiLayerFamily::kSpaceDust && patched.decision == UiLayerDecision::kRedirect &&
+                      patched.effect.depthTest && !patched.effect.depthWrite && patched.effect.stencilWrite,
+                  "the stock census draw with the EDHM dust pixel shader keeps the same layer decision, depth test and stencil write");
+            Tweak foreignPs;
+            foreignPs.overridePs = true;
+            foreignPs.ps = kUiPsOrbitLines;
+            const Verdict a = verdictOf(census, *r, 2, foreignPs, true);
+            check(a.family == UiLayerFamily::kNone && a.decision == UiLayerDecision::kNotUi,
+                  "mutant: an unrelated pixel shader with the space dust vertex shader is not UI");
             Tweak minBlend;
             minBlend.blendOp = 4;   // D3D11_BLEND_OP_MIN
             check(verdictOf(census, *r, 2, minBlend, true).decision == UiLayerDecision::kBlendRefused, "mutant: the blend operation MIN is kBlendRefused");

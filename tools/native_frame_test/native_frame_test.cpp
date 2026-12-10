@@ -615,6 +615,37 @@ int wmain(int argc, wchar_t** argv) {
         check(dt::checkRecord(pool, sizeof(pool), 2, wants, 2, one, dt::streamLoad16) && one.index == 2 &&
                   !dt::checkRecord(pool, sizeof(pool), 3, wants, 2, one, dt::streamLoad16),
               "F44: the hint check (streaming load) reads the same record, and an empty record never matches");
+        {
+            // PR #1: byte-exact streamCopy across sizes (0..317 KB), alignments (+0/+4/+8/+12), SSE4.1 & fallback paths, plus aligned scanRecords parity.
+            const uint32_t kMaxBytes = 316976u;
+            std::vector<uint8_t> srcBuf(kMaxBytes + 64u);
+            for (size_t i = 0; i < srcBuf.size(); ++i) srcBuf[i] = static_cast<uint8_t>((i * 131u + 17u) ^ (i >> 7));
+            std::vector<uint8_t> dstBuf(kMaxBytes + 64u);
+            const uint32_t sizes[] = {0u, 1u, 7u, 8u, 15u, 16u, 24u, 48u, 63u, 64u, 72u, 127u, 128u, 336u, 4096u, kMaxBytes};
+            const uint32_t aligns[] = {0u, 4u, 8u, 12u};
+            bool copyExact = true;
+            for (uint32_t off : aligns) {
+                for (uint32_t sz : sizes) {
+                    for (int mode = 0; mode < 2; ++mode) {
+                        const bool useSse = (mode == 1) && dt::cpuHasSse41();
+                        const uint8_t canary = 0xA5u;
+                        std::memset(dstBuf.data(), canary, sz + 32u);
+                        dt::streamCopy(dstBuf.data() + 16u, srcBuf.data() + off, sz, useSse);
+                        for (uint32_t k = 0; k < 16u; ++k)
+                            if (dstBuf[k] != canary || dstBuf[16u + sz + k] != canary) copyExact = false;
+                        if (sz && std::memcmp(dstBuf.data() + 16u, srcBuf.data() + off, sz) != 0) copyExact = false;
+                    }
+                }
+            }
+            check(copyExact, "F63: streamCopy is byte-exact across sizes (0..317 KB), +0/+4/+8/+12 alignments, and SSE4.1/scalar paths");
+            dt::Hit hitsSse[4];
+            const uint32_t nSse = dt::cpuHasSse41()
+                                      ? dt::scanRecords(pool, sizeof(pool), wants, 2, hitsSse, 4, dt::streamLoad16Aligned)
+                                      : dt::scanRecords(pool, sizeof(pool), wants, 2, hitsSse, 4, dt::plainLoad16);
+            check(nSse == n && hitsSse[0].index == hits[0].index && hitsSse[0].sentinel == hits[0].sentinel &&
+                      hitsSse[0].pos[0] == hits[0].pos[0] && hitsSse[0].pos[1] == hits[0].pos[1] && hitsSse[0].pos[2] == hits[0].pos[2],
+                  "F44: streamLoad16Aligned scanRecords matches plainLoad16 bit-for-bit");
+        }
         const float rows[12] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0};
         const double p[3] = {11.0, 2.0, 3.0}, o[3] = {10.0, 2.0, 2.0};
         double vp[3] = {}, vq[3] = {};
@@ -836,7 +867,7 @@ int wmain(int argc, wchar_t** argv) {
         // is not a scene geometry one), the trust threshold (compared and under 1 px), the icon offset e, the correction landing the marker at
         // ndc_P + e, the census's angles, and the key census's sentinel check.
         {
-            const uint64_t eb = 0xEB5234DB6ADB491Dull, de = 0xDE545DC8EE4FBB87ull, b4 = 0x5B4D8E894EEDA8B4ull, fp = 0x7B0DC42D383F694Cull;
+            const uint64_t eb = 0x2778CA603B194DB9ull, de = 0x01BC4D64051EFDEFull, b4 = 0x28D1B2FD91879AA8ull, fp = 0xB959D660CFF69FDFull;   // eb, de, b4, fp: build 337337 (EB5234DB6ADB491D, DE545DC8EE4FBB87, 5B4D8E894EEDA8B4, 7B0DC42D383F694C on 334925; draw_record_tag.h is remapped)
             check(dt::sceneRefWhy(eb, 0x1234, true) == dt::kSceneOk && dt::sceneRefWhy(de, 0x1234, true) == dt::kSceneOk &&
                       dt::sceneRefWhy(b4, 0x1234, true) == dt::kSceneOk && dt::sceneRefWhy(fp, dt::kFpBodyPs, true) == dt::kSceneFpBodyPs &&
                       dt::sceneRefWhy(eb, dt::kFpBodyPs, true) == dt::kSceneFpBodyPs && dt::sceneRefWhy(eb, 0x1234, false) == dt::kSceneNotSceneDepth &&
@@ -4907,9 +4938,9 @@ int wmain(int argc, wchar_t** argv) {
                     site[0] ^= 1;
                     const bool foreignChangeRefused = !nf::patchBytesMatch(site, nf::kWeaponUiBranchAfter, nf::kWeaponUiVerifyLen) &&
                                                       !nf::patchBytesMatch(site, nf::kWeaponUiBranchBefore, nf::kWeaponUiVerifyLen);
-                    const uint8_t originalCall[8] = {0xE8,0x6B,0x55,0x6C,0x01,0x80,0x7F,0x28};
+                    const uint8_t originalCall[8] = {0xE8,0x0B,0x95,0x6E,0x01,0x80,0x7F,0x28};
                     uint8_t hookedCall[8] = {};
-                    const uintptr_t callAddress = 0x1AB1960u;
+                    const uintptr_t callAddress = 0x1AEFF40u;
                     const uintptr_t stubAddress = callAddress + 5 + 0x123456;
                     const bool callBuild = nf::weaponUiBuildGetterCall(originalCall, callAddress, stubAddress, hookedCall);
                     uint8_t foreignCall[8]; std::memcpy(foreignCall, hookedCall, sizeof(foreignCall)); foreignCall[2] ^= 1;

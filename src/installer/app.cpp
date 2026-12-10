@@ -14,6 +14,8 @@
 #ifdef EDUP_LAUNCHER
 #include "launch_route.h"
 #include "launcher_main.h"
+#include "launcher_state.h"
+#include "vr_headset.h"
 #endif
 
 namespace edvr::installer {
@@ -192,6 +194,8 @@ AppArgs parseArgs(int argc, wchar_t** argv) {
             next(&a.dataRoot);
         else if (arg == L"--apply-plan")
             next(&a.planFile);
+        else if (arg == L"--probe-openxr")
+            a.probeOpenXr = true;
         else if (arg == L"--channel") {
             std::wstring value;
             if (next(&value)) {
@@ -283,6 +287,7 @@ Options optionsFor(const AppArgs& args, bool repair) {
     o.keepSettings = args.keepSettings;
     o.removeSettings = args.removeSettings || args.purge;
     o.purge = args.purge;
+    o.edhm2dMigoto = args.edhm2dMigoto;
     o.repair = repair;
     o.backupStamp = timestampName();
     o.nowUtc = utcNow();
@@ -373,6 +378,16 @@ std::string statusReport(const Survey& s, const PayloadInfo& payload, const std:
         // installer used to walk into a folder the game had open.
         out += "\r\n!  Could not tell whether Elite Dangerous is running (Windows would not list "
                "the running programs). Nothing will be installed until that is settled.\r\n";
+    }
+    if (!s.siblingProducts.empty()) {
+        const std::string siblings = siblingProductsSummary(s);
+        if (s.newerSiblingProduct) {
+            out += "\r\n!  Another product folder in the same Products\\ folder looks newer: " +
+                   siblings + ". Make sure your launcher starts this folder before installing.\r\n";
+        } else {
+            out += "\r\n-  Another product folder also sits in the same Products\\ folder: " +
+                   siblings + ".\r\n";
+        }
     }
     return out;
 }
@@ -542,7 +557,18 @@ int runConsole(const AppArgs& args) {
                      ". Nothing was written.\r\n");
             return 0;
         }
+#ifdef EDUP_LAUNCHER
+        std::vector<MemoryBundleEntry> extraEntries;
+        {
+            VrProbeOptions opts;
+            opts.gameDir = survey.game.dir;
+            opts.allowLiveProbe = false;
+            extraEntries.push_back({L"vr-environment.txt", formatVrEnvironmentSnapshot(probeVrHeadset(opts))});
+        }
+        const LogBundle bundle = collectLogs(survey.game.dir, saveFolder, nullptr, &extraEntries);
+#else
         const LogBundle bundle = collectLogs(survey.game.dir, saveFolder);
+#endif
         for (const std::string& note : bundle.notes) writeOut("  " + note + "\r\n");
         if (!bundle.ok) {
             writeOut(bundle.error + "\r\n");
@@ -593,6 +619,14 @@ int runConsole(const AppArgs& args) {
 
     Options options = optionsFor(args, args.action == AppArgs::Act::Repair);
     options.settingsDir = mirrorDir;
+#ifdef EDUP_LAUNCHER
+    if (!options.edhm2dMigoto) {
+        LauncherState ls;
+        if (ls.load(joinPath(launcherRootsFor(args).launcherDir(), L"launcher.ini"), nullptr)) {
+            options.edhm2dMigoto = ls.edhm2dMigoto();
+        }
+    }
+#endif
     const Plan plan = args.action == AppArgs::Act::Uninstall ? planUninstall(survey, options, payload)
                                                              : planInstall(survey, options, payload);
     writeOut(planReport(plan));

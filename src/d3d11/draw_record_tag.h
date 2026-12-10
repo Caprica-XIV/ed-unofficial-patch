@@ -15,7 +15,8 @@
 //
 // THE MATCH. A draw's instance stream entry (stride 8; x is the record index counted from the t33 view's FirstElement) names the record the
 // draw reads: record = FirstElement + x. The view-space position the vertex shader forms is rows . (X - o, 1): the view rows (b0 rows 9-11)
-// applied to the record position less the scene origin (b1 row 275).
+// applied to the record position less the scene origin (b1 row 274).
+#include <atomic>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -81,24 +82,77 @@ inline uint32_t decode(const float v[3]) noexcept {
     return decodeWords(w);
 }
 
-// The 16 bytes at p (16-byte aligned), read with a streaming load where the CPU has one (write-combined memory), else copied.
-inline bool cpuHasSse41() noexcept {
-    static const bool has = [] {
-        int r[4] = {};
-        __cpuid(r, 1);
-        return (r[2] & (1 << 19)) != 0;
-    }();
+// SSE4.1 capability check without a C++11 magic-static (_Init_thread_header): MSVC refuses to inline a function with C++ EH/magic-static
+// initialization inside an SEH __try block, which turned every 16-byte streamLoad16 call in streamCopyGuarded into an out-of-line call.
+namespace detail {
+inline std::atomic<uint8_t> g_sse41State{0};   // 0 = unknown, 1 = absent, 2 = present
+inline bool probeSse41Slow() noexcept {
+    int r[4] = {};
+    __cpuid(r, 1);
+    const bool has = (r[2] & (1 << 19)) != 0;
+    g_sse41State.store(has ? 2u : 1u, std::memory_order_relaxed);
     return has;
 }
+}  // namespace detail
+
+inline bool cpuHasSse41() noexcept {
+    const uint8_t s = detail::g_sse41State.load(std::memory_order_relaxed);
+    return s != 0u ? (s == 2u) : detail::probeSse41Slow();
+}
+
+// Fast aligned 16-byte streaming load for callers that already hoisted cpuHasSse41() and 16-byte alignment checks outside __try.
+inline void streamLoad16Aligned(const uint8_t* p, uint32_t out[4]) noexcept {
+    const __m128i v = _mm_stream_load_si128(reinterpret_cast<__m128i*>(const_cast<uint8_t*>(p)));
+    _mm_storeu_si128(reinterpret_cast<__m128i*>(out), v);
+}
+
+// The 16 bytes at p (16-byte aligned), read with a streaming load where the CPU has one (write-combined memory), else copied.
 inline void streamLoad16(const uint8_t* p, uint32_t out[4]) noexcept {
     if (cpuHasSse41() && (reinterpret_cast<uintptr_t>(p) & 15u) == 0) {
-        const __m128i v = _mm_stream_load_si128(reinterpret_cast<__m128i*>(const_cast<uint8_t*>(p)));
-        _mm_storeu_si128(reinterpret_cast<__m128i*>(out), v);
+        streamLoad16Aligned(p, out);
     } else {
         std::memcpy(out, p, 16);
     }
 }
 inline void plainLoad16(const uint8_t* p, uint32_t out[4]) noexcept { std::memcpy(out, p, 16); }
+
+// Bulk write-combined copy: caller hoists `sse41 = cpuHasSse41()` outside SEH __try. Peels any unaligned prefix so even +8B offsets hit
+// 16-byte aligned 4x64B movntdqa bursts (filling a full 64B WC line-fill buffer before storing to RAM), then handles 16B and tail bytes.
+inline void streamCopy(uint8_t* dst, const uint8_t* src, uint32_t bytes, bool sse41) noexcept {
+    if (!bytes) return;
+    if (sse41 && bytes >= 16u) {
+        const uint32_t mis = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(src) & 15u);
+        if (mis != 0u) {
+            const uint32_t lead = 16u - mis;
+            const uint32_t take = lead < bytes ? lead : bytes;
+            std::memcpy(dst, src, take);
+            src += take;
+            dst += take;
+            bytes -= take;
+        }
+        while (bytes >= 64u) {
+            const __m128i v0 = _mm_stream_load_si128(reinterpret_cast<__m128i*>(const_cast<uint8_t*>(src)));
+            const __m128i v1 = _mm_stream_load_si128(reinterpret_cast<__m128i*>(const_cast<uint8_t*>(src + 16)));
+            const __m128i v2 = _mm_stream_load_si128(reinterpret_cast<__m128i*>(const_cast<uint8_t*>(src + 32)));
+            const __m128i v3 = _mm_stream_load_si128(reinterpret_cast<__m128i*>(const_cast<uint8_t*>(src + 48)));
+            _mm_storeu_si128(reinterpret_cast<__m128i*>(dst), v0);
+            _mm_storeu_si128(reinterpret_cast<__m128i*>(dst + 16), v1);
+            _mm_storeu_si128(reinterpret_cast<__m128i*>(dst + 32), v2);
+            _mm_storeu_si128(reinterpret_cast<__m128i*>(dst + 48), v3);
+            src += 64;
+            dst += 64;
+            bytes -= 64;
+        }
+        while (bytes >= 16u) {
+            const __m128i v = _mm_stream_load_si128(reinterpret_cast<__m128i*>(const_cast<uint8_t*>(src)));
+            _mm_storeu_si128(reinterpret_cast<__m128i*>(dst), v);
+            src += 16;
+            dst += 16;
+            bytes -= 16;
+        }
+    }
+    if (bytes) std::memcpy(dst, src, bytes);
+}
 
 struct Hit {
     uint32_t index = 0;      // record index in the buffer (byte offset / stride)
@@ -215,7 +269,7 @@ inline bool matchStream(const uint8_t* entries, uint32_t n, uint32_t first, cons
     return any;
 }
 
-// F45: THE VIEW CACHE. An eye's view as a draw read it: b0 rows 9-11 and b1 row 275, by frame and eye; the last N kept.
+// F45: THE VIEW CACHE. An eye's view as a draw read it: b0 rows 9-11 and b1 row 274, by frame and eye; the last N kept.
 struct View {
     bool valid = false;
     uint32_t frame = 0;
@@ -272,8 +326,8 @@ inline double markerAngle(const float rowsA[12], const float oA[4], const float 
     return angleDeg(v0, vt);
 }
 
-// F46: THE NDC PAIR. The world pool draws' view-projection is b1 rows 270..273 in row-vector form, clip = x r270 + y r271 + z r272 + r273,
-// applied to (P - o, 1) with o = b1 row 275 (rows[16]: rows 270..273, row after row). The marker composite (VS B10B032BDFD46700) reads b0
+// F46: THE NDC PAIR. The world pool draws' view-projection is b1 rows 269..272 in row-vector form, clip = x r270 + y r271 + z r272 + r273,
+// applied to (P - o, 1) with o = b1 row 274 (rows[16]: rows 269..272, row after row). The marker composite (VS 40A7736ED56EF38F) reads b0
 // rows 4, 5 and 7 only: clip.x = r4 . p, clip.y = r5 . p and w = |r7 . p|, with p = (X0 - o_hud, 1).
 inline void worldClip(const float rows[16], const double p[3], const double o[3], double clip[4]) noexcept {
     const double v[3] = {p[0] - o[0], p[1] - o[1], p[2] - o[2]};
@@ -422,7 +476,7 @@ struct LagBaseline {
 constexpr uint32_t kTagCells = 256;
 inline uint32_t tagCellOf(uint32_t key) noexcept { return key & (kTagCells - 1u); }
 
-// F52: THE REFERENCE. Which eye view the marker correction measures against: world_first (F46: b1 rows 270..273 of the eye's first world pool
+// F52: THE REFERENCE. Which eye view the marker correction measures against: world_first (F46: b1 rows 269..272 of the eye's first world pool
 // draw) or temporal (the temporal pass's camera rows for the eye, at the world rows' projection and eye: swapRotation). The key's value
 // "world_first" asks for world_first; anything else (the default, "temporal") asks for temporal, which is used while the temporal pass has
 // given the eye's rows recently and world_first otherwise.
@@ -580,11 +634,11 @@ struct B10bTally {
     uint64_t untagged() const noexcept { return draws - tagged - notCopied - skipped; }
 };
 
-// F53: THE SCENE REFERENCE. The F52 audit's world rows came from the first-person body pass (VS 7B0DC42D383F694C, PS 0DF03E64DF9DBEF1), whose
+// F53: THE SCENE REFERENCE. The F52 audit's world rows came from the first-person body pass (VS B959D660CFF69FDF, PS 634A942BBE49F2BD), whose
 // camera is head-locked. A world draw gives the eye's reference rows only when it is a main-scene pass: not the first-person body's pixel
 // shader, the depth view one of the scene pair (depth probe), and one of the scene geometry vertex shaders. The first refusal that holds.
-constexpr uint64_t kFpBodyPs = 0x0DF03E64DF9DBEF1ull;
-constexpr uint64_t kSceneVs[3] = {0xEB5234DB6ADB491Dull, 0xDE545DC8EE4FBB87ull, 0x5B4D8E894EEDA8B4ull};
+constexpr uint64_t kFpBodyPs = 0x634A942BBE49F2BDull;
+constexpr uint64_t kSceneVs[3] = {0x2778CA603B194DB9ull, 0x01BC4D64051EFDEFull, 0x28D1B2FD91879AA8ull};
 enum SceneRefWhy : int { kSceneOk = 0, kSceneFpBodyPs = 1, kSceneNotSceneDepth = 2, kSceneNotSceneVs = 3 };
 inline int sceneRefWhy(uint64_t vs, uint64_t ps, bool sceneDepth) noexcept {
     if (ps == kFpBodyPs) return kSceneFpBodyPs;
@@ -642,7 +696,7 @@ inline bool projDecompose(const double cx[3], const double cy[3], const double c
     o.ok = true;
     return true;
 }
-// The world rows (b1 270..273, row-vector form: column j of the clip is rows[j], rows[4 + j], rows[8 + j]): x, y and w are the columns 0, 1, 3.
+// The world rows (b1 269..272, row-vector form: column j of the clip is rows[j], rows[4 + j], rows[8 + j]): x, y and w are the columns 0, 1, 3.
 inline bool projDecomposeWorld(const float rows[16], ProjDecomp& o) noexcept {
     double c[3][3];
     static const int kWhich[3] = {0, 1, 3};
@@ -712,10 +766,10 @@ inline bool axisFromTangents(const float tan[4], double axis[2]) noexcept {
     return std::isfinite(axis[0]) && std::isfinite(axis[1]);
 }
 
-// The icon's offset from its anchor, from the draw's own geometry as the vertex shader forms it (B10B032BDFD46700, disassembled): a vertex position
+// The icon's offset from its anchor, from the draw's own geometry as the vertex shader forms it (40A7736ED56EF38F, disassembled): a vertex position
 // is decoded from PACKEDVERTEXDATAA.xyz (two forms, selected by bits 24..30 of z), turned by the instance record's quaternion (words 2 and 3 of the
 // record: four unorm16 as u / 32768 - 1; q = (w2 lo, w2 hi, w3 lo, w3 hi); v' = (2 w^2 - 1) v + 2 (q . v) q + 2 w (q x v)), scaled by the record's
-// word 1 (a float) and added to the anchor (record +16 less b1 row 275). e = ndc(anchor) - ndc(the centre vertex): the anchor sits e above the disc.
+// word 1 (a float) and added to the anchor (record +16 less b1 row 274). e = ndc(anchor) - ndc(the centre vertex): the anchor sits e above the disc.
 inline bool decodePackedPosition(uint32_t a0, uint32_t a1, uint32_t a2, double out[3]) noexcept {
     const uint32_t mode = (a2 >> 24) & 0x7Fu;
     if (mode == 64u) {
@@ -864,7 +918,7 @@ inline bool readIndexRange(const uint8_t* bytes, uint32_t count, uint32_t indexS
 
 // F62c: THE PATCH DECISION (fix.native_on_foot_marker_fix). F53's trust gate (P through the scene rows and through the temporal pass's camera
 // agreeing under 1 px) is gone: the two are not meant to agree, and it refused about 45% of frames. The target stays ndc(P through the eye's
-// scene rows) + e: the 16-frame image dump of log 034818 shows P through cb1 270..273 following the displayed world within 5..10%, and the
+// scene rows) + e: the 16-frame image dump of log 034818 shows P through cb1 270..273 (on 334925; 269..272 on 337337) following the displayed world within 5..10%, and the
 // drawn marker lagging it about 1.75 frames. A draw whose key is matched in this eye and in the other is patched when the eye's scene rows
 // are usable (sceneRowsState), P has a find, both w > 0 and |dx|, |dy| < kPatchGateNdc; otherwise the draw is refused for the first reason
 // that holds.

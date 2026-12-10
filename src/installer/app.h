@@ -28,6 +28,7 @@ struct AppArgs {
     bool         keepSettings = true;    // --replace-settings
     bool         removeSettings = false; // --remove-settings (uninstall)
     bool         purge = false;          // --purge (clean uninstall: removes both INIs, logs, backups, install dir and mirror)
+    bool         edhm2dMigoto = false;   // opt-in tailored 2DMigoto d3d11_edhm.dll placement
     bool         dryRun = false;         // --dry-run
     bool         convertProfile = false; // --convert-profile: accepted, and no longer needed
     bool         autorun = false;        // set on the elevated relaunch: already confirmed
@@ -42,6 +43,7 @@ struct AppArgs {
     std::wstring payloadDir;       // --payload <dir>: install from an unpacked ed-up-<ver>.zip
     std::wstring dataRoot;         // --data-root <dir>: every launcher folder under here, nothing registered
     std::wstring planFile;        // --apply-plan <file>: the elevated copy's whole job
+    bool         probeOpenXr = false; // --probe-openxr: internal out-of-process OpenXR query helper
     std::string  channel;          // --channel stable|rc, for this run
     bool         checkUpdate = false;  // --check-update
     bool         update = false;       // --update

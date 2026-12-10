@@ -6,7 +6,7 @@
 //       changed struct offset, clones told apart by a caller, by fingerprints (callee, read-only constant, fall-through) or not at
 //       all, data by reference, pointer cell and string, the refusals -- the masked pin compare, and an unreadable page.
 //   (c) On every fixture exe, every target's answer (address, how, why not) equals Python's.
-//   (b) When the archived executables are at the main checkout's analysis\ (or EDVR_ANALYSIS_DIR), each is mapped the same way and
+//   (b) When the archived executables are at the main checkout's analysis\ (or EDUP_ANALYSIS_DIR), each is mapped the same way and
 //       resolved with the committed table (src\common\game_signatures.inc) against tools\game_build_test\expect_<build>.txt (the
 //       ground truth and Python's answers): 0 WRONG, Python's EQUAL count, the same answer per target; the known build resolves to
 //       itself. Without them it prints "skipped: no archived exes" and passes.
@@ -25,7 +25,7 @@
 #include <vector>
 
 #include "../../src/common/game_build_core.h"
-#include "../../src/d3d11/avatar_hooks_core.h"
+#include "../../src/d3d11/terrain_cull_cover_core.h"
 
 namespace fixture {
 using namespace edvr::gamesig;
@@ -39,9 +39,11 @@ using namespace edvr::gamesig;
 
 namespace gs = edvr::gamesig;
 
-// The table's known build is the build every hook's constants are for: a retarget that moves one and not the other fails here.
-static_assert(known::kTable.knownStamp == edvr::avh::kExpectedTimestamp && known::kTable.knownImageSize == edvr::avh::kExpectedImageSize,
-              "src\\common\\game_signatures.inc is not generated from the build avatar_hooks_core.h names; regenerate it after the retarget");
+// The table's known build is the build the hooks' constants are for: a retarget that moves one and not the other fails here. The
+// terrain cull cover's identity stands for them (native on foot's avatar hooks keep their own, held at build 334925 until that
+// family is re-derived on 337337: docs/build-337337.md).
+static_assert(known::kTable.knownStamp == edvr::tcover::kExpectedTimestamp && known::kTable.knownImageSize == edvr::tcover::kExpectedImageSize,
+              "src\\common\\game_signatures.inc is not generated from the build terrain_cull_cover_core.h names; regenerate it after the retarget");
 
 namespace {
 
@@ -547,11 +549,15 @@ std::string fullPath(const std::string& p) {
     return n && n < sizeof(out) ? std::string(out) : p;
 }
 
-// The main checkout's analysis\: EDVR_ANALYSIS_DIR, or beside the git common directory of root (a worktree's .git file names its
+// The main checkout's analysis\: EDUP_ANALYSIS_DIR, or beside the git common directory of root (a worktree's .git file names its
 // gitdir, whose commondir names the main .git).
 std::string analysisDir(const std::string& root) {
     char env[MAX_PATH * 2];
-    const DWORD n = GetEnvironmentVariableA("EDVR_ANALYSIS_DIR", env, sizeof(env));
+    DWORD n = GetEnvironmentVariableA("EDUP_ANALYSIS_DIR", env, sizeof(env));
+    if (!n) {
+        n = GetEnvironmentVariableA("EDVR_ANALYSIS_DIR", env, sizeof(env));
+        if (n) std::printf("[edup] WARNING: EDVR_ANALYSIS_DIR is deprecated; set EDUP_ANALYSIS_DIR instead\n");
+    }
     if (n && n < sizeof(env)) return env;
     const std::string dotGit = root + "\\.git";
     const DWORD attr = GetFileAttributesA(dotGit.c_str());

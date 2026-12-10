@@ -34,6 +34,7 @@ struct ID3D11Buffer;
 struct ID3D11Resource;
 struct ID3D11BlendState;
 struct ID3D11DepthStencilState;
+struct ID3D11Predicate;
 struct ID3D11ShaderResourceView;
 struct D3D11_BOX;
 struct D3D11_VIEWPORT;
@@ -123,6 +124,9 @@ uint32_t vScreenEyeDrawsThisFrame();
 // VR's temporal anti-aliasing reads off, as the draw path last took it from the config (the AA-off fast path,
 // draw_fast_path.h). For the draw hook CPU line only.
 bool vScreenAaOffForDraws();
+// Re-issue an already forwarded normal-space dust draw while its HDR layer is bound.
+void vScreenReissueNormalSpaceDust(ID3D11DeviceContext* ctx, uint32_t count, uint32_t instances,
+                                uint32_t startVertex, uint32_t startInstance);
 // The may-want byte's counters since the start (draw_mask_line.h), for the perf window line.
 DrawMaskCounts vScreenDrawMaskCounts();
 
@@ -221,6 +225,11 @@ void vScreenForceRefreshConfig();
 // draws reach the eye textures in a frame, which is only knowable at the end
 // of one.
 void vScreenFrameBoundary();
+
+// A resource was just created at res (device_hook.cpp's create hooks, any thread): the Map hook's memo forgets what it
+// remembered for that address, so a resource re-created where a destroyed one lived is described afresh at its next
+// Map (draw_fast_path.h, MapMemoEntry). Safe before install and after shutdown: the memo is static storage.
+void vScreenMapMemoForget(const void* res);
 
 
 // Called about once a second from the frame path: verify the context-vtable

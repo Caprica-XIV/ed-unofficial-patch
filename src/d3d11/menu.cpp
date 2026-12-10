@@ -78,6 +78,7 @@
 #include "vr_ssaa_hold_math.h"  // ssaahold::formatHoldToast
 #include "mode_watch.h"         // modeWatchNoticeDue: the 3D mode watch's toast, once per commit
 #include "vscreen_res.h"
+#include "xess_fg_debug_view.h"   // fgdebug::parseView: the debug view row's pause badge reads the key as the runtime does
 #include "xess_fg.h"        // xessFgBridged, xessFgMaxGeneratedFrames: the XeSS Frame Generation rows (hint, and the options the GPU cannot make)
 #include "xinput_watch.h"   // the Hotkeys page's capture reads the pad
 #include "../../include/edvr_plugin_api.h"
@@ -167,7 +168,7 @@ struct RowState {
     std::string snapshot;  // restart rows: the value at launch
     bool        pending = false;
     bool        auditNoted = false;
-    EditGeneration edits;  // every edit of the row takes a number; a failed write rolls the row back only if its job still holds the latest (menu_edit_hold.h)
+    EditGeneration edits;  // protect the optimistic value until the latest edit's write completes (menu_edit_hold.h)
     // A hotkey row: the Elite bindings the same press also triggers, as the last
     // check found them (hotkey_capture.h). Zero is clear or not yet checked.
     int         clashCount = 0;
@@ -346,6 +347,7 @@ struct State {
     bool     noConsumerNoted = false;
     bool     noPoseNoted = false;
     bool     pollRequest = false;
+    bool     reconcileAfterPoll = false;   // successful saves need a row refresh even if a poll already read the file before completion
 
     // Toasts: queued texts, and the one on screen.
     std::vector<std::string> toastQueue;
@@ -394,8 +396,7 @@ struct State {
     // Restart bookkeeping.
     bool snapshotTaken = false;
     std::string lastWrite;
-    std::string menuWroteDotted;   // the change the menu itself made, so its reload does not toast
-    std::string menuWroteDotted2;  // ...and the second key of a two-key write (F177)
+    std::vector<std::string> menuWroteDotted;  // one-shot suppression of outside-edit toasts
 
     // F177: the aiming choice at start (menu_aim_prompt.h). The two settings it reads are cached at each configure, the rest is the page's own life.
     bool     aimPromptKeyOn = true;        // menu.aim_choice_prompt
@@ -431,6 +432,12 @@ FaultBudget g_budget("menuTick", 6);
 
 std::string dottedOf(const MenuRowDef& d) {
     return std::string(d.section) + "." + d.key;
+}
+
+bool menuRowControlsPages(const MenuRowDef& d) {
+    // The DLSS preset, DittoSR's rows and the XeSS Frame Generation rows come and go with these choices.
+    return strcmp(d.section, "fix") == 0 &&
+        (strcmp(d.key, "temporal_aa") == 0 || strcmp(d.key, "xess_frame_generation") == 0);
 }
 
 std::string rowValue(const MenuRowDef& d) {
@@ -561,6 +568,28 @@ const std::string& shownValue(const char* section, const char* key) {
     return none;
 }
 
+bool isDustAppearanceRow(const MenuRowDef& d) {
+    return strcmp(d.section, "fix") == 0 &&
+           (strcmp(d.key, "normal_space_dust_gain") == 0 || strcmp(d.key, "normal_space_dust_offset_copy") == 0);
+}
+
+const char* dustAppearanceDisabledHint() {
+    // Follow the menu's pending values so the row reacts in the same frame as a settings edit.
+    const bool flat = runtimeFlatProfile();
+    const bool dustOn = flat || shownValue("fix", "normal_space_dust") != "off";
+    const bool qualityOn = uiQualityParse(shownValue("fix", "ui_quality").c_str(), nullptr) > 0.0f;
+    const bool aaOn = temporalModeEnabledFor(shownValue("fix", "temporal_aa"), flat);
+    return normalSpaceDustDisabledHint(dustOn, qualityOn, aaOn);
+}
+
+bool dustAppearanceRowRefused(const MenuRowDef& d) {
+    const char* hint = isDustAppearanceRow(d) ? dustAppearanceDisabledHint() : nullptr;
+    if (!hint) return false;
+    g_s.lastWrite = hint;
+    g_s.contentDirty = true;
+    return true;
+}
+
 bool flatAntiAliasingIsXess() { return _stricmp(shownValue("fix", "temporal_aa").c_str(), "xess") == 0; }
 
 // fix.dittosr_sharpness, fix.dittosr_frame_weight, fix.dittosr_anti_shimmer and fix.dittosr_sharpen. The performance page
@@ -628,6 +657,33 @@ bool xessFgRowRefused(const MenuRowDef& d, const char** why) {
 // The toggle is on but frame generation is not running: either it was never tried this session (it takes effect at the next launch), or it
 // was tried and failed or stopped (xessFgProblem), which a restart alone will not fix. The second wins.
 bool xessFgNeedsRestart() { return xessFgToggleOn() && (!xessFgBridged() || xessFgProblem() != nullptr); }
+
+// The toggle is on, but exclusive fullscreen holds frame generation off until the game is windowed again. Not after a
+// fault (xessFgProblem): the plain swap chain can be in exclusive fullscreen too, and windowing it brings nothing back.
+bool xessFgPausedByFullscreen() { return xessFgExclusiveFullscreen() && xessFgToggleOn() && xessFgProblem() == nullptr; }
+
+// advanced.xess_fg_debug_view: the XeSS-FG debug view row of the flat Debug tab.
+// Dimmed while the view cannot act (xessFgDebugViewUnavailable says why, and the highlighted row's hint repeats it). A change is not refused: the
+// value is stored, and the log says why it does nothing. In exclusive fullscreen XeSS-FG generates no frame, so a view that is not off is paused.
+bool isXessFgDebugViewRow(const MenuRowDef& d) {
+    return strcmp(d.section, "advanced") == 0 && strcmp(d.key, "xess_fg_debug_view") == 0;
+}
+
+bool xessFgDebugViewRowDisabled() { return runtimeFlatProfile() && xessFgDebugViewUnavailable() != nullptr; }
+
+const char* xessFgDebugViewHint() {
+    static char text[200];
+    const char* why = xessFgDebugViewUnavailable();
+    snprintf(text, sizeof(text), "Not available: %s. Details in the EDVR log.", why ? why : "unknown");
+    return text;
+}
+
+bool xessFgDebugViewPaused() {
+    fgdebug::View view = fgdebug::View::Off;
+    fgdebug::parseView(shownValue("advanced", "xess_fg_debug_view").c_str(), &view);   // read as the runtime reads it: unknown text is off
+    // As xessFgPausedByFullscreen: with frame generation turned off, windowing the game would not bring the view back either.
+    return xessFgExclusiveFullscreen() && xessFgToggleOn() && view != fgdebug::View::Off;
+}
 
 const char* xessFgRestartHint() {
     static char text[200];
@@ -2023,11 +2079,11 @@ void addFlatVisualRows(Page& p) {
     }
 }
 
-// Debug: for bug reports, both off by default. A heading says so; the rows are the `menu debug` rows named in kFlatDebugRows.
+// Debug: for bug reports, all off by default. A heading says so; the rows are the `menu debug` rows named in kFlatDebugRows.
 void addFlatDebugRows(Page& p) {
     Entry h;
     h.kind = EntryKind::Heading;
-    h.text = "For bug reports. Both are off unless you turn them on.";
+    h.text = "For bug reports. All are off unless you turn them on.";
     p.entries.push_back(h);
     for (int i = 0; i < kRowDefCount; ++i) {
         const MenuRowDef& d = kMenuRows[i];
@@ -2143,8 +2199,18 @@ void buildPages() {
     s.contentDirty = true;
 }
 
-void refreshRowValues() {
-    for (int i = 0; i < kRowDefCount; ++i) g_rows[i].value = rowValue(kMenuRows[i]);
+bool refreshRowValues() {
+    bool parentsChanged = false;
+    for (int i = 0; i < kRowDefCount; ++i) {
+        RowState& r = g_rows[i];
+        if (r.edits.writePending()) continue;
+        const MenuRowDef& d = kMenuRows[i];
+        const std::string value = rowValue(d);
+        if (r.value == value) continue;
+        r.value = value;
+        if (menuRowControlsPages(d)) parentsChanged = true;
+    }
+    return parentsChanged;
 }
 
 void takeSnapshot() {
@@ -2956,18 +3022,22 @@ void buildContent(MenuContent& c) {
             const bool dlssRow = isDlssPresetRow(d);
             const bool sharpenRow = isSharpenRow(d);
             const bool hudAaRow = isHudAntiAliasingRow(d);
+            const bool dustAppearanceRow = isDustAppearanceRow(d);
+            const char* dustHint = dustAppearanceRow ? dustAppearanceDisabledHint() : nullptr;
             const bool glassDirtRow = isCockpitGlassDirtRow(d);
             const bool windowDistanceRow = isStationWindowDistanceRow(d);
             const bool doorsRow = isRoomsBehindDoorsRow(d);
             const bool xessFramesRow = isXessFgFramesRow(d);
             const bool xessToggleRow = isXessFgToggleRow(d);
+            const bool xessDebugRow = isXessFgDebugViewRow(d);   // advanced.xess_fg_debug_view
             const bool dittoRow = isDittoRow(d);
             const bool dim = (dlssRow && dlssPresetDisabled()) ||
                              (dittoRow && dittoRowDisabled()) ||
                              (xessFramesRow && xessFgFramesRowDisabled()) ||
                              (xessToggleRow && xessFgToggleRowDisabled()) ||
+                             (xessDebugRow && xessFgDebugViewRowDisabled()) ||
                              (sharpenRow && sharpenRowDisabled()) ||
-                             (hudAaRow && hudAntiAliasingRowDisabled()) ||
+                             (hudAaRow && hudAntiAliasingRowDisabled()) || dustHint ||
                              (glassDirtRow && cockpitGlassDirtRowDisabled()) ||
                              (doorsRow && stationWindowDistanceRowDisabled()) ||
                              (windowDistanceRow && stationWindowDistanceRowDisabled());
@@ -3005,6 +3075,10 @@ void buildContent(MenuContent& c) {
                 l.badge = kBadgePending;
             } else if (stopped) {
                 l.badge = kBadgeStopped;   // the value stays as set; the highlighted row's hint says why (xessFgRestartHint)
+            } else if (!dim && ((xessToggleRow && xessFgPausedByFullscreen()) || (xessDebugRow && xessFgDebugViewPaused()))) {
+                // On, but exclusive fullscreen holds frame generation off until the game is windowed again (so the debug view
+                // shows nothing either); the highlighted row's hint says what to choose instead.
+                l.badge = kBadgePaused;
             } else if (d.applies == 2) {
                 l.badge = kBadgeRestart;
             } else if (d.applies == 0) {
@@ -3045,7 +3119,9 @@ void buildContent(MenuContent& c) {
                       : hi        ? kMenuRowHi
                       : dim       ? kMenuDim
                                   : kMenuRow;
-            if (hi && dim && hudAaRow)
+            if (hi && dustAppearanceRow)
+                snprintf(c.hint, sizeof(c.hint), "%s", dustHint ? dustHint : "Applies to dust drawn into the HDR UI layer.");
+            else if (hi && dim && hudAaRow)
                 snprintf(c.hint, sizeof(c.hint), "%s", hudAntiAliasingHint());
             else if (hi && dim && glassDirtRow)
                 snprintf(c.hint, sizeof(c.hint), "%s", cockpitGlassDirtHint());
@@ -3055,7 +3131,9 @@ void buildContent(MenuContent& c) {
                 snprintf(c.hint, sizeof(c.hint), "%s", xessFgDimHint(xessFramesRow));
             else if (hi && dim && dittoRow)
                 snprintf(c.hint, sizeof(c.hint), "%s", dittoRowHint());
-            else if (hi && (xessFramesRow || xessToggleRow) && xessFgToggleOn() && xessFgExclusiveFullscreen())
+            else if (hi && dim && xessDebugRow)
+                snprintf(c.hint, sizeof(c.hint), "%s", xessFgDebugViewHint());
+            else if (hi && ((xessDebugRow && xessFgDebugViewPaused()) || ((xessFramesRow || xessToggleRow) && xessFgPausedByFullscreen())))
                 snprintf(c.hint, sizeof(c.hint), "%s", "Paused in exclusive fullscreen: choose Borderless or Windowed in Elite's display options.");
             else if (hi && (xessFramesRow || xessToggleRow) && xessFgNeedsRestart())
                 snprintf(c.hint, sizeof(c.hint), "%s", xessFgRestartHint());
@@ -3156,6 +3234,8 @@ void buildContent(MenuContent& c) {
                         }
                         body += "\nPress R again to remove this headset's entry (back to " + fallback + ").";
                     }
+                } else if (dustHint) {
+                    body += std::string("\n") + dustHint;
                 } else if (dim && dittoRow) {
                     body += std::string("\n") + dittoRowHint();
                 } else if (dim) {
@@ -3245,7 +3325,7 @@ void buildContent(MenuContent& c) {
                 if (!s.flatWrapperNoteLogged) {
                     s.flatWrapperNoteLogged = true;
                     Log::get().note("flat wrapper note: shown in the panel (mode=%s): %s handles every graphics call, so every "
-                                    "call EDVR makes goes through it first.", flatModeLabel().c_str(), wrapper);
+                                    "call ED-UP makes goes through it first.", flatModeLabel().c_str(), wrapper);
                 }
             }
         }
@@ -3433,13 +3513,9 @@ void enqueueChange(WriteJob& job, bool held = false) {
                         g_rows[i].value.empty() ? "(default)" : g_rows[i].value.c_str(),
                         conditionalRestartFor(w.section, w.key) ? kRestartReasonConditional : kRestartReasonSetting);
     }
-    s.menuWroteDotted = job.dotted;
     // An F8 pick of the anti-aliasing mode ends an AA comparison that is showing it off (aa_compare.h): the player's choice wins.
     if (job.dotted == "fix.temporal_aa") aaCompareNoteMenuEdit();
-    // The DLSS preset, DittoSR's rows and the XeSS Frame Generation rows come and go with this choice.
-    if (strcmp(d.section, "fix") == 0 &&
-        (strcmp(d.key, "temporal_aa") == 0 || strcmp(d.key, "xess_frame_generation") == 0))
-        buildPages();
+    if (menuRowControlsPages(d)) buildPages();
     s.lastWrite = job.headset.empty() ? "writing " + job.dotted + " = " + job.value
                                       : "writing " + job.headset + " = " + job.toValue;
     s.contentDirty = true;
@@ -3449,6 +3525,7 @@ void enqueueChange(WriteJob& job, bool held = false) {
 }
 
 void applyChange(int defIndex, const std::string& fileValue, bool held = false) {
+    if (dustAppearanceRowRefused(kMenuRows[defIndex])) return;
     WriteJob job;
     job.def = defIndex;
     job.dotted = dottedOf(kMenuRows[defIndex]);
@@ -3565,19 +3642,29 @@ void drainWrites() {
         if (g_writer.done.empty()) return;
         done.swap(g_writer.done);
     }
+    bool parentsChanged = false;
     for (const WriteDone& w : done) {
         if (w.job.destination == WriteDestination::Pairs) {   // F177: the aiming choice, no row owns it
             aimPromptWriteDone(w);
             continue;
         }
-        completeMenuWrite(w, s, kMenuRows, g_rows, kRowDefCount,
-                          [](const MenuRowDef& d) { return rowValue(d); },
-                          [](const MenuRowDef& d, const std::string& value, const std::string& snapshot) {
-                              return rowPending(d, value, snapshot);
-                          },
-                          [](const char* format, auto... args) { Log::get().note(format, args...); },
-                          Config::get().iniName());
+        const bool rolledBack = completeMenuWrite(w, s, kMenuRows, g_rows, kRowDefCount,
+            [](const MenuRowDef& d) { return rowValue(d); },
+            [](const MenuRowDef& d, const std::string& value, const std::string& snapshot) {
+                return rowPending(d, value, snapshot);
+            },
+            [](const char* format, auto... args) { Log::get().note(format, args...); },
+            Config::get().iniName());
+        if (w.job.destination == WriteDestination::BuiltinRow && w.job.def >= 0 && w.job.def < kRowDefCount) {
+            if (w.ok) {
+                menuNoteOwnChange(w.job.dotted.c_str());
+                s.reconcileAfterPoll = true;
+            } else if (rolledBack && menuRowControlsPages(kMenuRows[w.job.def])) {
+                parentsChanged = true;
+            }
+        }
     }
+    if (parentsChanged) buildPages();
 }
 
 void stepRow(int defIndex, int dir, int mult) {
@@ -3702,8 +3789,9 @@ void aimPromptPick(int choice) {
     job.value = w.pair[0].value;
     for (int i = 0; i < w.count; ++i) job.pairs.emplace_back(w.pair[i].key, w.pair[i].value);
     s.aimPromptPicked = true;
-    s.menuWroteDotted = w.pair[0].key;    // the reload that applies the write is the menu's own change, not an outside edit to toast
-    s.menuWroteDotted2 = w.pair[1].key;
+    // Either setting can be seen by a reload before the write completion is drained.
+    menuNoteOwnChange(w.pair[0].key);
+    menuNoteOwnChange(w.pair[1].key);
     enqueueWrite(job);
     Log::get().note("%s", choice == aimprompt::kLookToAim ? aimprompt::kLogPickedLookToAim : aimprompt::kLogPickedMouse);
     closeMenu("aim choice");
@@ -3714,13 +3802,20 @@ void aimPromptWriteDone(const WriteDone& w) {
     State& s = g_s;
     char line[400];
     if (w.ok) {
+        // A reload can consume the marks before the worker saves the pair.
+        for (const auto& pair : w.job.pairs) menuNoteOwnChange(pair.first.c_str());
         aimprompt::Writes wr;
         wr.count = static_cast<int>(w.job.pairs.size()) == 2 ? 2 : 0;
         for (int i = 0; i < wr.count; ++i) wr.pair[i] = {w.job.pairs[static_cast<size_t>(i)].first.c_str(), w.job.pairs[static_cast<size_t>(i)].second.c_str()};
         aimprompt::formatSaved(line, sizeof(line), wr, Config::get().iniName());
         s.lastWrite = w.job.dotted + " = " + w.job.value;
         s.pollRequest = true;
+        s.reconcileAfterPoll = true;
     } else {
+        for (const auto& pair : w.job.pairs) {
+            auto& keys = s.menuWroteDotted;
+            keys.erase(std::remove(keys.begin(), keys.end(), pair.first), keys.end());
+        }
         aimprompt::formatWriteFailed(line, sizeof(line), w.err.c_str());
         s.lastWrite = "FAILED: " + w.err;
         if (s.toasts) s.toastQueue.push_back("Aiming choice not saved (see the log)");
@@ -3950,9 +4045,8 @@ void logAliasOutcome(const char* prefix) {
     const State& s = g_s;
     const char* file = aliasFileName();
     if (s.aliasSource == 2) {
-        Log::get().note("menu keys: %sno bindings files were found under Options\\Bindings, so the "
-                        "menu's own keys only. (A stock control scheme keeps its file in the "
-                        "game's ControlSchemes folder, which this build does not read yet.)",
+        Log::get().note("menu keys: %sno bindings files were found under Options\\Bindings or "
+                        "ControlSchemes, so the menu's own keys only.",
                         prefix);
         return;
     }
@@ -4025,6 +4119,7 @@ bool editBufferBad() {
 }
 
 void beginEdit(int entryIndex, int defIndex) {
+    if (dustAppearanceRowRefused(kMenuRows[defIndex])) return;
     State& s = g_s;
     std::string seed = g_rows[defIndex].value;
     // A typed value is a change like a step is: the dimmed Sharpening row takes
@@ -4941,9 +5036,9 @@ void openMenu(uint64_t now) {
             keyRepeatPrime(s.aliasKeys[i], rawKeyDown(s.aliasKeys[i].vk));
         }
     }
-    // The flat pages are rebuilt at every open; the VR pages only when the developer switch moved.
-    if (!world || s.developer != s.developerBuilt) buildPages();
-    refreshRowValues();
+    // Rebuild from the refreshed parents. Flat also needs a rebuild each time it opens.
+    const bool parentsChanged = !s.reconcileAfterPoll && refreshRowValues();
+    if (parentsChanged || !world || s.developer != s.developerBuilt) buildPages();
     if (menuProfileHasPage(MenuPageSource::Hotkeys, runtimeFlatProfile())) {
         // Elite's bindings are read for the Hotkeys page's badges when the menu opens (and again
         // when Elite rewrites them: VR only, the flat profile does not read them, see menuAdoptGameBindings), never per frame; nothing from a capture survives a close.
@@ -5134,6 +5229,10 @@ bool aimPromptOnFirstMenuOpen(uint64_t now) {
 void menuProfileSwitch() {
     State& s = g_s;
     if (s.open) closeMenu("profile switch");
+    // Pending row values and toast marks describe the profile being left.
+    for (RowState& row : g_rows) row.edits.discard();
+    s.menuWroteDotted.clear();
+    s.reconcileAfterPoll = false;
     // The outgoing profile's flat notice, queued or on screen, goes with it: Config::switchProfile clears the AA comparison override it described.
     s.flatNotice.clear();
     s.screenNotice.clear();
@@ -5480,7 +5579,8 @@ void menuShowNotice(const char* text) {
 }
 
 void menuNoteOwnChange(const char* dotted) {
-    if (dotted) g_s.menuWroteDotted = dotted;
+    auto& keys = g_s.menuWroteDotted;
+    if (dotted && std::find(keys.begin(), keys.end(), dotted) == keys.end()) keys.emplace_back(dotted);
 }
 
 void menuNoteConfigReloaded() {
@@ -5491,18 +5591,18 @@ void menuNoteConfigReloaded() {
     for (int i = 0; i < kRowDefCount; ++i) {
         const MenuRowDef& d = kMenuRows[i];
         RowState& r = g_rows[i];
-        // A row with a held edit shows the value of its last step, which the file does not hold yet: the reload of an earlier write must not put it back.
-        if (g_held.pending() && g_held.def() == i) continue;
+        // A reload can race any held, queued or in-flight edit, even on several rows at once.
+        if (r.edits.writePending()) continue;
         const std::string v = rowValue(d);
         const std::string dotted = dottedOf(d);
-        const bool byMenu = (s.menuWroteDotted == dotted) || (!s.menuWroteDotted2.empty() && s.menuWroteDotted2 == dotted);
         const bool openxrScaleRow = isOpenxrRenderScaleRow(d);
         if (v != r.value) {
             const std::string was = r.value;
             r.value = v;
-            if (strcmp(d.section, "fix") == 0 &&
-                (strcmp(d.key, "temporal_aa") == 0 || strcmp(d.key, "xess_frame_generation") == 0))
-                parentsChanged = true;
+            s.contentDirty = true;
+            if (menuRowControlsPages(d)) parentsChanged = true;
+            const auto& keys = s.menuWroteDotted;
+            const bool byMenu = std::find(keys.begin(), keys.end(), dotted) != keys.end();
             if (!byMenu && openxrScaleRow) {
                 // The list would toast truncated; say what it means here.
                 // A hand edit that touched only another headset's entry
@@ -5551,9 +5651,8 @@ void menuNoteConfigReloaded() {
         }
     }
     s.menuWroteDotted.clear();
-    s.menuWroteDotted2.clear();
+    s.reconcileAfterPoll = false;
     if (parentsChanged) buildPages();
-    if (!changed.empty()) s.contentDirty = true;
     if (s.toasts && !s.open) {
         for (size_t i = 0; i < changed.size() && i < 3; ++i) s.toastQueue.push_back(changed[i]);
     }
@@ -5635,6 +5734,8 @@ void menuTick(ID3D11Device* dev) {
         // The flat monitor panel's full view needs the slow samplers too; its detailed and compact views read only the cheap per-frame figures, as VR's readout does.
         perfMonitorSetActive((s.open && s.pages[s.page].monitor) || (s.monitorPanelOpen && s.monitorView == MonitorPanelView::Full));
         tickHeldEdit(now);   // a held numeric edit whose burst has ended is written now (menu_edit_hold.h); the worker's results are drained after it
+        // A completed write can have been parsed by an earlier poll while its row was still protected. If the requested poll found nothing new, refresh from that cached Config.
+        if (s.reconcileAfterPoll && !s.pollRequest) menuNoteConfigReloaded();
         // Writes the worker finished since last frame.
         drainWrites();
 

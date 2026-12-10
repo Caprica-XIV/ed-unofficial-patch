@@ -2,14 +2,14 @@
 """Offline checker for EDVR's on-foot flight recorder (F213): which stage moved first?
 
     python tools\\onfoot_check.py --target <game dir> --expect-build HEAD [--mark N]
-    python tools\\onfoot_check.py --dir <edvr_logs\\onfoot> [--stamp 20261105_140000] [--list]
+    python tools\\onfoot_check.py --dir <edup_logs\\onfoot> [--stamp 20261105_140000] [--list]
     python tools\\onfoot_check.py --target <game dir> --mark 2 --window-s 3 1
     python tools\\onfoot_check.py --target <game dir> --dump pin --fields e,stance,settle_why [--since 14:03:00 --until 14:04:00]
     python tools\\onfoot_check.py --self-test
     python tools\\onfoot_check.py --verify-fixture <folder the recorder rig wrote>
 
 The recording needs log.on_foot_detail on; F9 (hotkey.on_foot_mark) drops a numbered mark at the moment the pilot saw something wrong. A session
-is every onfoot_<stamp>_<nnn>.rec of one stamp in <game>\\edvr_logs\\onfoot; the newest stamp is read unless --stamp names one. The files describe
+is every onfoot_<stamp>_<nnn>.rec of one stamp in <game>\\edup_logs\\onfoot; the newest stamp is read unless --stamp names one. The files describe
 themselves (a JSON header carries every record's fields), so this reader is driven by the header and never by hard-coded offsets. A rule whose
 field the file lacks prints "cannot evaluate: <record>.<field> missing" and the rest still run.
 
@@ -905,7 +905,7 @@ class Analysis:
         # game camera
         tmax = max(abs(v) for k, v in eff.items())
         if abs(move) > 0 and abs(dl['game']) >= GAME_SHARE * abs(move) and tmax < TERM_FLAT_M:
-            return 'game_camera', 'the game holds %.0f%% of the move, EDVR terms flat%s' % (100 * abs(dl['game']) / abs(move), uncorrected), dl
+            return 'game_camera', 'the game holds %.0f%% of the move, ED-UP terms flat%s' % (100 * abs(dl['game']) / abs(move), uncorrected), dl
         pool = {'term:' + k: v for k, v in eff.items()}
         pool.update(extra)
         same = {k: v for k, v in pool.items() if v * move > 0}
@@ -2671,7 +2671,7 @@ def verify_fixture(folder):
         return 1
     S = load_session(folder, max(stamps))
     h = S.hdrs[0]
-    if S.build != 'v0.0.0-fixture' or str(S.game_build) != '334925' or S.pid != 1234 or S.freq != 10000000 or S.qpc0 != 5000:
+    if S.build != 'v0.0.0-fixture' or str(S.game_build) != '337337' or S.pid != 1234 or S.freq != 10000000 or S.qpc0 != 5000:
         bad.append('header: build %r game_build %r pid %r qpc_freq %r qpc_at_open %r' % (S.build, S.game_build, S.pid, S.freq, S.qpc0))
     if h.get('local_time_at_open') != '2026-01-02 03:04:05.678' or h.get('keys', {}).get('fix.native_on_foot_eye_height_cm') != 170.0:
         bad.append('header: local time or keys')
@@ -2788,7 +2788,7 @@ def syn_records(drop=None):
 
 
 def syn_header(seg, build, drop=None, local='2026-11-05 14:00:00.000'):
-    j = json.dumps(dict(format=1, build=build, game_build='334925', pid=4242, qpc_freq=10000000, qpc_at_open=0, local_time_at_open=local, segment=seg,
+    j = json.dumps(dict(format=1, build=build, game_build='337337', pid=4242, qpc_freq=10000000, qpc_at_open=0, local_time_at_open=local, segment=seg,
                         keys={'log.on_foot_detail': 'on'}, prefix=[dict(name='id', type='u16', count=1, offset=0), dict(name='size', type='u16', count=1, offset=2),
                                                                    dict(name='seq', type='u32', count=1, offset=4), dict(name='qpc', type='u64', count=1, offset=8)],
                         records=syn_records(drop), enums=SYN_ENUMS), separators=(',', ':'))

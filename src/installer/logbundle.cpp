@@ -1,6 +1,7 @@
 #include "logbundle.h"
 
 #include <windows.h>
+#include <shellapi.h>
 #include <shlobj.h>
 
 #include <cstring>
@@ -18,6 +19,7 @@
 #include "../common/install_scope.h"
 #include "../common/mirror_location.h"
 #include "state.h"
+#include "update_util.h"
 
 namespace edvr::installer {
 namespace {
@@ -414,7 +416,47 @@ bool copyTextToClipboard(HWND owner, const std::string& utf8, std::string* error
     return ok;
 }
 
-bool showFolderOnHost(const std::wstring& folder) {
+static std::wstring folderRequestDirectory() {
+    wchar_t managed[2]{};
+    if (GetEnvironmentVariableW(L"EDUP_LINUX_INSTALLED_LAUNCHER", managed, 2) != 1 || managed[0] != L'1')
+        return {};
+    std::wstring exe(32768, L'\0');
+    const DWORD length = GetModuleFileNameW(nullptr, exe.data(), static_cast<DWORD>(exe.size()));
+    if (!length || length >= exe.size()) return {};
+    exe.resize(length);
+    const size_t slash = exe.find_last_of(L"\\/");
+    return slash == std::wstring::npos ? std::wstring() : joinPath(exe.substr(0, slash), L"open-folders");
+}
+
+static bool requestHostFolder(const std::wstring& directory, const std::wstring& folder) {
+    const std::string path = hostPathFor(folder);
+    if (path.empty() || path.front() != '/' || path.size() > 131072) return false;
+    GUID nonce{};
+    if (FAILED(CoCreateGuid(&nonce))) return false;
+    const std::wstring stem = joinPath(directory, widenUtf8(hexLower(
+        reinterpret_cast<const unsigned char*>(&nonce), sizeof(nonce))));
+    const std::wstring request = stem + L".request";
+    const std::wstring reply = stem + L".reply";
+    if (!edvr::writeFileAtomic(request, path)) return false;
+    const ULONGLONG start = GetTickCount64();
+    bool opened = false;
+    do {
+        const std::string result = readTextFile(reply);
+        if (result == "error") break;
+        if (result == "ok") {
+            opened = true;
+            break;
+        }
+        Sleep(25);
+    } while (GetTickCount64() - start < 2000);
+    DeleteFileW(request.c_str());
+    DeleteFileW(reply.c_str());
+    return opened;
+}
+
+static bool showFolderOnHost(const std::wstring& folder) {
+    const std::wstring requests = folderRequestDirectory();
+    if (!requests.empty() && dirExists(requests)) return requestHostFolder(requests, folder);
     wchar_t system[MAX_PATH]{};
     const UINT n = GetSystemDirectoryW(system, MAX_PATH);
     std::wstring exe = L"winebrowser.exe";
@@ -422,19 +464,35 @@ bool showFolderOnHost(const std::wstring& folder) {
         const std::wstring full = joinPath(system, L"winebrowser.exe");
         if (fileExists(full)) exe = full;
     }
-    std::wstring command = L"\"" + exe + L"\" \"" + folder + L"\"";
+    // Keep a trailing backslash (as in a drive root) from escaping the closing quote.
+    const std::wstring argument = folder.back() == L'\\' ? folder + L"." : folder;
+    std::wstring command = L"\"" + exe + L"\" \"" + argument + L"\"";
     STARTUPINFOW si{};
     si.cb = sizeof(si);
     PROCESS_INFORMATION pi{};
     if (!CreateProcessW(nullptr, command.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi)) return false;
     CloseHandle(pi.hThread);
+    // A helper that exits with an error refused the handoff. A desktop
+    // handler can stay alive after accepting it, so keep the wait bounded.
+    const DWORD wait = WaitForSingleObject(pi.hProcess, 2000);
+    DWORD exitCode = 0;
+    const bool opened = wait == WAIT_TIMEOUT ||
+                        (wait == WAIT_OBJECT_0 && GetExitCodeProcess(pi.hProcess, &exitCode) && exitCode == 0);
     CloseHandle(pi.hProcess);
-    return true;
+    return opened;
+}
+
+bool openFolderInFileManager(HWND owner, const std::wstring& folder) {
+    if (folder.empty() || !dirExists(folder)) return false;
+    if (runningUnderWine()) return showFolderOnHost(folder);
+    return reinterpret_cast<INT_PTR>(
+               ShellExecuteW(owner, L"open", folder.c_str(), nullptr, nullptr, SW_SHOWNORMAL)) > 32;
 }
 
 bool writeZip(const std::wstring& zipPath, const std::vector<std::wstring>& files,
               const std::vector<std::wstring>& names, std::string* error,
-              std::vector<std::wstring>* skippedOut) {
+              std::vector<std::wstring>* skippedOut,
+              const std::vector<MemoryBundleEntry>* extraEntries) {
     if (files.size() != names.size()) {
         if (error) *error = "internal: zip file list and name list differ in length";
         return false;
@@ -578,6 +636,55 @@ bool writeZip(const std::wstring& zipPath, const std::vector<std::wstring>& file
         }
         directoryBytes += 46ull + entry.name.size();
         entries.push_back(entry);
+    }
+
+    if (extraEntries) {
+        FILETIME nowFt{};
+        GetSystemTimeAsFileTime(&nowFt);
+        for (const MemoryBundleEntry& extra : *extraEntries) {
+            if (extra.name.empty()) continue;
+            Entry entry;
+            entry.name = toUtf8(extra.name);
+            bool duplicate = false;
+            for (const Entry& existing : entries) {
+                if (_stricmp(existing.name.c_str(), entry.name.c_str()) == 0) {
+                    duplicate = true;
+                    break;
+                }
+            }
+            if (duplicate) continue;
+            if (entry.name.size() > 65535 || entries.size() >= 65535 ||
+                static_cast<unsigned long long>(extra.bytes.size()) > kZipLimit ||
+                position + 30ull + entry.name.size() + static_cast<unsigned long long>(extra.bytes.size()) +
+                    directoryBytes + 46ull + entry.name.size() + 22ull > kZipLimit) {
+                return fail("these logs are too large to package (ZIP32 limit)");
+            }
+            entry.size = static_cast<unsigned long>(extra.bytes.size());
+            entry.offset = static_cast<unsigned long>(position);
+            dosStamp(nowFt, &entry.dosTime, &entry.dosDate);
+            bool asciiName = true;
+            for (char c : entry.name) {
+                if (static_cast<unsigned char>(c) > 0x7F) asciiName = false;
+            }
+            entry.flags = asciiName ? 0u : 0x0800u;
+            if (!extra.bytes.empty()) {
+                entry.crc = crc32Of(reinterpret_cast<const unsigned char*>(extra.bytes.data()),
+                                    extra.bytes.size(), 0);
+            }
+            std::vector<unsigned char> header;
+            put32(header, 0x04034b50); put16(header, 20); put16(header, entry.flags);
+            put16(header, 0); put16(header, entry.dosTime); put16(header, entry.dosDate);
+            put32(header, entry.crc); put32(header, entry.size); put32(header, entry.size);
+            put16(header, static_cast<unsigned>(entry.name.size())); put16(header, 0);
+            header.insert(header.end(), entry.name.begin(), entry.name.end());
+            if (!write(header.data(), header.size())) return fail("could not write the zip file");
+            if (!extra.bytes.empty() &&
+                !write(reinterpret_cast<const unsigned char*>(extra.bytes.data()), extra.bytes.size())) {
+                return fail("could not write the zip file");
+            }
+            directoryBytes += 46ull + entry.name.size();
+            entries.push_back(entry);
+        }
     }
 
     if (skippedOut) *skippedOut = skipped;
@@ -753,7 +860,8 @@ bool writeDumpZip(const std::wstring& zipPath, const std::vector<std::wstring>& 
 }
 
 LogBundle collectLogs(const std::wstring& gameDir, const std::wstring& outDir,
-                      const DumpSearch* dumpSearch) try {
+                      const DumpSearch* dumpSearch,
+                      const std::vector<MemoryBundleEntry>* extraEntries) try {
     LogBundle bundle;
     if (gameDir.empty()) {
         bundle.error = "No game folder chosen.";
@@ -1128,7 +1236,16 @@ LogBundle collectLogs(const std::wstring& gameDir, const std::wstring& outDir,
         }
     }
 
-    if (take.empty()) {
+    bool hasExtraEntries = false;
+    if (extraEntries) {
+        for (const MemoryBundleEntry& extra : *extraEntries) {
+            if (!extra.name.empty()) {
+                hasExtraEntries = true;
+                break;
+            }
+        }
+    }
+    if (take.empty() && !hasExtraEntries) {
         bundle.error = "Found nothing to collect: no logs, no breadcrumbs, no settings file.";
         return bundle;
     }
@@ -1149,14 +1266,33 @@ LogBundle collectLogs(const std::wstring& gameDir, const std::wstring& outDir,
         files.push_back(found.path);
         names.push_back(name);
     }
+    // Deduplicate in-memory extra entries once (case-insensitively against disk names and each
+    // other) so writeZip and bundle.included stay in exact agreement.
+    std::vector<MemoryBundleEntry> uniqueExtras;
+    if (extraEntries) {
+        for (const MemoryBundleEntry& extra : *extraEntries) {
+            if (extra.name.empty()) continue;
+            const bool dupDisk = std::any_of(names.begin(), names.end(), [&](const std::wstring& n) {
+                return _wcsicmp(n.c_str(), extra.name.c_str()) == 0;
+            });
+            const bool dupExtra = std::any_of(uniqueExtras.begin(), uniqueExtras.end(),
+                                              [&](const MemoryBundleEntry& e) {
+                                                  return _wcsicmp(e.name.c_str(), extra.name.c_str()) == 0;
+                                              });
+            if (!dupDisk && !dupExtra) uniqueExtras.push_back(extra);
+        }
+    }
     std::string error;
     std::vector<std::wstring> skipped;
-    if (!writeZip(bundle.zipPath, files, names, &error, &skipped)) {
+    if (!writeZip(bundle.zipPath, files, names, &error, &skipped, uniqueExtras.empty() ? nullptr : &uniqueExtras)) {
         bundle.error = "Could not write " + toUtf8(bundle.zipPath) + ": " + error;
         return bundle;
     }
     for(const auto& name:names)
         if(std::find(skipped.begin(),skipped.end(),name)==skipped.end()) bundle.included.push_back(name);
+    for (const MemoryBundleEntry& extra : uniqueExtras) {
+        bundle.included.push_back(extra.name);
+    }
     for (const std::wstring& name : skipped) {
         bundle.notes.push_back(toUtf8(name) +
                                " could not be read consistently (unreadable or changed during collection) and is not in the zip -- it is probably still "

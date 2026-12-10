@@ -19,6 +19,13 @@ inline bool flatProfileReadsKey(const char* key) {
         // The refusal view (flat_runtime.cpp): paints the prep's per-pixel class over the resolved image. A flat panel row on the Debug tab.
         // Unlisted, getBool answers false here whatever the file says.
         std::strcmp(key, "advanced.flat_refusal_view") == 0 ||
+        // The XeSS-FG debug view (xess_fg.cpp and xess_fg_debug_view.h, docs\xess-fg-artifacts-2026-11-28.md): XeSS-FG's own debug
+        // features (mark generated frames, show only them). A flat panel row on the Debug tab. Unlisted, getString answers "off" here whatever the
+        // file says, and the view could never be turned on.
+        std::strcmp(key, "advanced.xess_fg_debug_view") == 0 ||
+        // How fast the view must turn in the ship before XeSS Frame Generation moves the cockpit HUD with it (xess_fg_hud_motion.h). No menu row.
+        // Unlisted, getFloat answers 0 here whatever the file says, and the HUD would always be moved.
+        std::strcmp(key, "advanced.xess_fg_hud_motion_threshold") == 0 ||
         // The CPU timing in the log (flat_runtime.cpp, flat_cpu.h Census::setClocks): the census's clocks, off unless this is on. A flat panel row
         // on the Debug tab. Unlisted, getBool answers false here whatever the file says, and the timing could never be turned on from the panel.
         std::strcmp(key, "advanced.flat_cpu_timing") == 0 ||
@@ -46,6 +53,9 @@ inline bool flatProfileReadsKey(const char* key) {
         std::strcmp(key, "hotkey.dump_draws") == 0 ||
         // TEMPORARY (GPU pass profile, 2026-10-12): the flat profile reads the same key. Remove with the arc.
         std::strcmp(key, "hotkey.gpu_pass_profile") == 0 ||
+        // TEMPORARY (the blend probe, blend_probe.h): the flat profile reads the same key; a press logs the scene target's draws at the view
+        // centre. Unlisted, a hotkey key reads empty in flat, which is unbound. Remove with the arc.
+        std::strcmp(key, "hotkey.blend_probe") == 0 ||
         std::strcmp(key, "fix.render_sharpness") == 0 ||
         // The launch movie (intro_skip.cpp), flat's one value being `skip`: the game's open of the ident file is answered "not found". Every
         // other value plays the movie (intro_mode.h: introVideoParseFor), so the VR panel and resample stay inert in flat. Unlisted, getString
@@ -67,6 +77,10 @@ inline bool flatProfileReadsKey(const char* key) {
         // profiles, the Visual tab's Billboards row. Unlisted, getString answers "off" here, which the reader takes for "not stock or steady;
         // running stock", so the row could never turn the fix on.
         std::strcmp(key, "fix.particle_billboard") == 0 ||
+        // Normal-space dust appearance (vscreen.cpp): gain adds additive copies, offset copy adds one small viewport-offset copy. Live, Visual tab rows.
+        // Unlisted, getFloat returns 0.0f here and the game never sees the setting.
+        std::strcmp(key, "fix.normal_space_dust_gain") == 0 ||
+        std::strcmp(key, "fix.normal_space_dust_offset_copy") == 0 ||
         // The AA comparison key (aa_compare.cpp): turns EDVR's temporal AA off for a side-by-side look and back, runtime only. Unlisted, a hotkey
         // key reads empty in flat, which is unbound.
         std::strcmp(key, "hotkey.compare_aa") == 0 ||
@@ -109,6 +123,9 @@ inline bool flatProfileReadsKey(const char* key) {
         // The flat jitter cycle's length (flat_runtime.cpp, FlatLivePhase::phaseCount; temporal_math.h). Developer tier, no flat panel
         // row. Unlisted, getInt answers 0 here whatever the file says, which the reader takes for out of range and reads as 8.
         std::strcmp(key, "advanced.temporal_aa_jitter_phases") == 0 ||
+        // Texture mip bias (device_hook.cpp): "auto" derives log2(SSAAMultiplier) in flat when temporal AA/upscaling is active,
+        // or a numeric bias override. Unlisted, getString answered "off" here and flat upscaling always got 0 mip bias (#253).
+        std::strcmp(key, "advanced.texture_lod_bias") == 0 ||
         // The shader dump (device_hook.cpp): every VS, PS and CS the game creates, to edvr_logs\shaders by hash. Flat's post
         // chain (bloom, tone, copy) is in no effects archive, so a running game is the only place its bytecode can be read.
         // Developer tier, no flat panel row. Unlisted, getBool answers false here whatever the file says.

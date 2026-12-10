@@ -84,6 +84,15 @@ void LauncherState::set(const std::string& key, const std::string& value) {
     lines_.push_back(line);
 }
 
+void LauncherState::remove(const std::string& key) {
+    std::vector<std::string> kept;
+    kept.reserve(lines_.size());
+    for (std::string& existing : lines_) {
+        if (!lineHasKey(existing, key)) kept.push_back(std::move(existing));
+    }
+    lines_ = std::move(kept);
+}
+
 std::string LauncherState::channel() const { return get("channel") == "rc" ? "rc" : "stable"; }
 
 void LauncherState::setChannel(const std::string& channel) { set("channel", channel == "rc" ? "rc" : "stable"); }
@@ -145,12 +154,36 @@ std::string LauncherState::language() const { return get("language"); }
 
 void LauncherState::setLanguage(const std::string& code) { set("language", code); }
 
+std::string LauncherState::theme() const {
+    const std::string value = get("theme");
+    return (value == "dark" || value == "light") ? value : std::string();
+}
+
+void LauncherState::setTheme(const std::string& mode) {
+    if (mode == "dark" || mode == "light") set("theme", mode);
+    else remove("theme");
+}
+
 edvr::VrHeadsetMode LauncherState::vrStereoMode() const {
     return edvr::vrHeadsetModeFromConfig(get("vr_3d_mode"));
 }
 
 void LauncherState::setVrStereoMode(edvr::VrHeadsetMode mode) {
     set("vr_3d_mode", edvr::vrHeadsetModeConfigValue(mode));
+}
+
+bool LauncherState::edhm2dMigoto() const { return get("edhm_2dmigoto") == "on"; }
+
+void LauncherState::setEdhm2dMigoto(bool on) { set("edhm_2dmigoto", on ? "on" : "off"); }
+
+std::string LauncherState::edhmOptInFailedManifest() const {
+    const std::string value = get("edhm_optin_failed_manifest");
+    return isLowerHex(value, 64) ? value : std::string();
+}
+
+void LauncherState::setEdhmOptInFailedManifest(const std::string& sha256) {
+    if (sha256.empty()) remove("edhm_optin_failed_manifest");
+    else set("edhm_optin_failed_manifest", sha256);
 }
 
 bool LauncherState::sameInstall(const std::wstring& a, const std::wstring& b) {

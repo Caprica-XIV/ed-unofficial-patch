@@ -22,7 +22,7 @@ inline void complete(Sample& s) {
     s.donorCount=2;
     for(unsigned i=0;i<2;++i){auto& d=s.donors[i];d.frame=s.frame;d.q=11+i;
         d.depthSurface.known=d.depthSurface.bindingMatches=1;d.b1=6000+i;d.depth=s.depth;d.current=d.supported=d.rangeMatches=1;
-        d.original=s.original[0];d.original.row=270;d.original.bytes=kCameraBytes;d.original.first=i*16;
+        d.original=s.original[0];d.original.row=269;d.original.bytes=kCameraBytes;d.original.first=i*16;
         d.original.width=65536;d.original.count=4096;d.original.buffer=d.b1;
         for(unsigned b=0;b<kCameraBytes;++b)d.camera[b]=d.original.payload[b]=static_cast<unsigned char>(b+i);
     }
@@ -100,7 +100,10 @@ inline int wiring(const std::string& runtime,const std::string& inl,const std::s
     expect(runtime.find("lightAuditFrameEnd(s,frame)")<runtime.find("const bool enabled = temporalModeEnabled(mode)"),"completed frame drains before AA-off return");
     const auto pre=runtime.find("lightPayloadToken=captureLightPayloadBefore");
     expect(pre<runtime.find("projection.emplace(*projectionPlan)",pre),"original capture precedes private binding substitution");
-    expect(runtime.find("captureLightPreForward(state(),ctx,lightPayloadToken")<runtime.find("void FlatRuntimeDrawScope::endActualDraw()"),"pre-forward observation is in actual draw scope");
+    const auto beginDraw=runtime.find("void FlatRuntimeDrawScope::beginActualDraw(");
+    const auto endDraw=runtime.find("void FlatRuntimeDrawScope::endActualDraw(",beginDraw);
+    expect(endDraw!=std::string::npos&&runtime.find("captureLightPreForward(state(),ctx,lightPayloadToken",beginDraw)<endDraw,
+           "pre-forward observation is between actual draw scope entry and exit");
     const auto anchorForcesDraw=[](const std::string& header) {
         const auto begin=header.find("bool needsActualDraw() const {");if(begin==std::string::npos)return false;
         const auto end=header.find('}',begin),ret=header.find("return ",begin);

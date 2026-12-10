@@ -31,7 +31,7 @@
 #include "binding_shadow.h"   // bindingShaderHash: the HUD issuer probe's pixel shader
 #include "depth_probe.h"   // F44: depthProbeCurrentSceneEyeOf, the eye of a draw by its depth view
 #include "draw_record_tag.h"   // F44: the marker probe's tag, find and match (after d3d11.h: its staging ring)
-#include "engine_velocity.h"   // F45: engineVelocityShadowSceneRows, the CB shadow's rows 270..275 (the world view's row 275)
+#include "engine_velocity.h"   // F45: engineVelocityShadowSceneRows, the CB shadow's rows 269..274 (the world view's row 274)
 #include "engine_velocity_families.h"   // F44: the pool families' vertex shaders (the eye's world view)
 #include "native_on_foot_hooks.h"   // localAvatarParts, avatarFadeModeRead, avatarCensusTake: the avatar census (F1, F3)
 #include "shop_screen_core.h"   // F209: the once-a-second shop line (shop::formatSecond), the Pioneer Supplies buy screens' signal
@@ -259,6 +259,7 @@ double g_alignTrimCm[3] = {};   // [0] right, [1] up, [2] forward (body axes)
 std::atomic<int> g_alignAnchorMode{0};   // F48: fix.native_on_foot_body_align_anchor: 0 neck (F53: the default, rest geometry), 1 clavicles (F43/F45), 2 pov
 std::atomic<bool> g_alignVertical{false};   // F50 (TEMPORARY): fix.native_on_foot_body_align_vertical: off (the default) locks the body's height
 std::atomic<bool> g_rotCalKey{false};   // F61 (TEMPORARY): fix.native_on_foot_rot_calibrate: off (the default) rotates nothing; on runs rotCalTick's schedule
+std::atomic<bool> g_f61RigActive{false};   // F175 (#199): true while rotCalTick has published F61 calibration rotation (tagged per-frame into PinIn/Sample)
 // F62b (TEMPORARY): the ADS head-aim (fix.native_on_foot_ads_head_aim; the block is above lookPublishTick). The hooks' half: the frame thread
 // queues the look input (game input units) and the update hook takes it; the processor hook publishes the game's applied deltas (cumulative,
 // the game's sign, one writer: the game thread) split into ours and the player's, and the gain it measured. Atomics only: no locks in the hooks.
@@ -404,7 +405,7 @@ std::atomic<float> g_scopeZoomRefDeg{static_cast<float>(edvr::scopezoom::kLensRe
 std::atomic<bool> g_scopeZoomFullKey{true};
 // B3's instruments, written by the draw/render thread and read by the frame thread at a press's end: a press with B3 asked is open (the draw path counts the eyes' draws, the constants buffer's
 // shadow keeps the shadow constants); the eye-sized draws into each eye since the frame thread's last tick; the readout pin's frames taken on one eye, and refused for want of a pair
-// while eye 0 was zoomed; the shadow constants' rows (cb1 298 to 326) changed from the eye's last frame, and between the eyes, inside the zoomed span (0) and outside it (1).
+// while eye 0 was zoomed; the shadow constants' rows (cb1 297 to 325) changed from the eye's last frame, and between the eyes, inside the zoomed span (0) and outside it (1).
 std::atomic<bool>& g_b3Counting = g_nativeOnFootB3Counting;
 std::atomic<uint32_t> g_b3EyeDraws[2]{};
 std::atomic<uint32_t> g_b3PinSolo{0}, g_b3PinNoPair{0};
@@ -651,7 +652,7 @@ SelectorProbe probeSelector(uintptr_t selector) noexcept {
     p.ownerReadOk = guardedRead(selector + nofoot::kOwnerOffset, &p.owner, sizeof(p.owner));
     return p;
 }
-// Valid iff the selector's vtable is the setter's (image base + 0x52EC798), its owner is non-null, and owner+0x60 is the selector.
+// Valid iff the selector's vtable is the setter's (image base + 0x539EE68), its owner is non-null, and owner+0x60 is the selector.
 bool selectorValid(uintptr_t selector, const SelectorProbe& p) noexcept {
     return nofoot::selectorShapeOk(p.vtReadOk ? p.vt : 0, g_base + nofoot::kSetterVtableRva, p.ownerReadOk ? p.owner : 0, selector);
 }
@@ -666,7 +667,7 @@ bool checkIdentity(uintptr_t base, const char** why) noexcept {
         return false;
     }
     if (!nofoot::identityMatches(timestamp, imageSize)) {
-        *why = "the PE timestamp or image size is not build 334925's";
+        *why = "the PE timestamp or image size is not build 337337's";
         return false;
     }
     return true;
@@ -837,19 +838,19 @@ void installOnce() {
     // The vtable slot must hold the setter before anything is patched: the same function the build's vtable calls.
     uintptr_t slot = 0;
     if (!guardedRead(base + nofoot::kSetterVtableRva + nofoot::kSetterSlotOffset, &slot, sizeof(slot))) {
-        refuse("slot mismatch: the vtable slot at EliteDangerous64.exe+0x52EC798 could not be read");
+        refuse("slot mismatch: the vtable slot at EliteDangerous64.exe+0x539EE68 could not be read");
         return;
     }
     if (slot != base + nofoot::kSetterRva) {
         char b[360];
-        std::snprintf(b, sizeof(b), "slot mismatch: slot 5 of the vtable at EliteDangerous64.exe+0x52EC798 holds 0x%llX, not the setter at +0x%llX",
+        std::snprintf(b, sizeof(b), "slot mismatch: slot 5 of the vtable at EliteDangerous64.exe+0x539EE68 holds 0x%llX, not the setter at +0x%llX",
                       static_cast<unsigned long long>(slot - base), static_cast<unsigned long long>(nofoot::kSetterRva));
         refuse(b);
         return;
     }
     if (!bytesMatch(base + nofoot::kSetterRva, nofoot::kPrologue, nofoot::kPrologueBytes)) {
         char b[256];
-        std::snprintf(b, sizeof(b), "prologue mismatch: the %zu bytes at EliteDangerous64.exe+0x%llX are not build 334925's setter prologue",
+        std::snprintf(b, sizeof(b), "prologue mismatch: the %zu bytes at EliteDangerous64.exe+0x%llX are not build 337337's setter prologue",
                       nofoot::kPrologueBytes, static_cast<unsigned long long>(nofoot::kSetterRva));
         refuse(b);
         return;
@@ -900,7 +901,7 @@ void installOnce() {
                                                       "setter call replaces it",
                           seedValue, seedHmd ? "HMD: native stereo on foot may engage at once" : "not an HMD mode: native stereo on foot waits for the game's next setter call");
     }
-    Log::get().note("native on foot: installed%s -- the render-mode setter at EliteDangerous64.exe+0x%llX (vtable +0x%llX slot 5, build 334925), "
+    Log::get().note("native on foot: installed%s -- the render-mode setter at EliteDangerous64.exe+0x%llX (vtable +0x%llX slot 5, build 337337), "
                     "stolen=%zu bytes, prologue %zu bytes verified, relay at 0x%llX; every setter call is logged from here, whatever "
                     "fix.native_on_foot says%s.",
                     late ? " after the switch to the VR profile" : "",
@@ -1071,6 +1072,7 @@ void retiredKeysNote(const Config& cfg, bool first) {
                             "always left out of both eyes while the coat outfit is worn, and there is no dial)", saved);
     }
 }
+void f175FlushForF61Toggle(uint64_t now, bool prevF61, bool nextF61) noexcept;
 // The key, re-read when the configuration changes (Config::generation()). Read by its literal name (tools/gen_settings_schema.py).
 void readKey() {
     Config& cfg = Config::get();
@@ -1198,8 +1200,8 @@ void readKey() {
         const bool probe = measure || fix;
         if (first || probe != g_nativeOnFootMarkerProbeKey.load(std::memory_order_relaxed))
             Log::get().note("native on foot marker probe (F44/F46/F47, TEMPORARY): %s%s", probe ? "on -- world markers are tagged in t' (low mantissa "
-                            "bits), found in the HUD's t33 pool and matched to the marker composite draw (VS B10B032BDFD46700); per eye (the UI "
-                            "layer's), its NDC against P through the eye's world rows (b1 270..273); 1 s lines while on foot; measure only" : "off",
+                            "bits), found in the HUD's t33 pool and matched to the marker composite draw (VS 40A7736ED56EF38F); per eye (the UI "
+                            "layer's), its NDC against P through the eye's world rows (b1 269..272); 1 s lines while on foot; measure only" : "off",
                             probe && fix ? " (on because fix.native_on_foot_marker_fix is on)" : "");
         // F100: the measurement families follow the probe key alone; with only the fix on, the machinery runs and the families do not.
         if (first || measure != g_nativeOnFootMarkerMeasureKey.load(std::memory_order_relaxed))
@@ -1220,7 +1222,7 @@ void readKey() {
         const int ref = drawtag::parseRefMode(cfg.getString("fix.native_on_foot_marker_ref", "temporal").c_str());
         if (first || ref != g_nativeOnFootMarkerRefKey.load(std::memory_order_relaxed))
             Log::get().note("native on foot marker fix (F52, TEMPORARY): reference %s", ref == drawtag::kRefWorldFirst ? "world_first -- each eye's "
-                            "first world pool draw's b1 rows 270..273" : "temporal -- the temporal pass's camera rows for the eye (at the world rows' "
+                            "first world pool draw's b1 rows 269..272" : "temporal -- the temporal pass's camera rows for the eye (at the world rows' "
                             "projection and eye) while it has them, else world_first");
         g_nativeOnFootMarkerRefKey.store(ref, std::memory_order_relaxed);
     }
@@ -1228,12 +1230,15 @@ void readKey() {
     // rotCalTick's schedule and each step is measured; off (the default): no seated rotation, and one already applied is turned back.
     {
         const bool rc = cfg.getString("fix.native_on_foot_rot_calibrate", "off") == "on";
-        if (first || rc != g_rotCalKey.load(std::memory_order_relaxed))
+        const bool prevRc = g_rotCalKey.load(std::memory_order_relaxed);
+        if (first || rc != prevRc) {
+            if (!first) f175FlushForF61Toggle(GetTickCount64(), prevRc, rc);
             Log::get().note("native on foot rot calibrate (F61, TEMPORARY): fix.native_on_foot_rot_calibrate is %s", rc ? "on -- while native stereo "
                             "is on foot the runtime turns the seated origin about the head: yaw +5 deg for 1 s, rest 1 s, pitch +5 deg (about the "
                             "head's right axis) for 1 s, rest 1 s, repeating; no loop, no guard; each step is measured"
                                                                                                     : "off -- no seated rotation (the default)");
-        g_rotCalKey.store(rc, std::memory_order_relaxed);
+        }
+        g_rotCalKey.store(rc, std::memory_order_release);
     }
     // F152 (live, the developer tier's "ADS eye forward / back"): the held weapon's ADS eye depth is the game's unscoped ADS camera (E's forward from the FP animation's joint 14) plus
     // the weapon's baked offset (native_on_foot_f149.h) plus this trim, cm, then 0..30 cm and the clearance cap (the eye never goes within 6 cm of an FP weapon point it can read
@@ -1940,11 +1945,11 @@ void drainEvents() {
 }
 
 // ---- the gate byte (F2, method gate; frame thread) ---------------------------------------------------------------------------------
-// The requester at 0x2889940 keeps the cinema partner mode only while the byte at EliteDangerous64.exe+0x5E85B8A is non-zero (verified,
+// The requester at 0x28CF320 keeps the cinema partner mode only while the byte at EliteDangerous64.exe+0x5F4AE26 is non-zero (verified,
 // builds 332841 and 334925; the design doc). At 0 it falls back to the base HMD mode, so the game requests HMD itself and nothing is substituted in
 // the setter. The byte is written only after the identity check passes and only when it reads 1, and it is put back to 1 when the want
 // ends. A refusal is logged once per reason.
-constexpr uintptr_t kGateByteRva = 0x5E85B8A;
+constexpr uintptr_t kGateByteRva = 0x5F4AE26;
 
 void refuseGate(const std::string& why) {
     if (why == g_gateRefusalText) return;   // the same reason: already said
@@ -1980,7 +1985,7 @@ void gateByteTick(bool wantByte, const char* restoreReason) {
         }
         g_gateWritten = true;
         g_gateRefusalText.clear();
-        Log::get().note("native on foot: gate byte EliteDangerous64.exe+0x5E85B8A 1 -> 0 (method gate)");
+        Log::get().note("native on foot: gate byte EliteDangerous64.exe+0x5F4AE26 1 -> 0 (method gate)");
         return;
     }
     if (!g_gateWritten) {
@@ -1990,13 +1995,13 @@ void gateByteTick(bool wantByte, const char* restoreReason) {
     if (!writableByte(address) || !guardedWriteByte(address, 1)) {
         if (!g_gateRestoreFailedNoted) {
             g_gateRestoreFailedNoted = true;
-            Log::get().note("native on foot: gate byte EliteDangerous64.exe+0x5E85B8A could not be put back to 1 (%s); retrying each frame.", restoreReason);
+            Log::get().note("native on foot: gate byte EliteDangerous64.exe+0x5F4AE26 could not be put back to 1 (%s); retrying each frame.", restoreReason);
         }
         return;
     }
     g_gateWritten = false;
     g_gateRestoreFailedNoted = false;
-    Log::get().note("native on foot: gate byte EliteDangerous64.exe+0x5E85B8A 0 -> 1 (restored: %s)", restoreReason);
+    Log::get().note("native on foot: gate byte EliteDangerous64.exe+0x5F4AE26 0 -> 1 (restored: %s)", restoreReason);
 }
 
 // The avatar census (F1, log only): the local third-person avatar's parts and view masks, from the head-hiding capture (native_on_foot_hooks.cpp), read-only.
@@ -2154,7 +2159,7 @@ void hudFrameText(uintptr_t address, char* out, size_t cap) {
     const wchar_t* leaf = std::wcsrchr(path, L'\\');
     leaf = leaf ? leaf + 1 : path;
     if (_wcsnicmp(leaf, L"d3d11", 5) == 0) std::snprintf(out, cap, "d3d11+0x%llX", static_cast<unsigned long long>(rva));
-    else if (_wcsnicmp(leaf, L"openvr_api", 10) == 0) std::snprintf(out, cap, "edvr+0x%llX", static_cast<unsigned long long>(rva));
+    else if (_wcsnicmp(leaf, L"openvr_api", 10) == 0) std::snprintf(out, cap, "ed-up+0x%llX", static_cast<unsigned long long>(rva));
     else std::snprintf(out, cap, "?");
 }
 
@@ -2278,8 +2283,8 @@ void avatarCensusLine(uint64_t nowMs) {
 }
 
 // ---- F8: the first-person HUD override (TEMPORARY; approved by Sean 2026-10-13) ----------------------------------------------------
-// While native stereo is on foot, fix.native_on_foot_hud is on, and the identity check passes, the int32 at EliteDangerous64.exe+0x5E85B94
-// is written from -1 (auto) to 1: the first-person HUD's enable input, which the requester at 0x2889F95 reads (the design doc). It is put
+// While native stereo is on foot, fix.native_on_foot_hud is on, and the identity check passes, the int32 at EliteDangerous64.exe+0x5F4AE30
+// is written from -1 (auto) to 1: the first-person HUD's enable input, which the requester at 0x28CF975 reads (the design doc). It is put
 // back to -1 when any of those stops holding, at shutdown, or when a check fails. It is written only while it reads -1, and put back only
 // while it reads our 1; any other value is someone else's and is left alone. The write is four bytes (guardedWriteDword).
 bool g_hudOverrideHeld = false;                 // frame thread only: EDVR holds the override at 1 and owes the game a -1 back
@@ -2579,8 +2584,8 @@ void codePatchTick(CodePatch& p, bool want, const char* reason) {
 }
 
 // ---- F11: the two mesh patches (TEMPORARY; approved by Sean 2026-10-14) ------------------------------------------------------------
-// fix.native_on_foot_hud_mesh: the HRC creation gate, 80 -> 78 at +0x1A16F48 (verify FF 90 80 00 00 00 at +0x1A16F46).
-// F34: the world placement A/B (74 -> EB at +0x1A38AD3) is removed with its key.
+// fix.native_on_foot_hud_mesh: the HRC creation gate, 80 -> 78 at +0x1A52EE8 (verify FF 90 80 00 00 00 at +0x1A52EE6).
+// F34: the world placement A/B (74 -> EB at +0x1A755A3) is removed with its key.
 // Each is applied only while native stereo is on foot and the first-person HUD override is held. Its bytes are verified before the write
 // (refused and logged otherwise), and the original byte is restored only while the verified bytes still read as this patch left them.
 struct MeshSite {
@@ -2598,7 +2603,7 @@ struct MeshSite {
     bool restoreNoted = false;
     uint64_t restoreSerial = 0; // frame thread only; advances only after our original byte was written back
 };
-MeshSite g_meshCreate{"hud mesh", 0x1A16F46, 6, nofoot::kMeshSite2Expect, nofoot::kMeshSite2Patched, 0x1A16F48,
+MeshSite g_meshCreate{"hud mesh", 0x1A52EE6, 6, nofoot::kMeshSite2Expect, nofoot::kMeshSite2Patched, 0x1A52EE8,
                       0x80, 0x78, "80 -> 78"};
 // F70d: the authored weapon UI attachment basis is kept while native on-foot VR is active, independent of the HUD override.
 MeshSite g_weaponUiPatch{"weapon UI attachment basis", nofoot::kWeaponUiVerifyRva, nofoot::kWeaponUiVerifyLen,
@@ -2927,7 +2932,7 @@ void weaponUiGetterCallTick(bool want) {
         weaponUiGetterPatchRefuse("the relay is outside rel32 range or the verified call is not E8");
         return;
     }
-    g_weaponUiGetterTarget = g_base + 0x3176ED0;
+    g_weaponUiGetterTarget = g_base + 0x31D9450;
     uint8_t current[8] = {};
     if (!guardedRead(address, current, sizeof(current)) || !nofoot::patchBytesMatch(current, p.original, sizeof(current))) {
         weaponUiGetterPatchRefuse("the call bytes changed before installation");
@@ -2962,9 +2967,9 @@ WeaponUiPartRead weaponUiFindPart(uintptr_t renderer, uintptr_t inst, WeaponUiPa
     uintptr_t base = g_base, rendererVt = 0, provider = 0, providerVt = 0, storage = 0;
     uint64_t count = 0, capacity = 0;
     const uintptr_t max = (std::numeric_limits<uintptr_t>::max)();
-    if (!base || base > max - 0x51FB300 || !weaponUiReadAt(renderer, 0, &rendererVt, sizeof(rendererVt)) || rendererVt != base + 0x51FB300 ||
+    if (!base || base > max - 0x52AC330 || !weaponUiReadAt(renderer, 0, &rendererVt, sizeof(rendererVt)) || rendererVt != base + 0x52AC330 ||
         !weaponUiReadAt(renderer, 0x170, &provider, sizeof(provider)) || provider < 0x10000 ||
-        !weaponUiReadAt(provider, 0, &providerVt, sizeof(providerVt)) || base > max - 0x51FA970 || providerVt != base + 0x51FA970 ||
+        !weaponUiReadAt(provider, 0, &providerVt, sizeof(providerVt)) || base > max - 0x52AB9A0 || providerVt != base + 0x52AB9A0 ||
         !weaponUiReadAt(renderer, 0x1F0, &count, sizeof(count)) || !weaponUiReadAt(renderer, 0x1F8, &capacity, sizeof(capacity)) ||
         !weaponUiReadAt(renderer, 0x200, &storage, sizeof(storage))) return kWeaponUiPartRefused;
     if (!capacity || capacity > 256 || (capacity & (capacity - 1)) || count > capacity || storage < 0x10000) return kWeaponUiPartRefused;
@@ -3050,7 +3055,7 @@ void weaponUiGetterObserve(const WeaponUiGetterObservation* observation) noexcep
 }
 void f85bTagSubmit(uintptr_t inst, const WeaponUiPartSample& sample) noexcept;   // F85b: defined with the marker tag (after f44Assign)
 void weaponUiObserveSubmit(uintptr_t inst, uint32_t callerRva) noexcept {
-    if (!g_weaponUiSubmitGate.load(std::memory_order_relaxed) || (callerRva != 0x1A16DFD && callerRva != 0x1A16E6D) || !nativeOnFootActive() ||
+    if (!g_weaponUiSubmitGate.load(std::memory_order_relaxed) || (callerRva != 0x1A52D9D && callerRva != 0x1A52E0D) || !nativeOnFootActive() ||
         !g_weaponUiPatchLive.load(std::memory_order_relaxed)) return;
     const uintptr_t renderer = g_weaponUiRendererTls;
     if (!renderer) { g_weaponUiNoTls.fetch_add(1, std::memory_order_relaxed); return; }
@@ -3714,9 +3719,9 @@ void f13FrameTick(uint64_t nowMs) {
 }
 
 // ---- F13: the visor override (TEMPORARY; the RemLok test; approved by Sean 2026-10-14) ------------------------------------------
-// While native stereo is on foot, breathable air holds (fix.native_on_foot_breathable_visor is up, F16), and the identity check passes: both bytes must read 0; +0x5F772E3 is
-// written 0 (the forced visor state, up) first, then +0x5F772E2 is written 1 (the override is active). The restore writes +0x5F772E2 back to
-// 0 only while it still reads our 1; +0x5F772E3 stays 0. A refusal is logged once per reason (as the gate byte).
+// While native stereo is on foot, breathable air holds (fix.native_on_foot_breathable_visor is up, F16), and the identity check passes: both bytes must read 0; +0x603D33E is
+// written 0 (the forced visor state, up) first, then +0x603D33D is written 1 (the override is active). The restore writes +0x603D33D back to
+// 0 only while it still reads our 1; +0x603D33E stays 0. A refusal is logged once per reason (as the gate byte).
 bool g_visorWritten = false;               // frame thread only: EDVR holds the override and owes the game a 0 back
 std::string g_visorRefusalText;            // frame thread only
 bool g_visorRestoreFailedNoted = false;    // frame thread only
@@ -3792,11 +3797,11 @@ void visorTick(bool want, const char* restoreReason) {
 }
 
 // ---- F14: the HUD spread (a user setting), the HUD layout probe (read only), and the reticle identification stub (TEMPORARY) --------------
-// SPREAD. While native stereo is on foot, the creation patch is in, and spread > 0, the game's HUD margins at +0x5E7D5D8 (x, game 0.027) and
-// +0x5E7D5DC (y, game 0.06) are written 0.027 + spread and 0.06 + spread, clamped below 0.489. The game re-sends the HUD layout when the HRC's
+// SPREAD. While native stereo is on foot, the creation patch is in, and spread > 0, the game's HUD margins at +0x5F42AE0 (x, game 0.027) and
+// +0x5F42AE4 (y, game 0.06) are written 0.027 + spread and 0.06 + spread, clamped below 0.489. The game re-sends the HUD layout when the HRC's
 // own copies differ from these globals, so nothing is forced. The current values must be the game's own or ours; otherwise nothing is written.
-constexpr uintptr_t kMarginXRva = 0x5E7D5D8;
-constexpr uintptr_t kMarginYRva = 0x5E7D5DC;
+constexpr uintptr_t kMarginXRva = 0x5F42AE0;
+constexpr uintptr_t kMarginYRva = 0x5F42AE4;
 constexpr float kMarginXGame = 0.027f;
 constexpr float kMarginYGame = 0.06f;
 constexpr float kMarginCap = 0.489f;
@@ -3890,7 +3895,7 @@ void spreadTick(bool want, float spread, const char* reason) {
 }
 
 // ---- F17: the HUD element scale (a user setting, live) ----------------------------------------------------------------------------------
-// RE (the layout routine 0x1AB5B30, branch at 0x1AB5B91): when the byte at +0x5F77202 is non-zero, the layout scale S is the float at +0x5E7D5E4
+// RE (the layout routine 0x1AF4110, branch at 0x1AF4171): when the byte at +0x603D3A1 is non-zero, the layout scale S is the float at +0x5F42AEC
 // (1.0 in the file); when it is zero, S = min(1, aspect / 1.7222). S multiplies every part's scale and its spread around the centre. While the setting
 // is 0.30..2.00 (0 leaves the game's own scale: nothing is written), native stereo is on foot and the HUD mesh patch is in, the float is written k
 // first and the byte 1 second; the layout re-send (layoutResendTick) then applies it. Put back (the byte 0, then the float 1.0) when the setting goes
@@ -3984,7 +3989,7 @@ void elemScaleTick(bool want, float k, const char* reason) {
     Log::get().note("native on foot hud element scale: restored to the game's own (1.0, byte 0; %s)", reason);
 }
 
-// LAYOUT HOOK (F14 probe; F16 writer). EliteDangerous64.exe+0x1A10210 (args rcx = HRC, rdx = float out[2], r8 = &rec; rec+0 = const char* part name), called
+// LAYOUT HOOK (F14 probe; F16 writer). EliteDangerous64.exe+0x1A4C150 (args rcx = HRC, rdx = float out[2], r8 = &rec; rec+0 = const char* part name), called
 // once per HUD part per layout re-send. The prologue is verified (the first five bytes are mov [rsp+0x20],rbx: no rip-relative operand, no
 // branch). The original runs first; then the fields are read under SEH and one line is queued for the frame thread. Six arguments are forwarded.
 struct F14Line {
@@ -4171,7 +4176,7 @@ uint64_t __fastcall layoutHooked(void* hrc, void* out, void* rec, uint64_t a4, u
 }
 
 // RETICLE INDICATOR PROBE (read only, except the reticle's key while native stereo is on foot, F16-F18; F191: that key is the one marker type 1001 uses, slot 10 only until a type 1001 call is seen). The stub below calls this with rcx = the instance and rdx = the node of the marker component's call at
-// EliteDangerous64.exe+0x1A17BE4 (the call to 0x4351920, preceded by mov rcx,[rsi+0x60]). It writes nothing except the reticle's key: its translation x and y are zeroed (F18), so the reticle sits on the aim axis. F127 removed
+// EliteDangerous64.exe+0x1A53B84 (the call to 0x43DC580, preceded by mov rcx,[rsi+0x60]). It writes nothing except the reticle's key: its translation x and y are zeroed (F18), so the reticle sits on the aim axis. F127 removed
 // the head placement (F17) and the game's own (F21) with their setting.
 
 struct F14Key {
@@ -4975,13 +4980,13 @@ void __fastcall reticleWorldPost(void* node) noexcept {
 // The stub: push rdx; sub rsp,0x20; mov rdx,rsi; mov rax,probe; call rax; add rsp,0x20; pop rdx; mov rcx,[rsi+0x60]; call real; post; ret
 // (F25: the real call is now a call, so the post-call can write the instance; rax is kept across both.)
 // The probe gets rcx (the instance, as the game passed it) and rdx = rsi (the node); rdx is preserved for the real function.
-constexpr uintptr_t kReticleCallRva = 0x1A17BE4;      // the 5-byte call E8 rel32
-constexpr uintptr_t kReticleLoadRva = 0x1A17BE0;      // mov rcx,[rsi+0x60] (48 8B 4E 60), the 4 bytes before the call
-constexpr uintptr_t kReticleFnRva = 0x4351920;        // the real function the call targets
-const uint8_t kReticleExpect[9] = {0x48, 0x8B, 0x4E, 0x60, 0xE8, 0x37, 0x9D, 0x93, 0x02};
+constexpr uintptr_t kReticleCallRva = 0x1A53B84;      // the 5-byte call E8 rel32
+constexpr uintptr_t kReticleLoadRva = 0x1A53B80;      // mov rcx,[rsi+0x60] (48 8B 4E 60), the 4 bytes before the call
+constexpr uintptr_t kReticleFnRva = 0x43DC580;        // the real function the call targets
+const uint8_t kReticleExpect[9] = {0x48, 0x8B, 0x4E, 0x60, 0xE8, 0xF7, 0x89, 0x98, 0x02};
 uint8_t* g_reticleStub = nullptr;                     // frame thread only: the stub page (kept after a restore)
 bool g_reticleInstalled = false;                      // frame thread only: the call points at the stub
-int32_t g_reticleOrigRel = 0;                         // the original rel32 (0x02939D37)
+int32_t g_reticleOrigRel = 0;                         // the original rel32 (0x029889F7 on 337337)
 bool g_reticleRefusalNoted = false;                   // frame thread only
 
 __declspec(noinline) bool guardedStoreDword(uintptr_t address, uint32_t value) noexcept {
@@ -4992,7 +4997,7 @@ __declspec(noinline) bool guardedStoreDword(uintptr_t address, uint32_t value) n
         return false;
     }
 }
-// A single 4-byte store to the rel32 at call+1. The rel32 lies within one 64-byte cache line (its bytes are 0x1A17BE5..0x1A17BE8), so one
+// A single 4-byte store to the rel32 at call+1. The rel32 lies within one 64-byte cache line (its bytes are 0x1A53B85..0x1A53B88), so one
 // store is single-copy atomic on x86; the instruction is not torn for a thread that is executing it.
 bool storeRel32(uintptr_t address, int32_t rel) noexcept {
     DWORD old = 0;
@@ -5026,7 +5031,7 @@ void reticleTick(bool want, const char* reason) {
             return;
         }
         if (std::memcmp(cur, kReticleExpect, sizeof(cur)) != 0) {
-            refuseReticle("the bytes at +0x1A17BE0 are not mov rcx,[rsi+0x60] and call 0x4351920");
+            refuseReticle("the bytes at +0x1A53B80 are not mov rcx,[rsi+0x60] and call 0x43DC580");
             return;
         }
         int32_t origRel = 0;
@@ -5099,7 +5104,7 @@ void reticleTick(bool want, const char* reason) {
 }
 
 // F16: the game re-sends the HUD layout only when its own margins or [HRC+0x290] say so (RE: the byte is set to 1 again after the re-send, at
-// 0x1AB609B). When the on-state, a group offset or the spread changes, one re-send is asked for by writing 0 to [HRC+0x290] (guarded). The hook above
+// 0x1AF467B). When the on-state, a group offset or the spread changes, one re-send is asked for by writing 0 to [HRC+0x290] (guarded). The hook above
 // then applies the offsets, or their absence, to the new layout.
 struct LayoutStamp {
     bool on = false;
@@ -5230,12 +5235,12 @@ void f116VerifyOnce(uintptr_t base) {
     const char* why = nullptr;
     char slotWhy[160] = {};
     if (!g_f9Armed[1]) why = "the HRC submit probe (P2) is not installed";
-    else if (!bytesMatch(base + f116::kGateSiteRva, f116::kGateSitePin, sizeof(f116::kGateSitePin))) why = "the gate's call site (+0x1A16F37) is not build 334925's";
-    else if (!bytesMatch(base + f116::kTestRva, f116::kTestPin, sizeof(f116::kTestPin))) why = "the HUD meshes' test (+0x1A8F950) is not build 334925's";
-    else if (!bytesMatch(base + f116::kPushRva, f116::kPushPin, sizeof(f116::kPushPin))) why = "the counter's push (+0x1A4A9F0) is not build 334925's";
-    else if (!bytesMatch(base + f116::kPopRva, f116::kPopPin, sizeof(f116::kPopPin))) why = "the counter's pop (+0x1A912E0) is not build 334925's";
-    else if (!bytesMatch(base + f116::kSiblingPushRva, f116::kSiblingPushPin, sizeof(f116::kSiblingPushPin))) why = "the sibling's push (+0x1A4AC10) is not build 334925's";
-    else if (!bytesMatch(base + f116::kSiblingPopRva, f116::kSiblingPopPin, sizeof(f116::kSiblingPopPin))) why = "the sibling's pop (+0x1A917B0) is not build 334925's";
+    else if (!bytesMatch(base + f116::kGateSiteRva, f116::kGateSitePin, sizeof(f116::kGateSitePin))) why = "the gate's call site (+0x1A52ED7) is not build 337337's";
+    else if (!bytesMatch(base + f116::kTestRva, f116::kTestPin, sizeof(f116::kTestPin))) why = "the HUD meshes' test (+0x1ACDFB0) is not build 337337's";
+    else if (!bytesMatch(base + f116::kPushRva, f116::kPushPin, sizeof(f116::kPushPin))) why = "the counter's push (+0x1A87BB0) is not build 337337's";
+    else if (!bytesMatch(base + f116::kPopRva, f116::kPopPin, sizeof(f116::kPopPin))) why = "the counter's pop (+0x1ACF940) is not build 337337's";
+    else if (!bytesMatch(base + f116::kSiblingPushRva, f116::kSiblingPushPin, sizeof(f116::kSiblingPushPin))) why = "the sibling's push (+0x1A87DD0) is not build 337337's";
+    else if (!bytesMatch(base + f116::kSiblingPopRva, f116::kSiblingPopPin, sizeof(f116::kSiblingPopPin))) why = "the sibling's pop (+0x1ACFE10) is not build 337337's";
     else {
         for (size_t i = 0; i < f116::kSlotCount && !why; ++i) {
             uint64_t q = 0;
@@ -5420,7 +5425,7 @@ struct F9ProbeSpec {
 bool installF9ProbeInto(F9Probe& pr, const F9ProbeSpec& s, uintptr_t base, size_t* stolenOut, std::string* whyOut) {
     const uintptr_t target = base + s.rva;
     if (!bytesMatch(target, s.prologue, s.prologueBytes)) {
-        *whyOut = "the prologue bytes are not build 334925's";
+        *whyOut = "the prologue bytes are not build 337337's";
         return false;
     }
     size_t covered = 0;
@@ -6133,7 +6138,7 @@ uint64_t __fastcall f114bOwnerXformHooked(void* owner, void* out, uint64_t c, ui
     return result;
 }
 
-// F154: the screen-space pick mesh owner's transform (the owner's vtable +0x10 at exe+0x47299F0, rcx the owner, rdx the output block), VR only, installed on the first
+// F154: the screen-space pick mesh owner's transform (the owner's vtable +0x10 at exe+0x47C7B30, rcx the owner, rdx the output block), VR only, installed on the first
 // VR frame after F111's hooks were tried. After the game's function filled its block, the lever it applied (rho = out scale / the entry's scale, and q' =
 // the position after it) is kept per owner with the native frame, for the placement that follows (panelCursorApply), and the fov fields the game computed rho
 // from are read once a frame as a cross-check. Nothing is written.
@@ -6191,7 +6196,7 @@ void installF154Once() {
         g_f154Armed.store(true, std::memory_order_release);
     }
     const bool armed = g_f154Armed.load(std::memory_order_acquire);
-    Log::get().note("panel lever (F154): lever hook %s at EliteDangerous64.exe+0x%llX (the screen-space pick mesh owner's vtable +0x10, build 334925, "
+    Log::get().note("panel lever (F154): lever hook %s at EliteDangerous64.exe+0x%llX (the screen-space pick mesh owner's vtable +0x10, build 337337, "
                     "prologue and slot verified; the lever and the fields it comes from are read, nothing is written), profile vr%s%s",
                     armed ? "armed" : "NOT armed", static_cast<unsigned long long>(y::kOwnerRva), armed ? "" : ": ", armed ? "" : why.c_str());
 }
@@ -6241,11 +6246,11 @@ void installF111Once() {
             if (n > 0) at += static_cast<size_t>(n);
         }
     }
-    Log::get().note("panel pointer (F111): hooks armed %zu of 4 (update +0x%llX, placement +0x%llX, ray hit +0x%llX, cursor window +0x%llX, build 334925, "
+    Log::get().note("panel pointer (F111): hooks armed %zu of 4 (update +0x%llX, placement +0x%llX, ray hit +0x%llX, cursor window +0x%llX, build 337337, "
                     "prologues and vtable slots verified; read only, open on foot: native stereo in VR, the journal in flat)%s%s",
                     armed, static_cast<unsigned long long>(p::kUpdateRva), static_cast<unsigned long long>(p::kPlaceRva),
                     static_cast<unsigned long long>(p::kRayHitRva), static_cast<unsigned long long>(p::kWindowRva), at ? ": " : "", why);
-    // F114b: the pick mesh owner's transform (vtable +0x10 of the owner's vtable at 0x55DBA10), behind its slot and prologue.
+    // F114b: the pick mesh owner's transform (vtable +0x10 of the owner's vtable at 0x5693FC0), behind its slot and prologue.
     namespace q = nofoot::f114b;
     const F9ProbeSpec ownerSpec{"native-on-foot-pick-owner-transform", q::kOwnerXformRva, q::kOwnerXformPrologue, sizeof(q::kOwnerXformPrologue),
                                 q::kOwnerXformStolen, reinterpret_cast<void*>(&f114bOwnerXformHooked), "owner transform"};
@@ -6258,7 +6263,7 @@ void installF111Once() {
         g_f114bProbe.gate.store(0, std::memory_order_seq_cst);
         g_f114bArmed = true;
     }
-    Log::get().note("panel pointer (F114b): owner transform hook %s at EliteDangerous64.exe+0x%llX (the pick mesh owner's vtable +0x10, build 334925, "
+    Log::get().note("panel pointer (F114b): owner transform hook %s at EliteDangerous64.exe+0x%llX (the pick mesh owner's vtable +0x10, build 337337, "
                     "prologue and slot verified; read only), profile %s%s%s",
                     g_f114bArmed ? "armed" : "NOT armed", static_cast<unsigned long long>(q::kOwnerXformRva), runtimeFlatProfile() ? "flat" : "vr",
                     g_f114bArmed ? "" : ": ", g_f114bArmed ? "" : w.c_str());
@@ -6500,21 +6505,21 @@ void f111Tick(uint64_t now) {
 // ---- F22: the training load wait (read only), camera rig probes A and B (read only), and look to aim -----------------------------------
 // Every hook here follows the F9 probe pattern: the prologue bytes are verified before any write, a near relay carries the callback, and an
 // install refusal is logged with its reason and leaves the game as it was. Addresses are build 334925's (Steam exe checked offline, 2026-10-23; retargeted from 332841, Epic exe checked 2026-10-14).
-constexpr uintptr_t kLoadWaitRva = 0x260FC30;   // the load pipeline's wait condition: vtable slot 3 of +0x529B530; false = waiting on ReadyToAllocIDs
+constexpr uintptr_t kLoadWaitRva = 0x2655310;   // the load pipeline's wait condition: vtable slot 3 of +0x534D710; false = waiting on ReadyToAllocIDs
 const uint8_t kLoadWaitPrologue[10] = {0x48, 0x89, 0x5C, 0x24, 0x20, 0x57, 0x48, 0x83, 0xEC, 0x20};
-constexpr uintptr_t kLookUpdateRva = 0x1999190; // PlayerHumanoidControlActivity update: act in rcx; reads rotate-abs at [[act+0x190]+0x18]
+constexpr uintptr_t kLookUpdateRva = 0x19D5390; // PlayerHumanoidControlActivity update: act in rcx; reads rotate-abs at [[act+0x190]+0x18]
 const uint8_t kLookUpdatePrologue[32] = {0x48, 0x8B, 0xC4, 0x48, 0x89, 0x58, 0x10, 0x48, 0x89, 0x70, 0x18, 0x48, 0x89, 0x78, 0x20, 0x55,
                                          0x41, 0x54, 0x41, 0x55, 0x41, 0x56, 0x41, 0x57, 0x48, 0x8D, 0xA8, 0x08, 0xFF, 0xFF, 0xFF, 0x48};
-constexpr uintptr_t kAdsActionReadRva = 0x1999A11;
+constexpr uintptr_t kAdsActionReadRva = 0x19D5C11;
 const uint8_t kAdsActionReadBytes[31] = {0x48, 0x8B, 0x8E, 0x88, 0x00, 0x00, 0x00, 0x48, 0x8B, 0x01, 0x4C, 0x8B, 0x80, 0x30, 0x01, 0x00,
                                          0x00, 0x48, 0x8B, 0x86, 0xC0, 0x01, 0x00, 0x00, 0x0F, 0xB6, 0x50, 0x24, 0x41, 0xFF, 0xD0};
-constexpr uintptr_t kLookProcRva = 0x1A9EB50;  // the processor: comp in rcx, dt in xmm1; its yaw delta is stored at comp+0x624
+constexpr uintptr_t kLookProcRva = 0x1ADD130;  // the processor: comp in rcx, dt in xmm1; its yaw delta is stored at comp+0x624
 const uint8_t kLookProcPrologue[5] = {0x48, 0x8B, 0xC4, 0x55, 0x56};
 constexpr uintptr_t kLookUpdPitchOff = 0x198, kLookUpdRotOff = 0x190, kLookActValueOff = 0x18;   // act+0x190 and +0x198 are the action pointers
 // F109 (RE analysis\decomp\verify_20261025_onfoot_look_input.txt, build 334925): the right stick's look is its own pair of actions, read by the same update
-// (act+0x180 yaw, act+0x188 pitch, value +0x18; 0x19992C9 / 0x19992AD), curved and handed to the sink beside the mouse's; the processor adds it as
+// (act+0x180 yaw, act+0x188 pitch, value +0x18; 0x19D54C9 / 0x19D54AD), curved and handed to the sink beside the mouse's; the processor adds it as
 // dt * rate * stick. The springs' rates (comp+0x770 / +0x78C, critically damped, their velocities at +0x780 / +0x79C) enter the sum as dt * yaw rate and
-// -dt * pitch rate (0x1A9F097 / 0x1A9F0B1); the aim takes the whole delta in the call (0x18FF1E0 on comp+0x7B8). F109b: the float at comp+0x7B8 itself does
+// -dt * pitch rate (0x1ADD677 / 0x1ADD691); the aim takes the whole delta in the call (0x193A560 on comp+0x7B8). F109b: the float at comp+0x7B8 itself does
 // not follow the aim (the F109 flight read +0.00 deg where the game applied 5-35 deg), so the avatar's turn is the summed delta (g_f109TotalYaw), not that field.
 constexpr uintptr_t kLookUpdStickYawOff = 0x180, kLookUpdStickPitchOff = 0x188;
 constexpr uintptr_t kCompSpringYawRateOff = 0x780, kCompSpringPitchRateOff = 0x79C;
@@ -6527,7 +6532,7 @@ constexpr uintptr_t kCompPitchDeltaOff = 0x628;   // F62b: the processor's pitch
 // does not read the sink and stores (the heading, pitch exactly 0.0f); SKIP (not path A, input disabled, override 0) writes NOTHING, the pair keeps its old value;
 // PATH B reads the sink's mouse terms and stores the remaining pair, the only path that carries an ask. comp+0x7D4 is the input-disabled byte, comp+0x4D8 a byte that
 // is 1 when a non-zero mouse term was read. The processor runs once per component (one per player-controlled humanoid); the player's own is the one whose sink
-// [comp+0x2E0] is the update's sink [act+0x88] (the same dependency on typeId 0x5F541DC), whose mouse fields are pitch +0x170 and yaw +0x174 (floats).
+// [comp+0x2E0] is the update's sink [act+0x88] (the same dependency on typeId 0x6019F5C), whose mouse fields are pitch +0x170 and yaw +0x174 (floats).
 constexpr uintptr_t kCompPathAOff = 0x678, kCompOverrideOff = 0x7A9, kCompInputOffOff = 0x7D4, kCompMouseTermOff = 0x4D8, kCompSinkOff = 0x2E0;
 constexpr uintptr_t kActSinkOff = 0x88, kSinkMousePitchOff = 0x170, kSinkMouseYawOff = 0x174;
 constexpr uint64_t kLookHeadMaxAgeMs = 500;    // a list-B head sample older than this is not shown (probe B)
@@ -6544,14 +6549,16 @@ uint64_t g_lookHeadMs = 0;       // under g_f9Lock: when g_lookHead was read
 std::atomic<uint32_t> g_lookUpdCalls{0}, g_lookProcCalls{0};
 
 // ---- F23 (Part E, TEMPORARY, read only): the load pipeline's stage timers ("load stages:") ---------------------------------------------
-// The dispatcher (EliteDangerous64.exe+0x1CA8DD0, a virtual): rdx = pipeline node, obj = rdx - 0x20 (rdx 0 is skipped), rcx unused, xmm2 = dt,
+// The dispatcher (EliteDangerous64.exe+0x1CE6650, a virtual): rdx = pipeline node, obj = rdx - 0x20 (rdx 0 is skipped), rcx unused, xmm2 = dt,
 // returns al. Pre-hook only: the observation reads the state the previous call left, then the original runs and its result is returned unchanged.
 // The relay uses RAX only, so rdx and xmm2 reach the callback and the original intact (the same check as the processor hook).
-constexpr uintptr_t kStageDispatchRva = 0x1CA8DD0;
+constexpr uintptr_t kStageDispatchRva = 0x1CE6650;
 const uint8_t kStageDispatchPrologue[16] = {0x40, 0x55, 0x41, 0x54, 0x48, 0x83, 0xEC, 0x38, 0x45, 0x33, 0xE4, 0x0F, 0x29, 0x74, 0x24, 0x20};
-constexpr uintptr_t kStageTableRva = 0x5E7E480;   // 21 entries, stride 0x30; entry+0 is a char* into .rdata (the stage name)
+constexpr uintptr_t kStageTableRva = 0x5F43810;   // 21 entries, stride 0x30; entry+0 is a char* into .rdata (the stage name)
 constexpr size_t kStageCount = 21, kStageEntryStride = 0x30, kStageNameMax = 48;
-constexpr uintptr_t kStageRecOff = 0x2B0, kStageRecStride = 0x18, kStageClockOff = 0x4C4, kStageNetOff = 0x4B8, kStageNetGateOff = 0xC0;
+// 337337: the pipeline object grew 8 bytes ahead of +0x128 (the dispatcher and the pipeline code read +0x298..0x4CC 8 higher), so the records,
+// the clock and the net pointer each move by 8 (334925: 0x2B0, 0x4C4, 0x4B8). The net object's gate (+0xC0) is not re-read on 337337.
+constexpr uintptr_t kStageRecOff = 0x2B8, kStageRecStride = 0x18, kStageClockOff = 0x4CC, kStageNetOff = 0x4C0, kStageNetGateOff = 0xC0;
 constexpr uint32_t kStageGateOpen = 5;
 F9Probe g_f23Stage;
 using F23StageFn = bool(__fastcall*)(void*, void*, float);
@@ -6739,7 +6746,7 @@ void loadStagesFrameTick(uint64_t nowMs) {
 // shim that moves xmm2 to xmm1 and jumps to the trampoline: the same move the thunk makes, so the original sees what the game gave it. The shim's jump
 // target is a slot written after the install (before the gate opens). Prologues verified before writing (F9Probe install). No hook writes a line per call.
 namespace f28 {
-constexpr uintptr_t kStartRva = 0x1D84130, kDtorRva = 0x1D12400, kCtorRva = 0x1CFE440, kStateRva = 0x1D7F140, kRirRva = 0x653D50, kDeactRva = 0x831B10;
+constexpr uintptr_t kStartRva = 0x1DC2630, kDtorRva = 0x1D50700, kCtorRva = 0x1D3C7C0, kStateRva = 0x1DBD640, kRirRva = 0x656470, kDeactRva = 0x8349D0;
 const uint8_t kStartB[9] = {0x40, 0x53, 0x48, 0x83, 0xEC, 0x30, 0x48, 0x8B, 0xD9};
 const uint8_t kDtorB[10] = {0x48, 0x89, 0x5C, 0x24, 0x08, 0x57, 0x48, 0x83, 0xEC, 0x20};
 const uint8_t kCtorB[16] = {0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x6C, 0x24, 0x10, 0x48, 0x89, 0x74, 0x24, 0x18, 0x57};
@@ -6747,7 +6754,7 @@ const uint8_t kStateB[13] = {0x48, 0x89, 0x5C, 0x24, 0x18, 0x57, 0x48, 0x81, 0xE
 const uint8_t kRirB[8] = {0x48, 0x81, 0x79, 0x18, 0x00, 0x10, 0x00, 0x00};
 const uint8_t kDeactB[9] = {0x40, 0x53, 0x48, 0x83, 0xEC, 0x20, 0x48, 0x8B, 0xD9};
 // The owner's ActivitySet Remove. Prologue read from the Epic exe: whole instructions, no calls or RIP-relative operands in the stolen bytes.
-constexpr uintptr_t kRemoveRva = 0x4C925B0;
+constexpr uintptr_t kRemoveRva = 0x4D3FCD0;
 const uint8_t kRemoveB[19] = {0x48, 0x89, 0x5C, 0x24, 0x08, 0x57, 0x48, 0x83, 0xEC, 0x30, 0x48, 0x8B, 0xF9, 0x48, 0x8B, 0xDA, 0x48, 0x8B, 0xCA};
 enum { kStart, kDtor, kCtor, kState, kRir, kDeact, kRemove, kCount };
 const char* const kNames[kCount] = {"Start", "Dtor", "Ctor", "State", "RIR", "Deact", "Remove"};
@@ -6794,13 +6801,13 @@ void f28Untrack(uint64_t act) {
 // only when the destroyed CTSA had not reached sessions (state at the destroy not 10) and it came within 10 s of the destroy (f30DestroyNote,
 // the Deactivate hook); a cycle ends (g_f30Dead cleared) when it is recovered, declined, gives up, or 10 s pass with no Deactivate.
 // B (recover, f30RecoverTick, from the owner AM's Update after the original returns): after a CTSA is destroyed and a load is pending (a Deactivate
-//   after the destroy), with the IDProvider link down, the owner AM gets a new CTSA the game's way (+0x4C90FC0, +0x4C93260, +0x4C92420, +0x4C91520),
-//   and StartPending (+0x4C93650) once if no Start follows within 1 s. Two attempts per pending load. The AM owns the objects: nothing here frees one.
+//   after the destroy), with the IDProvider link down, the owner AM gets a new CTSA the game's way (+0x4D3E6E0, +0x4D40980, +0x4D3FB40, +0x4D3EC40),
+//   and StartPending (+0x4D40D70) once if no Start follows within 1 s. Two attempts per pending load. The AM owns the objects: nothing here frees one.
 namespace f30 {
 constexpr uint64_t kFirstAttemptMs = 8000, kRecoverQuietMs = 10000, kStartWaitMs = 1000;
 constexpr uint32_t kAttempts = 2;
-constexpr uintptr_t kUpdateRva = 0x4C91960, kSetInitRva = 0x4C90FC0, kSetInsertRva = 0x4C93260, kInstantiateRva = 0x4C92420,
-                    kSetFreeRva = 0x4C91520, kStartPendingRva = 0x4C93650, kTypeKeyRva = 0x5F80938;
+constexpr uintptr_t kUpdateRva = 0x4D3F080, kSetInitRva = 0x4D3E6E0, kSetInsertRva = 0x4D40980, kInstantiateRva = 0x4D3FB40,
+                    kSetFreeRva = 0x4D3EC40, kStartPendingRva = 0x4D40D70, kTypeKeyRva = 0x6046A38;
 const uint8_t kUpdateB[11] = {0x41, 0x56, 0x48, 0x83, 0xEC, 0x60, 0x48, 0x89, 0x5C, 0x24, 0x70};
 const uint8_t kSetInitB[6] = {0x40, 0x53, 0x48, 0x83, 0xEC, 0x20};
 const uint8_t kSetInsertB[8] = {0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x74};
@@ -7056,7 +7063,7 @@ void f30RecoverTick(void* am, uint64_t ms) {
     if (!g_f30StartPendingDone && ms - g_f30AttemptMs >= f30::kStartWaitMs && g_f30StartSeq.load() == g_f30AttemptStart) {
         g_f30StartPendingDone = true;
         const bool ok = f30StartPendingSafe(g_f30Base, am);
-        Log::get().note("connection retry: no Start within 1 s of attempt %u: StartPending (+0x4C93650) on the owner AM %s",
+        Log::get().note("connection retry: no Start within 1 s of attempt %u: StartPending (+0x4D40D70) on the owner AM %s",
                         static_cast<unsigned>(g_f30Attempts), ok ? "returned" : "FAULTED (SEH)");
     }
     const bool timedOut = ms - g_f30AttemptMs >= f30::kRecoverQuietMs;
@@ -7196,7 +7203,7 @@ bool __fastcall loadWaitHooked(void* self, void* a2, void* a3, void* a4) {
     return r;
 }
 
-// Probe B (read only), called from the P1 callback for each AMC. The root getter is the game's own call at 0x3DD8DCF (rcx = [AMC+0x208], vt+0x20).
+// Probe B (read only), called from the P1 callback for each AMC. The root getter is the game's own call at 0x3E622EF (rcx = [AMC+0x208], vt+0x20).
 using F22RootFn = float* (__fastcall*)(void*);
 __declspec(noinline) bool callRootGetter(uintptr_t fn, uintptr_t obj, uintptr_t* outMatrix) noexcept {
     __try {
@@ -7249,7 +7256,7 @@ void rigProbeB(void* amc, uint64_t now) {
 }
 
 // ---- F24 Part F, F34: the marker entry (probes 1 to 3 are removed; the marker entry stays, always on in VR, for the same-call head read) ----
-constexpr uintptr_t kMarkerRva = 0x1A17320;     // the marker render entry: rcx = this, rdx = list A, r8 = list B
+constexpr uintptr_t kMarkerRva = 0x1A532C0;     // the marker render entry: rcx = this, rdx = list A, r8 = list B
 const uint8_t kMarkerPrologue[19] = {0x40, 0x55, 0x56, 0x57, 0x41, 0x54, 0x41, 0x55, 0x41, 0x56, 0x41, 0x57,
                                      0x48, 0x81, 0xEC, 0xF0, 0x02, 0x00, 0x00};
 F9Probe g_f24Marker;   // the marker entry's relay (the name is historical)
@@ -7649,8 +7656,8 @@ void f83ObserveNativeSelection(void* activity) noexcept {
     if (in.activityValid) in.sinkRead = guardedRead(a + 0x88, &sink, sizeof(sink)) && sink >= 0x10000 && sink <= UINTPTR_MAX - 0x1C0;
     in.sink = in.sinkRead ? sink : 0;
     bool codeOk = false;
-    if (in.sinkRead && g_base && guardedRead(sink, &vtable, sizeof(vtable)) && vtable == g_base + 0x51FCD78 &&
-        guardedRead(vtable + 0x1B0, &getter, sizeof(getter)) && getter == g_base + 0x1A46170) {
+    if (in.sinkRead && g_base && guardedRead(sink, &vtable, sizeof(vtable)) && vtable == g_base + 0x52ADDA8 &&
+        guardedRead(vtable + 0x1B0, &getter, sizeof(getter)) && getter == g_base + 0x1A83110) {
         const uint8_t expected[7] = {0x8B, 0x81, 0x80, 0x01, 0x00, 0x00, 0xC3};
         uint8_t got[7] = {};
         codeOk = guardedRead(getter, got, sizeof(got)) && std::memcmp(got, expected, sizeof(got)) == 0;
@@ -7664,7 +7671,7 @@ void f83ObserveNativeSelection(void* activity) noexcept {
         in.categoryCacheRead = guardedRead(sink + 0x1B0, cache, sizeof(cache));
         if (in.categoryCacheRead) std::memcpy(in.categoryId, cache, sizeof(cache));
     }
-    in.holsterRead = g_base && guardedRead(g_base + 0x5E7D7D4, &in.holsterId, sizeof(in.holsterId));
+    in.holsterRead = g_base && guardedRead(g_base + 0x5F42B64, &in.holsterId, sizeof(in.holsterId));
     in.renderFrame = g_f44Frame.load(std::memory_order_relaxed);
     in.qpc = f30Qpc();
     const nofoot::NativePrimarySelectionDecision d = g_f83SelectionState.observe(in);
@@ -8704,7 +8711,7 @@ void f109TurnTick(uint64_t now, bool headStep, double dYaw, int ySign) noexcept 
         t.secMs = now;
         return;
     }
-    // F109b: the avatar's turn is the game's own look delta summed (comp+0x624, every call of the local processor: the aim takes it whole, RE 0x18FF1E6). F109 read
+    // F109b: the avatar's turn is the game's own look delta summed (comp+0x624, every call of the local processor: the aim takes it whole, RE 0x193A566). F109 read
     // comp+0x7B8, which did not follow the aim (the F109 flight: +0.00 deg in seconds where the game applied the head aim's 5-35 deg), so every smooth second read as
     // the player's own turn being the asks' opposite. A tick counts only when the view's rows are fresh in it and in the tick before, so a rows gap's turn is
     // neither the view's (a stale base) nor the avatar's (the F109 flight: a 67 deg turn landed in the next second as -146 deg against -79).
@@ -8822,6 +8829,7 @@ struct F135State {
     uint32_t sum[nofoot::f135::kCount] = {};
     uint64_t lineMs = 0, lastKeyEdgeMs = 0;
     bool footLast = false;
+    bool detailArmed = false;   // #199: F135 is measure-only; log output runs only under log.on_foot_detail
     uint32_t procLast = 0, asksLast = 0, zeroedLast = 0;
 };
 F135State g_f135;
@@ -8832,10 +8840,27 @@ void f135Tick(uint64_t now, bool onFoot) noexcept {
     g_f135Ctr.take(c);
     if (!onFoot) {   // the counts of the time off foot are dropped
         S.footLast = false;
+        S.detailArmed = false;
         return;
     }
-    if (!S.footLast) {
+    const bool detailOn = nofoot::logwin::detail();
+    if (!detailOn) {
+        // Drain object sets so nothing accumulates while the detail log is off.
+        f135::Obj upd[f135::ObjSet::kMax], place[f135::ObjSet::kMax];
+        uint32_t updMore = 0, placeMore = 0;
+        if (S.lineMs == 0 || now - S.lineMs >= 1000) {
+            S.lineMs = now;
+            g_f135UpdObjs.take(upd, &updMore);
+            g_f135PlaceObjs.take(place, &placeMore);
+            for (int i = 0; i < f135::kCount; ++i) S.sum[i] = 0;
+        }
         S.footLast = true;
+        S.detailArmed = false;
+        return;
+    }
+    if (!S.footLast || !S.detailArmed) {
+        S.footLast = true;
+        S.detailArmed = true;
         S.edges.reset();
         S.esc = S.start = S.back = f135::KeyEdge{};
         for (int i = 0; i < f135::kCount; ++i) S.sum[i] = 0;
@@ -9879,17 +9904,17 @@ std::string f9HrcValues(const F9HrcState& s) {
 }
 
 // ---- F18 (TEMPORARY), probe P1: the eye against the body --------------------------------------------------------------------------------
-// EliteDangerous64.exe+0x3DA58A0 is the avatar visibility job: rcx = the AMC, rdx = the job context, whose floats [rdx+0..8] are the camera position
+// EliteDangerous64.exe+0x3E2ED00 is the avatar visibility job: rcx = the AMC, rdx = the job context, whose floats [rdx+0..8] are the camera position
 // the visibility code subtracts from the AMC origin. Read-only (F95c's head class swap around the game's call is native_on_foot_hooks.cpp's, nativeOnFootHeadShadowBegin
 // and End). The callback samples the local third-person AMC (amcLocal(), the same match as the
 // fade hook) once a second, under SEH, BEFORE it forwards to the game with its own arguments. The camera is read from [rdx]; the AMC's world matrix
 // comes from its transform call (origin at +0x30, rows 0-2 the basis); the body coordinates are (p - origin) dotted with each basis row. The head is
 // the neck census's head joint (avatar-root model space) taken through the same world matrix: that mapping is the assumption this probe tests.
 using F9Fn2 = uint64_t(__fastcall*)(void*, void*);
-constexpr uintptr_t kEyeProbeRva = 0x3DA58A0;
+constexpr uintptr_t kEyeProbeRva = 0x3E2ED00;
 constexpr size_t kEyeProbeStolen = 5;   // mov [rsp+0x10],rdx (48 89 54 24 10); the next instructions are push, push, push, sub: no relative operand
 const uint8_t kEyeProbePrologue[32] = {0x48, 0x89, 0x54, 0x24, 0x10, 0x53, 0x57, 0x41, 0x56, 0x48, 0x81, 0xEC, 0xC0, 0x00, 0x00, 0x00,
-                                       0x80, 0xA1, 0x23, 0x03, 0x00, 0x00, 0xFB, 0x48, 0x8D, 0x81, 0xA8, 0x17, 0x00, 0x00, 0x48, 0x8B};
+                                       0x80, 0xA1, 0x2B, 0x03, 0x00, 0x00, 0xFD, 0x48, 0x8D, 0x81, 0xB8, 0x17, 0x00, 0x00, 0x48, 0x8B};
 F9Probe g_eyeProbe;                      // the relay, gate, trampoline and CodeHook
 std::atomic<bool> g_eyeStop{false};      // set at shutdown: the callback still forwards, but samples nothing
 bool g_eyeTried = false;                 // frame thread only
@@ -10036,7 +10061,7 @@ void eyeSample(void* amcPtr, void* jobPtr, uint64_t now) noexcept {
 // stepped 0.90..1.17 m along the body's up row for about 4 frames while the camera moved its usual 7-10 cm; the pin's 0.8 m cap tripped, F69a's crouch weight
 // went to 1 and the left hand missed its grip by 3-4 cm. Whether the RENDERER draws the body with that matrix is open, and it decides the fix (F86). This
 // trace records, per 3P game frame (the P1 frame index joins the sites): M3P and the camera in the model (the 3P P1 call), the FP root (the FP P1 call), the
-// body's world translation as the renderer packs it (the AMC submit job 0x3DA4A00 hands its records to 0x4C86270 from +0x3DA4E62; read at the job's end,
+// body's world translation as the renderer packs it (the AMC submit job 0x3E2DE60 hands its records to 0x4D33990 from +0x3E2E2C2; read at the job's end,
 // after the body shift), the pin's demand and what it applied (pinRecord), and the hand error after the solve (the reach publication). Each site posts into its
 // own ring under a sequence count and never waits; the frame thread joins the frames older than the newest 3P frame (so every site has posted), steps the
 // tracker (native_on_foot_f85.h: four triggers, 16 frames before and 24 after, at most 8 events a minute) and prints.
@@ -10079,11 +10104,11 @@ F85Ring<F85Rec, kF85Ring> g_f85Rec3;
 F85Ring<F85Pin, kF85Ring> g_f85Pin;
 F85Ring<F85Hand, kF85Ring> g_f85Hand;
 std::atomic<uint32_t> g_f85LatestP1{0};   // the newest 3P game-frame index posted (the writer job joins under it)
-// F86b: the first-person half of the trace is gone (the FP AMC's submit job never calls 0x4C86270, the MGMC hook saw no submits on 334925): its record and
+// F86b: the first-person half of the trace is gone (the FP AMC's submit job never calls 0x4D33990, the MGMC hook saw no submits on 334925): its record and
 // weapon sites, rings and fields were removed; the log says so once.
 std::atomic<uint64_t> g_f85P1Posts{0}, g_f85FpPosts{0}, g_f85JobsSeen{0}, g_f85RecPosts{0}, g_f85PinPosts{0}, g_f85HandPosts{0},
     g_f85JobCalls{0}, g_f85JobNoRecord{0};
-// The AMC submit job (0x3DA4A00) in flight on this thread: the 0x4C86270 calls made inside it (the AMC writer, from +0x3DA4E62) leave their record pointers here.
+// The AMC submit job (0x3E2DE60) in flight on this thread: the 0x4D33990 calls made inside it (the AMC writer, from +0x3E2E2C2) leave their record pointers here.
 struct F85Job {
     uintptr_t amc = 0, recs = 0, stride = 0;
     uint32_t calls = 0, records = 0, firstCount = 0;
@@ -10093,7 +10118,7 @@ void f85JobBegin(uintptr_t amc) noexcept {
     t_f85Job = F85Job{};
     if (nativeOnFootActive()) t_f85Job.amc = amc;
 }
-// Inside the job: one 0x4C86270 call from the AMC writer (f54::recSubmitNote). The first call's pointer is the one read at the job's end.
+// Inside the job: one 0x4D33990 call from the AMC writer (f54::recSubmitNote). The first call's pointer is the one read at the job's end.
 void f85JobRecord(uint64_t recs, uint64_t stride, uint64_t count) noexcept {
     F85Job& j = t_f85Job;
     if (!j.amc) return;
@@ -10440,8 +10465,8 @@ void f85Drain(uint64_t nowMs) noexcept {
                 char t[40];
                 f85TrigText(r.trig, t, sizeof(t));
                 Log::get().note("pin step (F85a): event %u starts at P1 frame %u (trigger %s; M3P up-step %+.1f cm, camera in the model moved %.1f cm, vy %+.2f m/s, hand lag %.2f cm, pin caps v%s h%s): %d frames "
-                                "before, this one and %d after, one line each; \"record\" is the body's world translation as the renderer packs it (the AMC writer's 0x4C86270 call from "
-                                "+0x3DA4E62, read at the submit job's end), M3P the matrix G and the pin use; lengths in cm; the pose carry's line (F86a) follows each frame's",
+                                "before, this one and %d after, one line each; \"record\" is the body's world translation as the renderer packs it (the AMC writer's 0x4D33990 call from "
+                                "+0x3E2E2C2, read at the submit job's end), M3P the matrix G and the pin use; lengths in cm; the pose carry's line (F86a) follows each frame's",
                                 r.eventNo, f, t, static_cast<double>(sf.stepUp) * 100.0, static_cast<double>(sf.camMoveCm), static_cast<double>(sf.vy), static_cast<double>(sf.handLagCm),
                                 sf.vClamp ? " TRIPPED" : " ok", sf.hClamp ? " TRIPPED" : " ok", r.nPre, StepTracker::kPost);
                 for (int i = 0; frameLines && i < r.nPre; ++i) {
@@ -10462,7 +10487,7 @@ void f85Drain(uint64_t nowMs) noexcept {
     StepSecond& s = d.tracker.sec;
     if (!d.saidFpGone) {   // F86b: said once
         d.saidFpGone = true;
-        Log::get().note("pin step (F85a): the first-person half is gone from this trace (F86b): the FP AMC's submit job never calls 0x4C86270 (the jobs 'without a record' of the F85 flight were all "
+        Log::get().note("pin step (F85a): the first-person half is gone from this trace (F86b): the FP AMC's submit job never calls 0x4D33990 (the jobs 'without a record' of the F85 flight were all "
                         "its) and the MGMC hook saw no submit on 334925, so 'FP record minus F_root' and 'FP weapon record minus F_root' are no longer measured; the FP root of the FP P1 call "
                         "stays (the pose carry's F_i)");
     }
@@ -11008,18 +11033,19 @@ void bodyOffsetRead(float d[3]) noexcept {
 }
 std::atomic<uint64_t> g_bodyCalls{0};
 
-// The third-person AMC's render records (F35, from the static RE of the submit job 0x3DA4A00): 54 blocks of 0x680 bytes; each block holds four
+// The third-person AMC's render records (F35, from the static RE of the submit job 0x3E2DE60): 54 blocks of 0x680 bytes; each block holds four
 // 0x150-byte records, the masks right after them. The offsets are the RE's; the flight checks them (the skipped count and the eye dump).
 namespace bodyrec {
-constexpr uintptr_t kRecBase = 0x1260;      // record k of block idx: AMC + kRecBase + idx*kStride + k*kRecSize
-constexpr uintptr_t kInstBase = 0x11C0;     // instance pointer of (idx, k): AMC + kInstBase + idx*kStride + 8k
-constexpr uintptr_t kMaskBase = 0x17A0;     // the mask of (idx, k): AMC + kMaskBase + idx*kStride + 8k (the masks follow the four records)
+constexpr uintptr_t kRecBase = 0x1270;      // record k of block idx: AMC + kRecBase + idx*kStride + k*kRecSize
+constexpr uintptr_t kInstBase = 0x11D0;     // instance pointer of (idx, k): AMC + kInstBase + idx*kStride + 8k
+constexpr uintptr_t kMaskBase = 0x17B0;     // the mask of (idx, k): AMC + kMaskBase + idx*kStride + 8k (the masks follow the four records)
 constexpr uintptr_t kStride = 0x680, kRecSize = 0x150;
 constexpr uintptr_t kOrigin = 0x2E0;        // the AMC's world position (xyz); a record's xyz equals it when the part is unshifted
 constexpr uintptr_t kRecPos = 0x10;         // the record's world xyz
 constexpr uintptr_t kPrev = 0x124;          // the record's "previous" copy of xyz
 constexpr uintptr_t kInstOff = 0x1A0;       // the instance's field that must be non-zero
-constexpr uintptr_t kFlags = 0x323;         // the AMC's flags byte: bit 2 (0x4) gates the shift
+constexpr uintptr_t kFlags = 0x32B;         // the AMC's flags byte: bit 1 (0x2) gates the shift (334925: +0x323 bit 2, 0x4)
+constexpr uint8_t kFlagShift = 0x2;
 constexpr int kBlocks = 54, kSlots = 4;
 static_assert(kMaskBase - kRecBase == kSlots * kRecSize, "the masks start right after the four records of a block");
 static_assert(kRecBase - kInstBase == 0xA0, "the instance pointers sit 0xA0 before the records of a block");
@@ -11027,9 +11053,9 @@ static_assert(kRecBase - kInstBase == 0xA0, "the instance pointers sit 0xA0 befo
 
 // The submit job's prologue (the post-hook's steal is its first 8 bytes: mov rax,rsp; mov [rax+8],rcx; push rbx). The whole 32 bytes are
 // verified at install: a mismatch refuses the hook with a line.
-constexpr uintptr_t kBodyShiftRva = 0x3DA4A00;
+constexpr uintptr_t kBodyShiftRva = 0x3E2DE60;
 const uint8_t kBodyShiftPrologue[31] = {0x48, 0x8B, 0xC4, 0x48, 0x89, 0x48, 0x08, 0x53, 0x48, 0x81, 0xEC, 0x00, 0x01, 0x00, 0x00, 0xF6,
-                                        0x81, 0x23, 0x03, 0x00, 0x00, 0x04, 0x48, 0x8B, 0xD9, 0x0F, 0x84, 0xCF, 0x04, 0x00, 0x00};
+                                        0x81, 0x2B, 0x03, 0x00, 0x00, 0x02, 0x48, 0x8B, 0xD9, 0x0F, 0x84, 0xCF, 0x04, 0x00, 0x00};
 F9Probe g_bodyShift;
 
 // The post-hook: the original runs first with the very arguments it was given (the wrapper forwards all eight, as the probes do), then the
@@ -11043,7 +11069,7 @@ struct F37First {
 F37First g_f37First;   // the first shifted record of the latest pass, used by the post-hook check
 void bodyShiftApply(uint64_t amc) noexcept {
     uint8_t flags = 0;
-    if (!guardedRead(amc + bodyrec::kFlags, &flags, 1) || !(flags & 4)) return;
+    if (!guardedRead(amc + bodyrec::kFlags, &flags, 1) || !(flags & bodyrec::kFlagShift)) return;
     float d[3] = {};
     bodyOffsetRead(d);
     f66gPost('S', d, 0);   // F66g: the submit post-hook's event, with the d it shifts the records by
@@ -11133,6 +11159,7 @@ struct PinIn {
     float localHeadY = 0.0f;   // F86g: the headset's height in natural LOCAL (m), with the pitch's validity
     float local[12] = {}, render[12] = {};   // F175: the headset in natural LOCAL (with localFull) and the render head in the seated space, the reported head (with renderFull), as the pose of this call had them
     bool localFull = false, renderFull = false;
+    bool f61On = false;   // F175 (#199): F61 calibration rig state active when this frame's eye rows were produced
     float f94SeatedY = 0.0f;   // F94a: the neck reference's seated y the camera carried (taken out of cam), and where it came from (nofoot::f94::Source)
     uint8_t f94Source = nofoot::f94::kSrcLegacy;
     float f137SeatedY = 0.0f, f137SeatedZ = 0.0f;   // F137: the virtual neck's seated y and z the camera carried (taken out of cam), and where they came from
@@ -11190,6 +11217,7 @@ void pinInPublish(const float cam[3], const float camRaw[3], const float weaponV
     if (localPitchValid) std::memcpy(g_pinIn.local, np.local, sizeof(g_pinIn.local));
     g_pinIn.renderFull = havePose && np.renderValid;
     if (g_pinIn.renderFull) std::memcpy(g_pinIn.render, np.render, sizeof(g_pinIn.render));
+    g_pinIn.f61On = g_f61RigActive.load(std::memory_order_acquire);
     g_pinIn.f94SeatedY = static_cast<float>(f94SeatedY);
     g_pinIn.f94Source = f94Source;
     g_pinIn.f137SeatedY = static_cast<float>(f137Seated[1]);
@@ -11390,11 +11418,11 @@ F94TargetPub f94TargetRead() noexcept {
 }
 // ---- F87p (TEMPORARY, read only): the interaction prompt's anchor -----------------------------------------------------------------------------------------
 // The prompt's point is the interactable model's `Root!Ui_interact` node, else the centre of the model's bounding box (analysis\onfoot_prompt_anchor_334925.txt). The
-// game hands it to the marker interface (vtable 0x520B2E8 of the marker component) with SetMarker (slot +0x50) from three call sites and UpdateMarker (+0x60), and
+// game hands it to the marker interface (vtable 0x52BC358 of the marker component) with SetMarker (slot +0x50) from three call sites and UpdateMarker (+0x60), and
 // the label's indicator with UpdateIndicator (+0x48). F86f's key list was an atlas slot list, not an identity (keys 1 and 45..50 caught the waypoints); the role is
 // the call site. These probes change nothing: three vtable slots are swapped for trampolines that count, record the arguments and jump to the game's function, and
 // three call sites of the point's getters are swapped for stubs that record the point before and after and, once per entity, ask the model for its node and box
-// through the game's own calls (the sequence of 0x191F140, under SEH) and work out the box's front-face point. Gated on native stereo on foot and
+// through the game's own calls (the sequence of 0x195AEC0, under SEH) and work out the box's front-face point. Gated on native stereo on foot and
 // fix.native_on_foot_marker_fix. The render thread prints the lines; the hooks only count and post.
 namespace f87p {
 using nofoot::f87::Role;
@@ -11461,7 +11489,7 @@ struct PreRec {
 thread_local PreRec t_pre;
 
 __declspec(noinline) bool readP(uint64_t ptr, float out[4]) noexcept { return ptr && guardedRead(static_cast<uintptr_t>(ptr), out, 16); }
-// The model query, the sequence of 0x191F140 (pinned at install): the entity reference -> the entity -> its component table -> the model component -> FindNode, then
+// The model query, the sequence of 0x195AEC0 (pinned at install): the entity reference -> the entity -> its component table -> the model component -> FindNode, then
 // the bounds and the world matrix. Under SEH: a fault is a failed probe, not a crash.
 __declspec(noinline) void querySeh(uint64_t ref, uint32_t typeId, const char* name, Query* q) noexcept {
     __try {
@@ -11541,7 +11569,7 @@ void __fastcall markerRecord(uint64_t slot, uint64_t ret, const uint64_t* regs, 
     if (role == nofoot::f87::kRoleNearby) g_nearbyMask.fetch_or(1ull << (key >= 0 && key < 63 ? key : 63), std::memory_order_relaxed);
     // nothing is focused by the focus prompt: it clears only a key it set itself (F92c: the focus indicator's key is the label owner's and stays)
     if (role == nofoot::f87::kRoleFocusHidden) focusEvent(nofoot::f87::kFocusEvPromptHidden, -1);
-    // F92c: the indicator owner's SetMarker. Its caller (0x1AA9830's own return address, 0x68 above the stack at the call) says the type: 1000 the focused
+    // F92c: the indicator owner's SetMarker. Its caller (0x1AE7E10's own return address, 0x68 above the stack at the call) says the type: 1000 the focused
     // interactable's indicator (the label's owner), 1001 another interactable's.
     bool indicatorFocus = false;
     if (role == nofoot::f87::kRoleIndicator) {
@@ -11701,7 +11729,7 @@ void tick(bool want, const char* reason) {
         for (uint32_t i = 0; i < f87::kPinCount; ++i) {
             const f87::Pin& pin = f87::kPins[i];
             if (!bytesMatch(g_base + pin.rva, pin.bytes, pin.len)) {
-                refuse(std::string("the bytes of ") + pin.name + " at +0x" + [&] { char b[16]; std::snprintf(b, sizeof(b), "%X", pin.rva); return std::string(b); }() + " are not build 334925's");
+                refuse(std::string("the bytes of ") + pin.name + " at +0x" + [&] { char b[16]; std::snprintf(b, sizeof(b), "%X", pin.rva); return std::string(b); }() + " are not build 337337's");
                 return;
             }
         }
@@ -11773,8 +11801,8 @@ void tick(bool want, const char* reason) {
         }
         g_installed = true;
         g_refusalLast.clear();
-        Log::get().note("prompt anchor (F87p): slots +0x48/+0x50/+0x60 hooked, bytes verified (%u pins; vtable EliteDangerous64.exe+0x520B2E8 slots -> counting trampolines; getter calls "
-                        "+0x1AA9A8F, +0x1A9E13D, +0x1AA4AD8 -> read-only stubs); nothing is written to the game's data", f87::kPinCount);
+        Log::get().note("prompt anchor (F87p): slots +0x48/+0x50/+0x60 hooked, bytes verified (%u pins; vtable EliteDangerous64.exe+0x52BC358 slots -> counting trampolines; getter calls "
+                        "+0x1AE806F, +0x1ADC71D, +0x1AE30B8 -> read-only stubs); nothing is written to the game's data", f87::kPinCount);
         return;
     }
     if (!g_installed) return;
@@ -12081,7 +12109,7 @@ bool f86CarryBegin(uintptr_t amc) noexcept {
     cs.nPresent = 0;
     cs.outOfScope = !g_pinScope.load(std::memory_order_relaxed);
     uint8_t flags = 0;
-    if (cs.outOfScope || !guardedRead(amc + bodyrec::kFlags, &flags, 1) || !(flags & 4)) {
+    if (cs.outOfScope || !guardedRead(amc + bodyrec::kFlags, &flags, 1) || !(flags & bodyrec::kFlagShift)) {
         for (auto& row : cs.g)
             for (F86Rec& r : row) r.present = false;
         return true;   // End counts it (out of the pin's scope: the records are not even read)
@@ -12224,7 +12252,7 @@ void f86CarryEnd(uintptr_t amc) noexcept {
 uint64_t __fastcall bodyShiftHooked(uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t s5, uint64_t s6, uint64_t s7, uint64_t s8) {
     const F35Fn original = reinterpret_cast<F35Fn>(g_bodyShift.original);
     if (!original) return 0;
-    f85JobBegin(static_cast<uintptr_t>(a1));   // F85a: the 0x4C86270 calls made inside this job leave their record pointers
+    f85JobBegin(static_cast<uintptr_t>(a1));   // F85a: the 0x4D33990 calls made inside this job leave their record pointers
     const uint64_t r = original(a1, a2, a3, a4, s5, s6, s7, s8);
     g_bodyCalls.fetch_add(1, std::memory_order_relaxed);
     const bool local = a1 && a1 == localAmcPointer();
@@ -12347,7 +12375,7 @@ struct AdsSightWin {
     double opticYawSum = 0.0, opticPitchSum = 0.0, opticRootNdcSum[3][2] = {}, opticP14NdcSum[3][2] = {};
     uint32_t opticRootNdcN[3] = {}, opticP14NdcN[3] = {};
 };
-// F66e: each eye's scene rows (cb1 270..273 and row 275 of the first main-scene pass) as the render thread took them (worldDraw, g_cpuWorld),
+// F66e: each eye's scene rows (cb1 269..272 and row 274 of the first main-scene pass) as the render thread took them (worldDraw, g_cpuWorld),
 // published for the frame thread's sight check. A seqlock per eye; the reader never waits.
 struct EyeRowsPub {
     std::atomic<uint32_t> seq{0};
@@ -13799,7 +13827,7 @@ void f59bFromMatrix(const EyeSample& last, EyeSample& s) noexcept {
 // +5 deg 1 s, rest 1 s, pitch +5 deg about the head's right axis 1 s, rest 1 s, repeating); otherwise zero is published, so the runtime turns
 // the origin back. At each step's start the step that just ended is measured as F40's calibrate is: each source's mean orientation over the
 // step's last 0.5 s against the 0.5 s before it began. The sources: the camera C (the list-B view the P2 hook samples, g_worldC: F7/F31's
-// read; rows 0..2 as right, up, forward), the scene rows cb1 270..273 (the engine-motion source camera's, as the watch last saw them written),
+// read; rows 0..2 as right, up, forward), the scene rows cb1 269..272 (the engine-motion source camera's, as the watch last saw them written),
 // and the runtime's render head (seated). No game memory is read here: every input is a copy EDVR's hooks already took under their guards.
 struct RotCalSample {
     uint64_t t = 0;
@@ -13863,7 +13891,7 @@ void rotCalMeasure(int step, uint64_t now) noexcept {
     fmt(cTxt, sizeof(cTxt), okC, cy, cp, cb.n, ca.n);
     fmt(wTxt, sizeof(wTxt), okW, wy, wp, wb.n, wa.n);
     fmt(hTxt, sizeof(hTxt), okH, hy, hp, hb.n, ha.n);
-    Log::get().note("native on foot rot calibrate (F61): step %s (commanded seated yaw %.1f -> %.1f, pitch %.1f -> %.1f deg): camera C %s; cb1 270..273 %s; "
+    Log::get().note("native on foot rot calibrate (F61): step %s (commanded seated yaw %.1f -> %.1f, pitch %.1f -> %.1f deg): camera C %s; cb1 269..272 %s; "
                     "render head %s; head's own motion (render + the command's change) dyaw %+.2f dpitch %+.2f deg; frames %llu, missing C %llu, "
                     "cb1 %llu, render %llu (the runtime's applies and head yaw: its rot_calibrate_runtime trace lines)",
                     nofoot::rotCalStepName(step), prevY, cmdY, prevP, cmdP, cTxt, wTxt, hTxt, hy + (cmdY - prevY), hp + (cmdP - prevP),
@@ -13885,7 +13913,7 @@ void rotCalMeasure(int step, uint64_t now) noexcept {
     Log::get().note("native on foot rot calibrate (F61): %s step: rotation reaches the game camera: %s; gain %.2f; sign %s (camera from %s %+.2f deg%s, "
                     "render head %+.2f deg, head's own motion %+.2f deg, residual %+.2f deg, commanded %+.1f deg; sign -: the camera turned with the "
                     "reported head, against the seated rotation)",
-                    what, v.reaches ? "yes" : "no", v.gain, v.sign > 0 ? "+" : v.sign < 0 ? "-" : "0", okW ? "cb1 270..273" : "C", cam, cAlt,
+                    what, v.reaches ? "yes" : "no", v.gain, v.sign > 0 ? "+" : v.sign < 0 ? "-" : "0", okW ? "cb1 269..272" : "C", cam, cAlt,
                     yaw ? hy : hp, v.headDeg, v.residualDeg, cmd);
 }
 
@@ -13897,6 +13925,7 @@ void rotCalTick(uint64_t now) noexcept {
             nativeFrameSetRotCalibrate(0.0f, 0.0f);   // the runtime turns the seated origin back to no calibration rotation
             g_rcPublished = false;
         }
+        g_f61RigActive.store(false, std::memory_order_release);
         if (g_rcT0 != 0) {
             Log::get().note("native on foot rot calibrate (F61): stopped (%s); zero rotation published", key ? "native stereo on foot ended" : "the key is off");
             rcReset();
@@ -13911,7 +13940,7 @@ void rotCalTick(uint64_t now) noexcept {
                         "up, each source in its own axes; a seated rotation of +a turns the reported head by -a");
     }
     const int step = nofoot::rotCalStep(now - g_rcT0);
-    // This frame's sample: C (fresh within 500 ms), cb1 rows 270..273 (named this or the last two present frames), the render head.
+    // This frame's sample: C (fresh within 500 ms), cb1 rows 269..272 (named this or the last two present frames), the render head.
     RotCalSample& s = g_rcRing[g_rcHead];
     s = RotCalSample{};
     s.t = now;
@@ -13966,6 +13995,7 @@ void rotCalTick(uint64_t now) noexcept {
     const double kRad = 3.14159265358979323846 / 180.0;
     nativeFrameSetRotCalibrate(static_cast<float>(yawDeg * kRad), static_cast<float>(pitchDeg * kRad));
     g_rcPublished = true;
+    g_f61RigActive.store(true, std::memory_order_release);
 }
 
 // ---- F65a: the reach limit (frame thread) -------------------------------------------------------------------------------------------
@@ -14095,6 +14125,7 @@ void f65ReachLimit(uint64_t now, double dt, bool full3P, const AlignRun& a, cons
 // native stereo on foot), the game's armed flag for the hook, and the 1 s line (f67cPinLine, with the hook's statistics, defined after them).
 void f67cPinLine(uint64_t now, bool scope) noexcept;
 void f138Line(uint64_t now) noexcept;   // F138: the pitched view's 1 s and 10 s lines (defined after the pin's statistics, beside f67cPinLine)
+void f175FlushPending(uint64_t now) noexcept;   // #199: flush a partial F175 summary before a frame-thread reset
 // ---- F65c: the pre-bend neck (the hook publishes, the body align reads) ---------------------------------------------------------------
 // The Animate post-hook publishes the neck 34 and the head 44 (model space = body axes, as the census reads them) as they stand after stage 0
 // and before the bend, the square-up and the arm writes (the freeze's matrix where it wrote), with its sequence and ms; read with two tries.
@@ -15072,9 +15103,8 @@ std::atomic<float> g_f107NearestM{0.0f}, g_f107FarthestM{0.0f};
 std::atomic<uint64_t> g_f107LastMs{0};
 std::atomic<uint32_t> g_f107ShopCalls{0}, g_f107DistanceCalls{0};   // F209: this episode's calls refused with a buy screen open / with the camera over kOnCommanderM (one call can be both)
 std::atomic<uint8_t> g_f107Began{0};   // F209: what made the episode's first call away: bit 0 the shop screen, bit 1 the distance test
-uint32_t g_f107EpisodesLogged = 0;
-bool g_f107AwayLogged = false;
-uint64_t g_f107LeftMs = 0;
+nofoot::f107::EventQueue g_f107Events;   // #175: immutable edge snapshots from pinStage0 to f107Tick
+nofoot::f107::LogState g_f107LogState;
 shop::Pacer g_shopSecondPacer;   // F209: the once-a-second line (frame thread)
 // F209: while a buy screen is open, the kiosk session runs or the UI state machine is in a vendor state: one line a second with the game's flag bytes and F107's state (the frame thread's;
 // the hooks' own event lines are written by native_on_foot_hooks.cpp's frame boundary). Silent when none of them is set, or when the shop hooks are not armed.
@@ -15089,33 +15119,52 @@ void shopSecondLine(uint64_t now, bool away, uint32_t episodes) noexcept {
     Log::get().note("%s", line);
 }
 bool f107Tick(uint64_t now) noexcept {
-    const uint64_t last = g_f107LastMs.load(std::memory_order_relaxed);
-    // F208: an open episode is over only when the hook says so (the camera stayed on the commander for the hold) or has not reported for kAwayStaleMs; the hook reports on every call of an open
-    // episode, so a camera that alternates between far and near never ages, and a short stale report alone (the old 250 ms) ends nothing
-    const bool away = nofoot::f107::awayNow(g_f107AwayNow.load(std::memory_order_acquire), last, now);
-    const uint32_t episodes = g_f107Episodes.load(std::memory_order_relaxed);
-    if (away && (!g_f107AwayLogged || episodes != g_f107EpisodesLogged)) {
-        g_f107AwayLogged = true;
-        g_f107EpisodesLogged = episodes;
-        g_f107LeftMs = now;
+    auto logLeft = [](const nofoot::f107::EpisodeStart& s) noexcept {
         // F208b / F209: the test that made the camera away is named: the Pioneer Supplies buy screen's own open flag ("the shop screen", at any distance), the distance from the neck, or both
-        const uint8_t began = g_f107Began.load(std::memory_order_relaxed);
-        const bool byShop = (began & 1u) != 0, byDistance = (began & 2u) != 0 || !byShop;
+        const bool byShop = s.byShop;
+        const bool byDistance = s.byDistance || !byShop;
         Log::get().note("native on foot camera away (F107): the game's camera left the commander (episode %u): %.1f m from the neck, %s the %.1f m a commander's "
                         "eye can be%s (away by: the %s); the body pin, the neck reference and the standing calibration take nothing from it, and the neck reference's raise ramps out "
                         "(the view is the game's own camera); the episode ends after the camera has stayed on the commander for %.1f s%s",
-                        episodes, static_cast<double>(g_f107FarthestM.load(std::memory_order_relaxed)), byDistance ? "over" : "within", nofoot::f107::kOnCommanderM,
+                        s.episode, s.distanceM, byDistance ? "over" : "within", nofoot::f107::kOnCommanderM,
                         byShop ? (byDistance ? ", and a buy screen is open" : ", but a buy screen is open") : "",
-                        byShop ? (byDistance ? "shop screen and the distance test" : "shop screen") : "distance test", static_cast<double>(g_f107HoldS.load(std::memory_order_relaxed)),
-                        g_f107Rejoins.load(std::memory_order_relaxed) ? " (doubled: it began again within 3 s of an end)" : "");
-    } else if (!away && g_f107AwayLogged) {
-        g_f107AwayLogged = false;
+                        byShop ? (byDistance ? "shop screen and the distance test" : "shop screen") : "distance test", s.holdS,
+                        s.rejoins ? " (doubled: it began again within 3 s of an end)" : "");
+    };
+    auto logEnded = [](const nofoot::f107::EpisodeEnd& e) noexcept {
         Log::get().note("native on foot camera away (F107): the episode ended after %.1f s (episode %u): %u pinned calls refused, the camera "
                         "%.1f to %.1f m from the neck, not a number in %u, back near and gone again within the %.1f s hold %u times (rejoins in a row %u); the neck reference takes its target from the next settled stance (calls held by the shop screen %u, by the distance test %u)",
-                        static_cast<double>(now - g_f107LeftMs) * 1e-3, episodes, g_f107Calls.load(std::memory_order_relaxed),
-                        static_cast<double>(g_f107NearestM.load(std::memory_order_relaxed)), static_cast<double>(g_f107FarthestM.load(std::memory_order_relaxed)),
-                        g_f107NotNumber.load(std::memory_order_relaxed), static_cast<double>(g_f107HoldS.load(std::memory_order_relaxed)), g_f107Alternations.load(std::memory_order_relaxed),
-                        g_f107Rejoins.load(std::memory_order_relaxed), g_f107ShopCalls.load(std::memory_order_relaxed), g_f107DistanceCalls.load(std::memory_order_relaxed));
+                        e.durationS, e.episode, e.calls, e.nearestM, e.farthestM, e.notNumber, e.holdS, e.alternations,
+                        e.rejoins, e.shopCalls, e.distanceCalls);
+    };
+    const uint64_t last = g_f107LastMs.load(std::memory_order_relaxed);
+    // F208: the hook reports every call of an open episode (near ones too), so a flapping camera never ages.
+    const bool away = nofoot::f107::awayNow(g_f107AwayNow.load(std::memory_order_acquire), last, now);
+    const uint32_t episodes = g_f107Episodes.load(std::memory_order_relaxed);
+    // A queued end takes precedence over a timeout. A left read for the first
+    // time here may be newer than the sampled functional state.
+    const bool mayCloseStale = !away && g_f107LogState.isOpen(episodes);
+    g_f107LogState.drainEvents(g_f107Events, now, logLeft, logEnded);
+    if (mayCloseStale && g_f107LogState.isOpen(episodes)) {
+        nofoot::f107::EpisodeEnd end;
+        end.episode = episodes;
+        end.calls = g_f107Calls.load(std::memory_order_relaxed);
+        end.notNumber = g_f107NotNumber.load(std::memory_order_relaxed);
+        end.alternations = g_f107Alternations.load(std::memory_order_relaxed);
+        end.rejoins = g_f107Rejoins.load(std::memory_order_relaxed);
+        end.shopCalls = g_f107ShopCalls.load(std::memory_order_relaxed);
+        end.distanceCalls = g_f107DistanceCalls.load(std::memory_order_relaxed);
+        end.holdS = g_f107HoldS.load(std::memory_order_relaxed);
+        end.nearestM = g_f107NearestM.load(std::memory_order_relaxed);
+        end.farthestM = g_f107FarthestM.load(std::memory_order_relaxed);
+        g_f107LogState.closeStale(now, last, end, logEnded);
+    }
+    static uint32_t lastDropped = 0;
+    const uint32_t dropped = g_f107Events.dropped();
+    if (dropped != lastDropped) {
+        Log::get().note("native on foot camera away (F107): event queue overflow dropped %u edge(s) (%u total)",
+                        dropped - lastDropped, dropped);
+        lastDropped = dropped;
     }
     shopSecondLine(now, away, episodes);   // F209
     return away;
@@ -15381,7 +15430,9 @@ void f115Exit(uint64_t now, bool fromPanels) noexcept {
     adsPublishPitch();
     g_adsLock[0] = g_adsLock[1] = g_adsLock[2] = 0.0;
     nativeFrameSetRotCalibrate(0.0f, 0.0f);
+    g_f61RigActive.store(false, std::memory_order_release);
     eyeshare::publish(0.0f, now);
+    f175FlushPending(now);   // #199: emit any accumulated partial F175 view-roll window before reset clears it
     f115TermsZero();
     // Published now: the zero alignment under its own serial (the hold's input finds it by the pose's reported serial), the zero ADS shift.
     g_eyeAlignPub[0] = g_eyeAlignPub[1] = g_eyeAlignPub[2] = 0.0;
@@ -16469,46 +16520,46 @@ void installBodyShiftOnce() {
     size_t stolen = 0;
     std::string why;
     if (installF9ProbeInto(g_bodyShift, spec, base, &stolen, &why))
-        Log::get().note("native on foot body shift: installed at EliteDangerous64.exe+0x3DA4A00, stolen=%zu bytes, prologue %zu bytes verified (post-hook: "
+        Log::get().note("native on foot body shift: installed at EliteDangerous64.exe+0x3E2DE60, stolen=%zu bytes, prologue %zu bytes verified (post-hook: "
                         "the local third-person AMC's render records, only in body mode)", stolen, sizeof(kBodyShiftPrologue));
     else
-        Log::get().note("native on foot body shift: NOT installed at EliteDangerous64.exe+0x3DA4A00 -- %s. The body mode is off; the game was not touched.",
+        Log::get().note("native on foot body shift: NOT installed at EliteDangerous64.exe+0x3E2DE60 -- %s. The body mode is off; the game was not touched.",
                         why.c_str());
 }
 
 // ---- F54 (TEMPORARY): the held weapon, the MotionGraphModelComponent records ----------------------------------------------------------
-// The static RE (build 332841, the same code in 334925): the held weapon is most likely a MotionGraphModelComponent (MGMC). Its submit job 0x43F0500 (reached only
-// through the thunk 0x43BA64A; rcx = the MGMC) skips an object whose view mask [obj+0x380] is zero, else writes ONE 0x150-byte record at
+// The static RE (build 332841, the same code in 334925): the held weapon is most likely a MotionGraphModelComponent (MGMC). Its submit job 0x447B4A0 (reached only
+// through the thunk 0x44455EA; rcx = the MGMC) skips an object whose view mask [obj+0x380] is zero, else writes ONE 0x150-byte record at
 // obj+0x230, its position at obj+0x240..0x248 and a copy at obj+0x354..0x35C, rewritten from the instance's matrix every run (an add after
-// the job is not cumulative), and hands the record's pointer to 0x4C86270, which the renderer reads later (deferred, as the AMC's 0x3DA4A00).
+// the job is not cumulative), and hands the record's pointer to 0x4D33990, which the renderer reads later (deferred, as the AMC's 0x3E2DE60).
 // The viewmodel byte is obj+0x1C8. MEASURE (always on in VR, read only; lines once a second while native stereo is on foot): a post-hook on
 // the job tables each MGMC with a non-zero mask (pointer, the byte, the mask, the record position, its distance to the FP and 3P handAttach
-// joints); a pre-hook on 0x4C86270 tallies its callers by return address (the AMC's excluded) with the record nearest an FP handAttach joint.
+// joints); a pre-hook on 0x4D33990 tallies its callers by return address (the AMC's excluded) with the record nearest an FP handAttach joint.
 // (F66: the shift of the local FP weapon with the FP raise, fix.native_on_foot_body_raise_fp, is gone: the hooks only measure.)
 // Inside both hooks: no allocation, logging or locks (one try-flag that skips, never waits); every read and write under SEH. The frame thread
 // publishes the joints (seqlock) and drains the counters and tables once a second.
 namespace f54 {
-constexpr uintptr_t kMgmcRva = 0x43F0500;
+constexpr uintptr_t kMgmcRva = 0x447B4A0;
 const uint8_t kMgmcPrologue[35] = {0x48, 0x8B, 0xC4, 0x48, 0x89, 0x70, 0x20, 0x57, 0x48, 0x81, 0xEC, 0xC0, 0x00, 0x00, 0x00, 0x48, 0x8D, 0xB1,
                                    0x80, 0x03, 0x00, 0x00, 0x48, 0x8B, 0xF9, 0x48, 0x83, 0x3E, 0x00, 0x0F, 0x84, 0xE9, 0x03, 0x00, 0x00};
 constexpr size_t kMgmcStolen = 8;   // mov rax,rsp; mov [rax+0x20],rsi; push rdi (no RIP-relative operand; the relay enters before they run)
-constexpr uintptr_t kRecRva = 0x4C86270;
+constexpr uintptr_t kRecRva = 0x4D33990;
 const uint8_t kRecPrologue[24] = {0x4C, 0x8B, 0xDC, 0x4D, 0x89, 0x4B, 0x20, 0x4D, 0x89, 0x43, 0x18, 0x55,
                                   0x56, 0x57, 0x41, 0x55, 0x41, 0x56, 0x41, 0x57, 0x48, 0x83, 0xEC, 0x68};
 constexpr size_t kRecStolen = 7;    // mov r11,rsp; mov [r11+0x20],r9
 constexpr uintptr_t kOffViewFlag = 0x1C8, kOffPos = 0x240, kOffPosCopy = 0x354, kOffMask = 0x380;
-constexpr uintptr_t kRecPosInRecord = 0x10;   // a record's position (every 0x4C86270 caller's records share the AMC layout)
-constexpr uint32_t kRetAmc = 0x3DA4E62;
-constexpr uint32_t kRecScanCap = 256;           // records scanned per 0x4C86270 call for the nearest to the FP hand
+constexpr uintptr_t kRecPosInRecord = 0x10;   // a record's position (every 0x4D33990 caller's records share the AMC layout)
+constexpr uint32_t kRetAmc = 0x3E2E2C2;
+constexpr uint32_t kRecScanCap = 256;           // records scanned per 0x4D33990 call for the nearest to the FP hand
 constexpr uint32_t kNoBest = 0xFFFFFFFFu;
 struct KnownCaller {
     uint32_t ret;
     const char* name;
 };
-// The 0x4C86270 call sites the RE found (E8 calls: the return address is the call plus 5).
-const KnownCaller kKnown[] = {{0x3DA4E62, "AMC"},           {0x43F0904, "MGMC"},           {0x4350535, "GUI mesh"},
-                              {0x23C9649, "root 0x23C9460"}, {0x31EECE0, "root 0x31EEB50"}, {0x37320F1, "root 0x3731BE0"},
-                              {0x3C9EB73, "root 0x3C9E380"}, {0x3E78B8D, "root 0x3E789C0"}};
+// The 0x4D33990 call sites the RE found (E8 calls: the return address is the call plus 5).
+const KnownCaller kKnown[] = {{0x3E2E2C2, "AMC"},           {0x447B8A4, "MGMC"},           {0x43DB155, "GUI mesh"},
+                              {0x240BD89, "root 0x240BBA0"}, {0x3250AC0, "root 0x3250930"}, {0x379F851, "root 0x379F340"},
+                              {0x3D27FD3, "root 0x3D277E0"}, {0x3F0214D, "root 0x3F01F80"}};
 const char* knownName(uint32_t rva) noexcept {
     for (const KnownCaller& k : kKnown)
         if (k.ret == rva) return k.name;
@@ -16612,7 +16663,7 @@ void mgmcAfterSubmit(uint64_t obj) noexcept {
     s->calls.fetch_add(1, std::memory_order_relaxed);
 }
 
-// The 0x4C86270 callers, by return address (image RVA; 0xFFFFFFFF outside the image). The nearest record's details are written under a try-flag.
+// The 0x4D33990 callers, by return address (image RVA; 0xFFFFFFFF outside the image). The nearest record's details are written under a try-flag.
 constexpr uint32_t kCallers = 32;
 struct CallerSlot {
     std::atomic<uint32_t> rva{0};   // 0 = free
@@ -16725,10 +16776,10 @@ void installOnce() noexcept {
                             reinterpret_cast<void*>(&mgmcSubmitHooked), "F54 MGMC submit"};
     if (installF9ProbeInto(g_mgmcHook, mspec, base, &stolen, &why)) {
         g_armedMgmc = true;
-        Log::get().note("native on foot weapon (F54): MGMC submit post-hook installed at EliteDangerous64.exe+0x43F0500, stolen=%zu bytes, prologue %zu "
+        Log::get().note("native on foot weapon (F54): MGMC submit post-hook installed at EliteDangerous64.exe+0x447B4A0, stolen=%zu bytes, prologue %zu "
                         "bytes verified (measures every MGMC with a non-zero mask; read only)", stolen, sizeof(kMgmcPrologue));
     } else {
-        Log::get().note("native on foot weapon (F54): MGMC submit post-hook NOT installed at EliteDangerous64.exe+0x43F0500 -- %s. The weapon is "
+        Log::get().note("native on foot weapon (F54): MGMC submit post-hook NOT installed at EliteDangerous64.exe+0x447B4A0 -- %s. The weapon is "
                         "not measured; the game was not touched.", why.c_str());
     }
     why.clear();
@@ -16737,10 +16788,10 @@ void installOnce() noexcept {
                             reinterpret_cast<void*>(&recSubmitHooked), "F54 record submit"};
     if (installF9ProbeInto(g_recHook, rspec, base, &stolen, &why)) {
         g_armedRec = true;
-        Log::get().note("native on foot weapon (F54): record submit pre-hook installed at EliteDangerous64.exe+0x4C86270, stolen=%zu bytes, prologue %zu "
-                        "bytes verified (read only: its callers by return address, the AMC's +0x3DA4E62 excluded)", stolen, sizeof(kRecPrologue));
+        Log::get().note("native on foot weapon (F54): record submit pre-hook installed at EliteDangerous64.exe+0x4D33990, stolen=%zu bytes, prologue %zu "
+                        "bytes verified (read only: its callers by return address, the AMC's +0x3E2E2C2 excluded)", stolen, sizeof(kRecPrologue));
     } else {
-        Log::get().note("native on foot weapon (F54): record submit pre-hook NOT installed at EliteDangerous64.exe+0x4C86270 -- %s. The game was not "
+        Log::get().note("native on foot weapon (F54): record submit pre-hook NOT installed at EliteDangerous64.exe+0x4D33990 -- %s. The game was not "
                         "touched.", why.c_str());
     }
 }
@@ -16955,7 +17006,7 @@ void tick(uint64_t now) noexcept {
     }
     if (nRows > kRowLines)
         Log::get().note("native on foot weapon (F54): %u more MGMCs with mask != 0 not listed (farther from the hands)", nRows - kRowLines);
-    Log::get().note("native on foot weapon (F54): 0x4C86270 calls %llu this second: AMC (+0x3DA4E62, excluded) %llu, %u other callers%s",
+    Log::get().note("native on foot weapon (F54): 0x4D33990 calls %llu this second: AMC (+0x3E2E2C2, excluded) %llu, %u other callers%s",
                     static_cast<unsigned long long>(recCalls), static_cast<unsigned long long>(amcCalls), nCallers,
                     callerFull ? " (some calls lost: the caller table is full)" : "");
     for (uint32_t i = 0; i < nCallers; ++i) {
@@ -16975,13 +17026,13 @@ void tick(uint64_t now) noexcept {
 }  // namespace f54
 
 // ---- F49 (TEMPORARY): the pose freeze: the frAnim Animate post-hook---------------------------------------------------------------
-// The Animate handler 0x741620 (vtable 0x51113B0 slot +8; rcx unused, rdx = the job; job[0] = the evaluator X) runs on frAnim worker threads.
+// The Animate handler 0x7444E0 (vtable 0x51C0060 slot +8; rcx unused, rdx = the job; job[0] = the evaluator X) runs on frAnim worker threads.
 // After the original returns, for the local avatar's X only (pfz::g_localX, the census's plan): the output span ([job+0x28] when [X+0x210] is 0,
-// else [[X+0x1F0]+0xA0] when count-1 < [[X+0x1F0]+0xE0]; 0x43FE420 is never called), the frozen set's rest chain anchored at the hips' animated
+// else [[X+0x1F0]+0xA0] when count-1 < [[X+0x1F0]+0xE0]; 0x44893C0 is never called), the frozen set's rest chain anchored at the hips' animated
 // matrix, the probe's statistics and the span snapshot; with the key on and the frame thread's weight above 0, the frozen set's matrices are
 // written (blended toward the rest chain). Inside the hook: no allocation, no logging, no locks (one try-flag that skips, never waits), every read
 // and write under SEH. The frame thread names each failure once and prints the statistics every 5 s.
-constexpr uintptr_t kPfzAnimateRva = 0x741620;
+constexpr uintptr_t kPfzAnimateRva = 0x7444E0;
 const uint8_t kPfzAnimatePrologue[15] = {0x48, 0x83, 0xEC, 0x38, 0x4C, 0x8B, 0xD2, 0x48, 0x83, 0xC2, 0x08, 0x49, 0x8B, 0x42, 0x38};
 constexpr size_t kPfzAnimateStolen = 7;   // sub rsp,0x38; mov r10,rdx (no RIP-relative operand)
 F9Probe g_pfzHook;
@@ -18020,7 +18071,8 @@ bool pinStage0(const pfz::ArmPlan& pl, const PfzSpan& sp, bool froze, uint64_t n
         {   // F107: the game's camera away from the commander (a terminal's or a screen's own camera): the pin, the neck reference and the standing calibration
             // take nothing from this call (native_on_foot_f107.h); the edges and the episode go to the frame thread, which logs them
             const double eyeNeckM = nofoot::f107::eyeNeckDistance(E, N0);
-            g_f107Away.step(eyeNeckM, static_cast<double>(f30QpcUs(in.qpc)) * 1e-6, nativeOnFootShopOpen());   // F209: a Pioneer Supplies buy screen open holds the camera away at any distance; F228, F234: so does a Livery screen or the loadout browser
+            // F209, F228, F234: Pioneer Supplies buy screens, Livery screens and the loadout browser hold the camera away at any distance.
+            g_f107Away.step(eyeNeckM, static_cast<double>(f30QpcUs(in.qpc)) * 1e-6, nativeOnFootShopOpen(), &g_f107Events);
             if (g_f107Away.away) {
                 refusal = kPinRefCameraAway;
                 g_f107ShopCalls.store(g_f107Away.shopCalls, std::memory_order_relaxed);
@@ -18580,6 +18632,7 @@ bool pinStage0(const pfz::ArmPlan& pl, const PfzSpan& sp, bool froze, uint64_t n
                     f175::Sample fs;
                     fs.mode = g_ltaDrop.load(std::memory_order_relaxed) ? 1 : 0;
                     fs.item = armed ? 1 : 0;
+                    fs.f61On = in.f61On;
                     const double worldUp[3] = {0.0, 1.0, 0.0};
                     double viewRoll = 0.0, headRoll = 0.0, viewElev = 0.0, headElev = 0.0;
                     if (f175::viewRoll(fwdM, upM, worldUp, &viewRoll) && f175::localRoll(in.local, &headRoll)) {
@@ -24326,11 +24379,11 @@ void pfzInstallOnce() {
     std::string why;
     if (installF9ProbeInto(g_pfzHook, spec, base, &stolen, &why)) {
         g_pfzArmed = true;
-        Log::get().note("native on foot pose freeze: Animate post-hook installed at EliteDangerous64.exe+0x741620, stolen=%zu bytes, prologue %zu bytes "
+        Log::get().note("native on foot pose freeze: Animate post-hook installed at EliteDangerous64.exe+0x7444E0, stolen=%zu bytes, prologue %zu bytes "
                         "verified (the local avatar's X only; writes only with fix.native_on_foot_pose_freeze = on or the arm IK; F55: the FP X's snapshot "
                         "for the arm IK)", stolen, sizeof(kPfzAnimatePrologue));
     } else {
-        Log::get().note("native on foot pose freeze: NOT installed at EliteDangerous64.exe+0x741620 -- %s. The game was not touched.", why.c_str());
+        Log::get().note("native on foot pose freeze: NOT installed at EliteDangerous64.exe+0x7444E0 -- %s. The game was not touched.", why.c_str());
     }
 }
 
@@ -25943,16 +25996,16 @@ void f67cPinLine(uint64_t now, bool scope) noexcept {
                         g_pinEyeCal.e[0], g_pinEyeCal.e[1], g_pinEyeCal.e[2], g_pinEyeCal.axes.fSign < 0.0 ? "-" : "+", g_pinEyeCal.axes.fAxis,
                         g_pinEyeCal.axes.uSign < 0.0 ? "-" : "+", g_pinEyeCal.axes.uAxis, nofoot::kPinEyeCalFrames, g_pinEyeCal.headY);
     F125PinWindow& pending = g_f125Pin;
+    // Issue #199: F94a/F95a/F97a/F179b already separate standing/moving/crouching/ADS into their own bins,
+    // so stance and ADS changes do not invalidate the 10 s pin summary window.
     uint64_t rawContext = nofoot::logwin::sigMix(g_cfgGeneration, g_heldItemSerial.load(std::memory_order_relaxed));
-    rawContext = nofoot::logwin::sigMix(rawContext, static_cast<uint32_t>(g_f119StancePub.load(std::memory_order_relaxed)));
     rawContext = nofoot::logwin::sigMix(rawContext, (scope ? 1u : 0u) | (nofoot::logwin::detail() ? 2u : 0u) |
-        (g_standKeyOn.load(std::memory_order_relaxed) ? 4u : 0u) | ((journalAds() || g_adsState == kAdsActive) ? 8u : 0u));
+        (g_standKeyOn.load(std::memory_order_relaxed) ? 4u : 0u));
     g_f125PinContext.observe(rawContext);
-    const bool adsNow = journalAds() || g_adsState == kAdsActive;
     if (pending.seconds && (pending.scope != scope || pending.detail != nofoot::logwin::detail() ||
-        pending.serial != g_heldItemSerial.load(std::memory_order_relaxed) || pending.stance != g_f119StancePub.load(std::memory_order_relaxed) ||
+        pending.serial != g_heldItemSerial.load(std::memory_order_relaxed) ||
         pending.standKey != g_standKeyOn.load(std::memory_order_relaxed) || pending.eyeKey != g_f94EyeHeightCm.load(std::memory_order_relaxed) ||
-        pending.guardKey != g_neckGuardCm.load(std::memory_order_relaxed) || (pending.ads && !adsNow))) {
+        pending.guardKey != g_neckGuardCm.load(std::memory_order_relaxed))) {
         f125PinClose(); f125CpuClose();
     }
     if (g_f125Cpu.seconds && (g_f125Cpu.scope != scope || g_f125Cpu.detail != nofoot::logwin::detail())) f125CpuClose();
@@ -26091,7 +26144,7 @@ void f67cPinLine(uint64_t now, bool scope) noexcept {
                         static_cast<unsigned long long>(st.sqWhy[nofoot::kSquareWeaponBothVertical]),
                         static_cast<unsigned long long>(st.sqWhy[nofoot::kSquareWeaponBadYaw]));
     }
-    if (st.legSolves) {
+    if (sayPin && st.legSolves) {
         char leg[2][300];
         for (int k = 0; k < 2; ++k)
             std::snprintf(leg[k], sizeof(leg[k]),
@@ -26103,7 +26156,7 @@ void f67cPinLine(uint64_t now, bool scope) noexcept {
         Log::get().note("native on foot body pin (F67c): legs, %u solves: %s; %s; foot error max %.2f mm (about 0 when the solve held)", st.legSolves, leg[0], leg[1],
                         st.footErrMaxMm);
     }
-    if (st.reachWant) {
+    if (sayPin && st.reachWant) {
         const double n = static_cast<double>(st.pinned ? st.pinned : 1);
         Log::get().note("native on foot body pin (F67c): reach limit (armed): evaluated %u of %llu calls, active %u, infeasible %u; the correction (horizontal) "
                         "mean %.1f max %.1f cm; the horizontal move before the correction mean right %+.1f forward %+.1f, after %+.1f %+.1f cm",
@@ -26127,10 +26180,13 @@ void f67cPinLine(uint64_t now, bool scope) noexcept {
         g_f95Hud.frames = g_f95Hud.notStill = 0;
     }
     F125PinWindow& w = g_f125Pin;
-    uint32_t weightSig = fs.n && fs.wSum / fs.n >= 0.99 ? 1u : 0u;
+    namespace lp = nofoot::logpin;
+    constexpr int kWeightSlots = 1 + nofoot::f97::kBinN;
+    static_assert(kWeightSlots <= 16, "2 bits per weight slot fit in uint32_t");
+    uint32_t weightSig = lp::weightSlotPolarity(fs.n, fs.wSum);
     for (int i = 0; i < nofoot::f97::kBinN; ++i)
-        if (st.f97[i].n && st.f97[i].wSum / st.f97[i].n >= 0.99) weightSig |= 2u << i;
-    if (w.seconds && (mixedRawSecond || w.weightSig != weightSig)) f125PinClose();
+        weightSig |= lp::weightSlotPolarity(st.f97[i].n, st.f97[i].wSum) << (2 * (i + 1));
+    if (w.seconds && (mixedRawSecond || lp::weightPolarityConflict(w.weightSig, weightSig, kWeightSlots))) f125PinClose();
     if (!w.seconds) {
         w.serial = g_heldItemSerial.load(std::memory_order_relaxed);
         if (!opticItemRead(&w.serial, w.item) || !w.item[0]) std::snprintf(w.item, sizeof(w.item), "none");
@@ -26139,8 +26195,9 @@ void f67cPinLine(uint64_t now, bool scope) noexcept {
         w.scope = scope; w.detail = nofoot::logwin::detail(); w.standKey = g_standKeyOn.load(std::memory_order_relaxed);
         w.eyeKey = g_f94EyeHeightCm.load(std::memory_order_relaxed); w.ads = journalAds() || g_adsState == kAdsActive; w.weightSig = weightSig;
         w.guardKey = g_neckGuardCm.load(std::memory_order_relaxed);
+    } else {
+        w.weightSig = lp::weightPolarityMerge(w.weightSig, weightSig, kWeightSlots);
     }
-    namespace lp = nofoot::logpin;
     lp::pin(w.pin, st); lp::frame(w.frame, fs); lp::hud(w.hud, hud);
     for (int b = 0; b < 2; ++b) {
         const PinStats::F94Bin& n = st.f94[b];
@@ -26165,6 +26222,95 @@ void f67cPinLine(uint64_t now, bool scope) noexcept {
 // INSIDE test on the drawn eye and the settle's refusals. Every 10 s with data one line per mode and item class gives the 10 deg bins of the aim's pitch (calls, the camera's
 // sink, what EDVR carried up and forward, the head's own height since the stance): it tells a sink that follows the aim's pitch alone from one that grows with EDVR's carried
 // offsets. An item drawn splits the lines: the bins are by class (item none, or the item), the 1 s line names the item and says how many of the calls had it.
+uint64_t g_f175LineMs = 0;   // #199: F175's window on F125's 10 s diet (1 s in detail); frame thread only
+uint64_t g_f175TakeMs = 0;   // #199: timestamp of the last g_f175Box drain/reset so partial flushes record exact active ms
+bool g_f175F61Was = false;
+nofoot::f175::Window g_f175Acc;   // folded F175 snapshots so each [mode][item] counts its own active slices and measured ms
+uint32_t g_f175FlushSeq = 0;   // frame thread's identity shared by rows emitted in one flush (#199)
+
+uint32_t f175SliceMs(uint64_t& takeMs, uint64_t now, uint64_t fallbackStart = 0) noexcept {
+    const uint64_t ref = takeMs ? takeMs : fallbackStart;
+    takeMs = now;
+    if (ref == 0 || now <= ref) return 0u;
+    return static_cast<uint32_t>(std::min<uint64_t>(now - ref, 1000ull));
+}
+
+void f175EmitAcc(uint32_t secs175, bool edgeFlush = false) noexcept {
+    if (!g_f175Acc.any()) return;
+    const nofoot::f175::Window vw = g_f175Acc;
+    g_f175Acc.clear();
+    if (vw.anyFor(false)) {
+        const uint32_t maxA = vw.maxActiveFor(false);
+        const uint32_t span175 = std::max(secs175, maxA ? maxA : 1u);
+        const uint32_t flushId = ++g_f175FlushSeq;
+        for (int m = 0; m < 2; ++m)
+            for (int i = 0; i < 2; ++i) {
+                if (!vw.g[m][i].frames) continue;
+                char viewRoll[1200];
+                nofoot::f175::formatGroup(viewRoll, sizeof(viewRoll), span175, m, i, vw.g[m][i], false,
+                                          vw.modeActiveSecs[m], flushId, vw.modeActiveMs[m]);
+                Log::get().note("%s%s", viewRoll, edgeFlush ? " [edge flush]" : "");
+            }
+    }
+    if (vw.anyFor(true)) {
+        const uint32_t maxA = vw.maxActiveFor(true);
+        const uint32_t span175 = std::max(secs175, maxA ? maxA : 1u);
+        const uint32_t flushId = ++g_f175FlushSeq;
+        for (int m = 0; m < 2; ++m)
+            for (int i = 0; i < 2; ++i) {
+                if (!vw.gF61On[m][i].frames) continue;
+                char viewRoll[1200];
+                nofoot::f175::formatGroup(viewRoll, sizeof(viewRoll), span175, m, i, vw.gF61On[m][i], true,
+                                          vw.modeActiveSecsF61On[m], flushId, vw.modeActiveMsF61On[m]);
+                Log::get().note("%s%s", viewRoll, edgeFlush ? " [edge flush]" : "");
+            }
+    }
+}
+
+void f175FlushForF61Toggle(uint64_t now, bool /*prevF61*/, bool nextF61) noexcept {
+    // Called on the frame thread in readKey() BEFORE g_rotCalKey flips. Samples are also
+    // tagged per-frame with the active F61 rig state (PinIn::f61On -> Window::g / gF61On),
+    // so any in-flight animation-hook sample arriving after this drain still emits under its
+    // true F61 rig state rather than contaminating the post-toggle summary (#199).
+    if (!g_f175Box.clearPending.load(std::memory_order_relaxed)) {
+        nofoot::f175::Window vw;
+        for (int tries = 0; tries < 8; ++tries) {
+            if (g_f175Box.take(&vw)) {
+                const uint32_t sliceMs = f175SliceMs(g_f175TakeMs, now, g_f175LineMs);
+                if (vw.any()) g_f175Acc.mergeSlice(vw, sliceMs);
+                break;
+            }
+        }
+    }
+    const bool hadWindow = g_f175LineMs != 0;
+    if (g_f175Acc.any()) {
+        const uint32_t elapsed = hadWindow ? nofoot::logwin::flush(g_f175LineMs, now) : 1u;
+        f175EmitAcc(elapsed, true);
+    }
+    if (hadWindow) {
+        g_f175LineMs = now;
+        g_f175TakeMs = now;
+    }
+    g_f175F61Was = nextF61;
+}
+
+void f175FlushPending(uint64_t now) noexcept {
+    if (!g_f175Box.clearPending.load(std::memory_order_relaxed)) {
+        nofoot::f175::Window vw;
+        if (g_f175Box.take(&vw) && vw.any()) {
+            g_f175Acc.mergeSlice(vw, f175SliceMs(g_f175TakeMs, now, g_f175LineMs));
+        }
+    }
+    if (g_f175Acc.any()) {
+        const bool hadWindow = g_f175LineMs != 0;
+        const uint32_t elapsed = hadWindow ? nofoot::logwin::flush(g_f175LineMs, now) : 1u;
+        f175EmitAcc(elapsed, true);
+    }
+    g_f175LineMs = 0;
+    g_f175TakeMs = 0;
+    g_f175Box.clearPending.store(true, std::memory_order_relaxed);
+}
+
 void f138Line(uint64_t now) noexcept {
     namespace f138 = nofoot::f138;
     static uint64_t lineMs = 0, binMs = 0;
@@ -26173,6 +26319,7 @@ void f138Line(uint64_t now) noexcept {
     static f138::Group bins[2][2];   // [look to aim][item drawn], merged each second, printed and cleared every 10 s
     if (g_f138LineReset.exchange(false, std::memory_order_relaxed)) {
         lineMs = binMs = 0;
+        f175FlushPending(now);
         f193LineMs = 0;
         g_f214LineMs = 0;
         g_f214Box.clearPending.store(true, std::memory_order_relaxed);   // F214: nor the follow's
@@ -26198,12 +26345,14 @@ void f138Line(uint64_t now) noexcept {
             for (f138::Group& g : row) g = f138::Group{};
     }
     if (lineMs == 0) {
-        lineMs = binMs = now;
+        lineMs = binMs = g_f175LineMs = g_f175TakeMs = now;
+        g_f175F61Was = g_rotCalKey.load(std::memory_order_relaxed);
         return;
     }
     if (now - lineMs < 1000) return;
     f138::Window w;
     if (!g_f138Box.take(&w)) return;   // torn twice: the next second takes both
+    const uint64_t prevLineMs = lineMs;
     lineMs = now;
     // F171: the raise's carriage (nofoot::f171c, native_on_foot_f171c.h): the second's pairs of consecutive pin calls, per look mode and band of the aim's pitch. Said in any second with a pair,
     // pitched or level (the level band is the control); a second without one prints nothing.
@@ -26219,18 +26368,25 @@ void f138Line(uint64_t now) noexcept {
             Log::get().note("%s", carriage);
         }
     }
-    // F175 (measure only): the view's roll and pitch against the headset's, a line for each look mode and item with frames in the second; a second with none prints nothing.
+    // F175 (measure only): the view's roll and pitch against the headset's, on F125's 10 s summary window by default (1 s with log.on_foot_detail, flushed at F61 toggles).
+    // Take the 1 s hook box each tick and fold into g_f175Acc so each [mode][item] tracks how many seconds in the reporting interval had eligible frames.
+    // readKey() already flushes pre-toggle samples before g_rotCalKey changes; if f61On still differs here, flush the prior accumulator BEFORE merging vw so samples never mix across F61 states.
     {
         nofoot::f175::Window vw;
-        if (g_f175Box.take(&vw) && vw.any()) {
-            const bool f61On = g_rotCalKey.load(std::memory_order_relaxed);
-            for (int m = 0; m < 2; ++m)
-                for (int i = 0; i < 2; ++i) {
-                    if (!vw.g[m][i].frames) continue;
-                    char viewRoll[1200];
-                    nofoot::f175::formatGroup(viewRoll, sizeof(viewRoll), 1, m, i, vw.g[m][i], f61On);
-                    Log::get().note("%s", viewRoll);
-                }
+        const bool taken = g_f175Box.take(&vw);
+        const uint32_t sliceMs = taken ? f175SliceMs(g_f175TakeMs, now, g_f175LineMs ? g_f175LineMs : prevLineMs) : 0u;
+        const bool haveTick = taken && vw.any();
+        const bool f61On = g_rotCalKey.load(std::memory_order_relaxed);
+        const bool f61Flipped = g_f175LineMs != 0 && f61On != g_f175F61Was;
+        if (f61Flipped) {
+            const uint32_t secsPrev = nofoot::logwin::flush(g_f175LineMs, now);
+            f175EmitAcc(secsPrev, true);
+            g_f175LineMs = now;
+            g_f175F61Was = f61On;
+        }
+        if (haveTick) g_f175Acc.mergeSlice(vw, sliceMs);
+        if (const uint32_t secs175 = nofoot::logwin::window(g_f175LineMs, now)) {
+            if (g_f175Acc.any()) f175EmitAcc(secs175, false);
         }
     }
     // F193: the sights' neck height, one line for a window with calls in the sights with a weapon drawn: the rule that set it, the neck target against the camera's eye, the frame steps, the stops.
@@ -26238,13 +26394,14 @@ void f138Line(uint64_t now) noexcept {
     // log.on_foot_detail, and closed early when the press of the sights ends (the detail log is as it was).
     {
         const bool adsNow = g_adsState != kAdsIdle;
+        const bool f193Edge = f193Was && !adsNow && !nofoot::logwin::detail();
         const uint32_t secs193 = (f193Was && !adsNow && !nofoot::logwin::detail()) ? nofoot::logwin::flush(f193LineMs, now) : nofoot::logwin::window(f193LineMs, now);
         f193Was = adsNow;
         nofoot::f193::Window bw;
         if (secs193 && g_f193Box.take(&bw) && bw.any()) {
             char bodyLine[760];
             nofoot::f193::formatLine(bodyLine, sizeof(bodyLine), secs193, bw, static_cast<double>(g_f94EyeHeightCm.load(std::memory_order_relaxed)), g_f193Stops.load(std::memory_order_relaxed));
-            Log::get().note("%s", bodyLine);
+            Log::get().note("%s%s", bodyLine, f193Edge ? " [edge flush]" : "");
         }
     }
     // F214: the view follows the body while moving, one line for a window with pin calls (the hook's window accumulates until it is taken): every 10 s by default, every second with log.on_foot_detail
@@ -26374,7 +26531,7 @@ void f138Line(uint64_t now) noexcept {
                     nameItem();
                     item = itemName;
                 }
-                Log::get().note("native on foot pitched view (F138) 10 s bins (per 10 deg of aim pitch: calls, the camera's sink, EDVR carried up, forward, the head's own height "
+                Log::get().note("native on foot pitched view (F138) 10 s bins (per 10 deg of aim pitch: calls, the camera's sink, ED-UP carried up, forward, the head's own height "
                                 "since the stance; cm): %s, item %s: %s", m ? "look to aim" : "mouse look", item, body);
                 bins[m][i] = f138::Group{};
             }
@@ -26398,7 +26555,7 @@ void installEyeProbeOnce() {
     size_t stolen = 0;
     std::string why;
     if (installF9ProbeInto(g_eyeProbe, spec, base, &stolen, &why)) {
-        Log::get().note("native on foot eye vs body: hook installed at EliteDangerous64.exe+0x3DA58A0, stolen=%zu bytes, prologue 32 bytes verified "
+        Log::get().note("native on foot eye vs body: hook installed at EliteDangerous64.exe+0x3E2ED00, stolen=%zu bytes, prologue 32 bytes verified "
                         "(P1 reads only; F95c gives the local avatar's head parts the shadow-only class for the length of the game's call).", stolen);
     } else {
         Log::get().note("native on foot eye vs body: hook NOT installed -- %s. The game was not touched by it.", why.c_str());
@@ -26407,9 +26564,9 @@ void installEyeProbeOnce() {
 
 // ---- F141: the game's ADS sight point (since F143 the source of the ADS eye's shift), and the weapon readout's anchor ----------------------------------------------
 // native_on_foot_f141.h holds build 334925's addresses and the pure parts. Two hooks, installed once (VR, behind the identity check, with fix.native_on_foot on): the bend
-// 0x1908760 (HumanoidWeaponAiming's per-frame ADS bend; the detour reads the eye's aim dir, calls the game, then reads what the bend used: the eye matrix from
+// 0x1944170 (HumanoidWeaponAiming's per-frame ADS bend; the detour reads the eye's aim dir, calls the game, then reads what the bend used: the eye matrix from
 // memory where its getter points, and the ADS fraction, the sight handle's validity, its local position and the point transform through the same game calls
-// with the same arguments the bend makes) and the aim 0x19079E0 (the eye's aim dir at the shot, and the shot's world dir after it). Both only forward outside
+// with the same arguments the bend makes) and the aim 0x19433F0 (the eye's aim dir at the shot, and the shot's world dir after it). Both only forward outside
 // EDVR's ADS state (engaged or releasing, g_f141Want) and while native on foot is active. Every read is guardedRead, every call is under SEH with its target inside the game's
 // image; a fault drops the field and is counted, and the third fault inside one of the game's functions stands the hook down for the session (F147: a fault in game code may have
 // left a lock or a half-written cache behind, and the call was repeated every frame; the sight line then falls back to F139's table, one line says so). The point S is asked for
@@ -26586,7 +26743,7 @@ void f141AfterBend(uintptr_t act, uintptr_t ifaceIn, const float aimIn[4], bool 
         fault = fault || !s.in.wOk || !s.in.okRead;
         // F147: S only at an ADS fraction of 1.0 (the game fetches it no earlier), and not once a call has taken the hook down
         if (s.in.okRead && ok && s.in.wOk && s.in.w >= 1.0f && !g_f141Down.load(std::memory_order_relaxed)) {
-            // S = [act+0x68]->vt+0x38(out, 0x3176930(act+0x198, tmp)), the bend's own sequence; 16-byte aligned as the game's stack slots are
+            // S = [act+0x68]->vt+0x38(out, 0x31D8EB0(act+0x198, tmp)), the bend's own sequence; 16-byte aligned as the game's stack slots are
             alignas(16) float tmp[16] = {};
             alignas(16) float in4[4] = {};
             alignas(16) float out[16] = {};
@@ -27098,7 +27255,7 @@ void f141RawULog(const WeaponUiPartSample& row, const char* item) noexcept {
     g_f141RawUKeys[g_f141RawULines++] = static_cast<uint16_t>(row.nameId);
     char text[420];
     nofoot::f141::formatMat16(row.attachment, text, sizeof(text));
-    Log::get().note("native on foot readout anchor (F141): raw floats, part %u (line %u of at most %u), item %s: U = %s (the weapon UI getter's 16 floats at 0x1AB1960, in rows of "
+    Log::get().note("native on foot readout anchor (F141): raw floats, part %u (line %u of at most %u), item %s: U = %s (the weapon UI getter's 16 floats at 0x1AEFF40, in rows of "
                     "four; its position is row 3, lanes 12..14, if the RE note is right, or column 3, lanes 3, 7 and 11)",
                     static_cast<unsigned>(row.nameId), g_f141RawULines, kF141RawCap, item, text);
 }
@@ -27223,13 +27380,13 @@ void installF14ProbesOnce() {
     if (!g_base) g_base = base;
     static const uint8_t kLayoutPrologue[32] = {0x48, 0x89, 0x5C, 0x24, 0x20, 0x55, 0x56, 0x57, 0x48, 0x8B, 0xEC, 0x48, 0x83, 0xEC, 0x40, 0x48,
                                                0x8B, 0xF9, 0x0F, 0x29, 0x74, 0x24, 0x30, 0x48, 0x8B, 0x89, 0xB8, 0x01, 0x00, 0x00, 0x48, 0x8B};
-    const F9ProbeSpec spec{"native-on-foot-hud-layout", 0x1A10210, kLayoutPrologue, 32, 5, reinterpret_cast<void*>(&layoutHooked),
+    const F9ProbeSpec spec{"native-on-foot-hud-layout", 0x1A4C150, kLayoutPrologue, 32, 5, reinterpret_cast<void*>(&layoutHooked),
                            "P4 (HUD layout)"};
     size_t stolen = 0;
     std::string why;
     if (installF9ProbeInto(g_f14Layout, spec, base, &stolen, &why)) {
         g_f14LayoutArmed = true;
-        Log::get().note("native on foot hud layout: hook installed at EliteDangerous64.exe+0x1A10210, stolen=%zu bytes, prologue 32 bytes verified "
+        Log::get().note("native on foot hud layout: hook installed at EliteDangerous64.exe+0x1A4C150, stolen=%zu bytes, prologue 32 bytes verified "
                         "(read only; temporary).", stolen);
     } else {
         Log::get().note("native on foot hud layout: hook NOT installed -- %s. The game was not touched by it.", why.c_str());
@@ -27392,8 +27549,8 @@ void weaponUiTelemetryTick(uint64_t nowMs) {
 // body; other people draw with the same meshes). The stencil ref is read with OMGetDepthStencilState only for a draw that already matched
 // the hashes and the count -- a handful a frame -- because the binding shadow does not track it. The swap mirrors remlok_fix.cpp's
 // remlokScissorBegin/End: the game's state is cloned with one field changed, bound for the draw, and the game's own put back after it.
-constexpr uint64_t kBodyVsA = 0x9D800F45B12A6AACull, kBodyPsA = 0x194DD6A677084A74ull;   // the torso pieces at 13260, 30216, 23784, 7692
-constexpr uint64_t kBodyVsB = 0x7B0DC42D383F694Cull, kBodyPsB = 0x0DF03E64DF9DBEF1ull;   // the piece at 37080
+constexpr uint64_t kBodyVsA = 0x8CE395239A9E204Bull, kBodyPsA = 0x8DC55B20CD9769FAull;   // the torso pieces at 13260, 30216, 23784, 7692
+constexpr uint64_t kBodyVsB = 0xB959D660CFF69FDFull, kBodyPsB = 0x634A942BBE49F2BDull;   // the piece at 37080
 constexpr UINT kBodyStencilRef = 21;
 constexpr size_t kBodyCounts = 5;                       // the index counts, in the log line's order
 std::atomic<uint64_t> g_bodyMatched[kBodyCounts]{};     // draw thread adds, frame thread takes (exchange) every 5 s
@@ -28371,7 +28528,7 @@ void f142CensusLog(const nofoot::f142::Census& c) noexcept {
     s.last = c;
     s.haveLast = true;
 }
-// F143: one clip snapshot as log lines: a header (the armed state, [AMC+0x321] and [AMC+0x322], how many parts have a modifier), then the parts, as many to a line as fit.
+// F143: one clip snapshot as log lines: a header (the armed state, [AMC+0x329] and [AMC+0x32A], how many parts have a modifier), then the parts, as many to a line as fit.
 // Each part: its modifier (none, or amount, enable and dirty) and its four view masks. 1200 bytes a line, so the parts are chunked.
 uint32_t g_f143ClipSeq = 0;
 void f143ClipLog(const nofoot::f143::ClipSnap& c) noexcept {
@@ -28385,7 +28542,7 @@ void f143ClipLog(const nofoot::f143::ClipSnap& c) noexcept {
         std::snprintf(f321, sizeof(f321), "0x%02X", c.flag321);
         std::snprintf(f322, sizeof(f322), "0x%02X", c.flag322);
     }
-    Log::get().note("native on foot outfit clip (F143) #%u armed %s (read %s): [AMC+0x321] %s [AMC+0x322] %s, %u parts have instances, %u of them a clip modifier; the parts follow",
+    Log::get().note("native on foot outfit clip (F143) #%u armed %s (read %s): [AMC+0x329] %s [AMC+0x32A] %s, %u parts have instances, %u of them a clip modifier; the parts follow",
                     seq, f143::armedText(c.armed), f143::readWhyText(c.why), f321, f322, c.n, mods);
     char line[1100];
     size_t at = 0;
@@ -28453,7 +28610,7 @@ void f144FpCensusLog(const nofoot::f144::FpCensus& fc) noexcept {
     if (!s.haveLast) std::snprintf(what, sizeof(what), "first read");
     else if (changed[0]) std::snprintf(what, sizeof(what), "changed: %s%s", changed, listChanged ? ", the zeroed set" : "");
     else std::snprintf(what, sizeof(what), "changed: %s", listChanged ? "the zeroed set" : "none");
-    Log::get().note("native on foot first-person census (F144): change %u of the local first-person AMC 0x%llX: %u of %u parts have instances, EDVR's list covers %u of them and the zero "
+    Log::get().note("native on foot first-person census (F144): change %u of the local first-person AMC 0x%llX: %u of %u parts have instances, ED-UP's list covers %u of them and the zero "
                     "changed %u (a mask bit was set); %s; %s",
                     s.changes, static_cast<unsigned long long>(c.amc), c.n, avh::kPartCount, inList, zeroed, what,
                     full ? "every part with an instance follows" : "only the parts that changed follow");
@@ -28468,10 +28625,10 @@ void f144FpCensusLog(const nofoot::f144::FpCensus& fc) noexcept {
         for (uint32_t k = 0; k < avh::kPartVariants; ++k)
             if (r.inst & (1u << k)) iat += static_cast<size_t>(std::snprintf(inst + iat, sizeof(inst) - iat, "%s%u", iat ? "," : "", k));
         const bool listed = ((fc.listMask >> r.idx) & 1ull) != 0, zeroedHere = ((fc.zeroedMask >> r.idx) & 1ull) != 0;
-        Log::get().note("native on foot first-person part (F144): %s instances %s state %d (%s) flags 0x%02X masks before EDVR's zero 0x%llX,0x%llX,0x%llX,0x%llX; %s%s", f142PartName(r.idx),
+        Log::get().note("native on foot first-person part (F144): %s instances %s state %d (%s) flags 0x%02X masks before ED-UP's zero 0x%llX,0x%llX,0x%llX,0x%llX; %s%s", f142PartName(r.idx),
                         inst, r.state, f142::classText(r.state), r.flags, static_cast<unsigned long long>(r.masks[0]), static_cast<unsigned long long>(r.masks[1]),
                         static_cast<unsigned long long>(r.masks[2]), static_cast<unsigned long long>(r.masks[3]),
-                        listed ? (zeroedHere ? "in EDVR's list, zeroed (a mask bit was set)" : "in EDVR's list, mask already 0") : "not in EDVR's list: left as the game draws it",
+                        listed ? (zeroedHere ? "in ED-UP's list, zeroed (a mask bit was set)" : "in ED-UP's list, mask already 0") : "not in ED-UP's list: left as the game draws it",
                         s.haveLast && isChanged ? " [changed]" : "");
     }
     s.last = fc;
@@ -28553,22 +28710,22 @@ void f142Tick(uint64_t now) noexcept {
 }
 
 // ---- F20 (TEMPORARY): the game's own third-person model mode (fix.native_on_foot_body_mode = game | third) ----------------------------
-// HumanoidModelManager::SetMode (vtable slot 0x30 of the manager at EliteDangerous64.exe+0x5204168, build 334925) sets the model mode: 0 =
+// HumanoidModelManager::SetMode (vtable slot 0x30 of the manager at EliteDangerous64.exe+0x52B51D0, build 334925) sets the model mode: 0 =
 // first-person models, 1 = third-person models (the first-person avatar hidden, the third-person body and its weapon shown). It does not touch
 // the camera type, so the first-person view, the HUD gate and isFirstPerson stay as they are. Two hooks, both relays (avh::buildCallbackRelay):
 //   - a detour on SetMode: the game's requests for the local player are recorded and, while the body is wanted as third person, a request for
 //     0 (first-person models) is forwarded as 1, or as 0 while aiming down sights. EDVR's own calls go through the trampoline, never the detour.
-//   - an entry hook on the povCamera handler (EliteDangerous64.exe+0x19B3F40, every humanoid, every frame): the original runs first, then the
+//   - an entry hook on the povCamera handler (EliteDangerous64.exe+0x19EC760, every humanoid, every frame): the original runs first, then the
 //     local player's mode is held at the desired value through the SetMode trampoline.
 // The hook threads never log: they queue events, and the frame boundary writes them.
 namespace {
-constexpr uintptr_t kModeSetRva = 0x1A13820;                 // HumanoidModelManager::SetMode
-constexpr uintptr_t kModeVtableRva = 0x5204168;              // the manager's vtable; SetMode is its slot 0x30
+constexpr uintptr_t kModeSetRva = 0x1A4F800;                 // HumanoidModelManager::SetMode
+constexpr uintptr_t kModeVtableRva = 0x52B51D0;              // the manager's vtable; SetMode is its slot 0x30
 constexpr uintptr_t kModeSetSlotOffset = 0x30;
 constexpr size_t kModeSetPrologueBytes = 22;
 constexpr uint8_t kModeSetPrologue[kModeSetPrologueBytes] = {0x40, 0x53, 0x48, 0x83, 0xEC, 0x20, 0x48, 0x8B, 0xD9, 0x39, 0x91,
                                                             0x30, 0x02, 0x00, 0x00, 0x75, 0x05, 0x45, 0x84, 0xC0, 0x74, 0x1F};
-constexpr uintptr_t kPovRva = 0x19B3F40;                     // the povCamera joint handler, entered every frame for every humanoid
+constexpr uintptr_t kPovRva = 0x19EC760;                     // the povCamera joint handler, entered every frame for every humanoid
 constexpr size_t kPovPrologueBytes = 32;
 constexpr uint8_t kPovPrologue[kPovPrologueBytes] = {0x40, 0x53, 0x48, 0x83, 0xEC, 0x20, 0x48, 0x85, 0xD2, 0x48, 0x89, 0x74, 0x24, 0x30,
                                                     0x48, 0x8D, 0xB2, 0xB0, 0x01, 0x00, 0x00, 0xB8, 0xA0, 0x02, 0x00, 0x00, 0x48, 0x0F,
@@ -28765,15 +28922,15 @@ void installModeHooks() {
     }
     uintptr_t slot = 0;
     if (!guardedRead(base + kModeVtableRva + kModeSetSlotOffset, &slot, sizeof(slot)) || slot != base + kModeSetRva) {
-        modeRefuse("vtable slot 0x30 of the manager at EliteDangerous64.exe+0x5204168 is not SetMode at +0x1A13820");
+        modeRefuse("vtable slot 0x30 of the manager at EliteDangerous64.exe+0x52B51D0 is not SetMode at +0x1A4F800");
         return;
     }
     if (!bytesMatch(base + kModeSetRva, kModeSetPrologue, kModeSetPrologueBytes)) {
-        modeRefuse("the 22-byte prologue at EliteDangerous64.exe+0x1A13820 is not build 334925's SetMode");
+        modeRefuse("the 22-byte prologue at EliteDangerous64.exe+0x1A4F800 is not build 337337's SetMode");
         return;
     }
     if (!bytesMatch(base + kPovRva, kPovPrologue, kPovPrologueBytes)) {
-        modeRefuse("the 32-byte prologue at EliteDangerous64.exe+0x19B3F40 is not build 334925's povCamera handler");
+        modeRefuse("the 32-byte prologue at EliteDangerous64.exe+0x19EC760 is not build 337337's povCamera handler");
         return;
     }
     g_base = base;
@@ -28794,7 +28951,7 @@ void installModeHooks() {
         modeRefuse(b);
         return;
     }
-    Log::get().note("native on foot body mode: installed -- SetMode at EliteDangerous64.exe+0x1A13820 (vtable slot 0x30 of the manager at +0x5204168), "
+    Log::get().note("native on foot body mode: installed -- SetMode at EliteDangerous64.exe+0x1A4F800 (vtable slot 0x30 of the manager at +0x52B51D0), "
                     "stolen=%zu bytes, prologue %zu bytes verified, relay at 0x%llX (thread %u)",
                     g_modeSetHook->stolenBytes(), kModeSetPrologueBytes, static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(g_modeSetRelay)),
                     static_cast<unsigned>(GetCurrentThreadId()));
@@ -28807,7 +28964,7 @@ void installModeHooks() {
         modeRefuse(b);
         return;
     }
-    Log::get().note("native on foot body mode: installed -- the per-frame hook at EliteDangerous64.exe+0x19B3F40 (the povCamera handler), "
+    Log::get().note("native on foot body mode: installed -- the per-frame hook at EliteDangerous64.exe+0x19EC760 (the povCamera handler), "
                     "stolen=%zu bytes, prologue %zu bytes verified, relay at 0x%llX (thread %u)",
                     g_povHook->stolenBytes(), kPovPrologueBytes, static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(g_povRelay)),
                     static_cast<unsigned>(GetCurrentThreadId()));
@@ -28914,12 +29071,12 @@ void bodyModeShutdown() {
 // index each key was last found at, then, when a key is still missing, over the whole mapped range (streaming loads; a scan over 2 ms backs off
 // for 30 frames). Each find keeps (pool, record index, X0 = the stored position).
 // THE MATCH (F45; draw_record_tag.h holds the stream match, the NDC pair and the frame staging). F46 (part B) looks past the vertex shader hash
-// at three kinds of draw only: the on-foot HUD draws (VS 95D01BA609BF7500 or 46546443FD3C3F88: they name the pool, learnPool), the marker
-// composite (VS B10B032BDFD46700, F45's reader of the tagged record) and the world pool families (engine_velocity_family::familyOfVs: the eye's
+// at three kinds of draw only: the on-foot HUD draws (VS 8B44D9063A1E8A39 or C0A4BB02264120C5: they name the pool, learnPool), the marker
+// composite (VS 40A7736ED56EF38F, F45's reader of the tagged record) and the world pool families (engine_velocity_family::familyOfVs: the eye's
 // view). A marker composite bound to a watched pool, in a frame with a find in that pool (this frame or the last), copies its whole instance
-// stream (the single stride-8 vertex buffer from StartInstanceLocation, up to kEntriesMax entries), its b0 rows 4..7 and its b1 row 275 (o_hud;
+// stream (the single stride-8 vertex buffer from StartInstanceLocation, up to kEntriesMax entries), its b0 rows 4..7 and its b1 row 274 (o_hud;
 // from engine motion's CB shadow when a watch follows that b1 from constant 0) into the frame's staging buffer. A world draw into an eye-sized
-// target copies b1 rows 270..275 (the CB shadow's when it holds them, else one 96-byte GPU copy), once per eye a frame; cb0 is not read. BOTH
+// target copies b1 rows 269..274 (the CB shadow's when it holds them, else one 96-byte GPU copy), once per eye a frame; cb0 is not read. BOTH
 // EYES ARE THE UI LAYER'S: a target's eye is the layer's own redirect mapping (uiLayerEyeOfGameTarget), else ui depth's frame table (read only,
 // never registering), else an earlier frame's answer from either for the same target; a world target with none of these takes the table's own
 // rule over the frame's eye-sized world targets (the first of a shape is eye 0), and its depth view's eye is kept beside it as a check. Read
@@ -28933,9 +29090,9 @@ constexpr uint32_t kHistory = 96;           // tags taken from the cells: P and 
 constexpr uint32_t kTagAgeMax = 8;          // frames a sentinel stays in flight
 constexpr uint32_t kScansPerFrame = 4;
 constexpr uint64_t kScanBackoffUs = 2000;
-// F46: the marker composite's b0 rows 4..7 (row 6 rides along unused) and b1 row 275; the world draws' b1 rows 270..275 (row 274 rides along).
-constexpr UINT kMarkerRowsOffset = 4 * 16, kMarkerRowsBytes = 64, kOriginOffset = 275 * 16, kOriginBytes = 16;
-constexpr UINT kWorldOffset = 270 * 16, kWorldBytes = 6 * 16;
+// F46: the marker composite's b0 rows 4..7 (row 6 rides along unused) and b1 row 274; the world draws' b1 rows 269..274 (row 273 rides along).
+constexpr UINT kMarkerRowsOffset = 4 * 16, kMarkerRowsBytes = 64, kOriginOffset = 274 * 16, kOriginBytes = 16;
+constexpr UINT kWorldOffset = 269 * 16, kWorldBytes = 6 * 16;
 // F45: the frame's staging buffer and its draw records (F46: no record cap; a frame's records grow as needed).
 // F63: 8 slots of 2 MB (were 6 of 1 MB; the F62 flight logged no slot or buffer-full refusal, so this is headroom, not the cure).
 constexpr uint32_t kFrameSlots = 8, kFrameBytes = 2u << 20;   // 2 MB a frame: 262144 stream entries
@@ -28964,7 +29121,7 @@ constexpr UINT kPrivateMax = 65536;      // the private b0's size limit (the gam
 constexpr uint32_t kKeySlots = 12;       // tag keys tracked (six marker composite draws an eye were seen; second posts take their own)
 constexpr uint32_t kRefFreshFrames = 90; // the temporal rows count as available while the eye had them within this many frames
 constexpr uint32_t kRefNotes = 8;        // reference switches said in the log (counted after)
-// F53: the scene reference's census of cb1 rows 270..273, the trust check, the untagged marker composite draws' records.
+// F53: the scene reference's census of cb1 rows 269..272, the trust check, the untagged marker composite draws' records.
 constexpr uint32_t kRowSets = 8;              // distinct (vs, ps, rows) kept per eye in a census frame
 constexpr uint32_t kRowCensusFrames = 2;      // census frames a second (each logged per eye)
 constexpr uint32_t kRowCensusDraws = 4096;    // world draws a census frame looks at (more are counted as capped)
@@ -28976,7 +29133,7 @@ const char* const kRefuseName[kRefuseCount] = {
     "an on-foot HUD draw has no t33 view",
     "an on-foot HUD draw's t33 is not a structured buffer of stride 336 (the record layout the HUD VS reads)",
     "a marker composite draw bound to the pool has no single instance stream of stride 8, or its range is outside the buffer",
-    "a marker composite draw's constant buffer is missing or too small for b0 rows 4..7 / b1 row 275",
+    "a marker composite draw's constant buffer is missing or too small for b0 rows 4..7 / b1 row 274",
     "no free staging slot for the frame (read-backs late)",
     "the frame's staging buffer is full",
     "a found record's tag has no P (node+0x50 unread)",
@@ -29011,8 +29168,8 @@ struct Rec {
     uint64_t vs = 0, ps = 0;
     const void* pool = nullptr;
     uint32_t first = 0, instances = 0, entries = 0;
-    int32_t streamAt = -1, rowsAt = -1, originAt = -1, worldAt = -1;   // stream; b0 rows 4..7; b1 row 275; b1 rows 270..275
-    float origin[4] = {};    // b1 row 275 from the CB shadow (kRecShadowO)
+    int32_t streamAt = -1, rowsAt = -1, originAt = -1, worldAt = -1;   // stream; b0 rows 4..7; b1 row 274; b1 rows 269..274
+    float origin[4] = {};    // b1 row 274 from the CB shadow (kRecShadowO)
     uint32_t tw = 0, th = 0; // the marker composite's target size (0: its view did not resolve)
     int8_t eye = -1;         // the UI layer's eye of the draw's target (eyeSrc says how); -1 unknown
     char eyeSrc = 0;         // 'L' the layer's redirect mapping, 'T' ui depth's frame table, 'S' the submitted textures (F198), 'C' remembered, 'O' the order rule
@@ -29048,7 +29205,7 @@ struct Rec {
     uint32_t cpuRec = 0;
     bool fixFresh = false;               // F63: the patch's P and X0 were this frame's find (not the hold's fallback) and its delta fresh
 };
-// F46: an eye's world view as a world draw read it: b1 rows 270..273 and row 275, by frame and eye.
+// F46: an eye's world view as a world draw read it: b1 rows 269..272 and row 274, by frame and eye.
 struct WorldView {
     bool valid = false;
     uint32_t frame = 0;
@@ -29149,7 +29306,7 @@ struct KeyWin {
     double lagSum[2][4] = {}, lagMax[2][4] = {}, resSum[2][4] = {}, resMax[2][4] = {};
     uint64_t decided[2] = {}, patched[2] = {}, newest[2] = {}, stale[2] = {}, gate[2] = {}, resets[2] = {}, otherUnmatched[2] = {};
 };
-// F53: one distinct cb1 rows 270..273 content a census eye-frame saw, by the vertex and pixel shader that read it, and whether that draw
+// F53: one distinct cb1 rows 269..272 content a census eye-frame saw, by the vertex and pixel shader that read it, and whether that draw
 // passed the scene reference's test (drawtag::sceneRefWhy).
 struct RowSet {
     uint64_t vs = 0, ps = 0, n = 0;
@@ -29291,6 +29448,8 @@ uint64_t g_winMs = 0;
 // gate is unchanged), the on-foot state the window covers, and the tagged unmaps of each second for f85Report's path decision (g_win's count now runs over the
 // window, so the second's share is taken at each gate).
 uint64_t g_blockMs = 0;
+uint64_t g_f85BlockMs = 0;   // #199: weapon UI pin (F85b) uses its own summary window, decoupled from ADS-release edges
+bool g_f85HeldConfirmed[kF85bParts][2] = {};
 bool g_blockOnFoot = false;
 bool g_blockEnabled = false, g_blockDetail = false, g_blockMeasure = false, g_blockFix = false, g_blockAds = false;
 uint32_t g_blockItem = 0;
@@ -29315,8 +29474,8 @@ struct CbShadow {
 };
 CbShadow g_cbShadow[kCbShadows];
 uint32_t g_cbShadowNext = 0;
-// F152: native on foot's own CPU shadow of the scene constants (b1) rows 270..275, as the draw tee and the Map/Unmap/Update tees keep it for b0. The readout, the marker and F85 read
-// row 275 (the origin) from it when engine motion's CB shadow has none (engine motion down: AA off, F7); the world views and the row sources take it the same way. Learned at the
+// F152: native on foot's own CPU shadow of the scene constants (b1) rows 269..274, as the draw tee and the Map/Unmap/Update tees keep it for b0. The readout, the marker and F85 read
+// row 274 (the origin) from it when engine motion's CB shadow has none (engine motion down: AA off, F7); the world views and the row sources take it the same way. Learned at the
 // first draw that binds the buffer from constant 0; the rows are copied at the Unmap (before the real one), by a ranged UpdateSubresource where it lands in them, and dropped by a
 // Copy into the buffer. A buffer is not trusted between its Map and Unmap.
 bool shadowCopyGuarded(void* dst, const void* src, size_t bytes) noexcept;   // below (SEH)
@@ -29328,10 +29487,10 @@ struct Cb1Shadow {
     void* mapped = nullptr;
     bool valid = false;
     float rows[6][4] = {};
-    float sc[29][4] = {};        // B3: rows 298 to 326, the shadow constants, copied with the rows while a press with B3 asked is open (g_b3Counting); scValid says it holds this write's
+    float sc[29][4] = {};        // B3: rows 297 to 325, the shadow constants, copied with the rows while a press with B3 asked is open (g_b3Counting); scValid says it holds this write's
     bool scValid = false;
 };
-constexpr uint32_t kB3ShadowOffset = 298u * 16u, kB3ShadowBytes = 29u * 16u;
+constexpr uint32_t kB3ShadowOffset = 297u * 16u, kB3ShadowBytes = 29u * 16u;
 Cb1Shadow g_cb1Shadow[kCb1Shadows];
 uint32_t g_cb1ShadowNext = 0;
 // What the origin rows came from, and how the two shadows agreed where both existed (render thread; the F85b window line reports and clears them).
@@ -29355,7 +29514,7 @@ Cb1Shadow* cb1ShadowFor(const void* res, bool learn) {
     s.bytes = d.ByteWidth;
     return &s;
 }
-// The rows 270..275 of the scene constants `cb1` (bound from constant `first`) as the CPU last saw them written: engine motion's shadow first, else the own shadow's. Returns the
+// The rows 269..274 of the scene constants `cb1` (bound from constant `first`) as the CPU last saw them written: engine motion's shadow first, else the own shadow's. Returns the
 // source (nofoot::f152::OriginSource). Where both have rows their difference is noted (g_cb1Compare). `ownHad` is set when the own shadow held rows, whatever the source.
 int cb1SceneRows(ID3D11Buffer* cb1, UINT first, float (&rows)[6][4], bool* ownHad = nullptr) {
     namespace f152 = nofoot::f152;
@@ -29386,7 +29545,7 @@ struct CpuWorld {
     const void* cb1 = nullptr;
 };
 CpuWorld g_cpuWorld[2];
-// B3: the shadow constants (cb1 rows 298 to 326) of an eye's world draw of a frame, from the constants buffer's shadow, kept while a press with B3 asked is open: how many of the 29 rows
+// B3: the shadow constants (cb1 rows 297 to 325) of an eye's world draw of a frame, from the constants buffer's shadow, kept while a press with B3 asked is open: how many of the 29 rows
 // differ from the same eye's last frame, and between the eyes within one frame, inside the zoomed span (index 0) and outside it (1). The render thread.
 struct B3Shadow {
     uint32_t frame[2] = {~0u, ~0u};
@@ -29604,13 +29763,19 @@ const F44Tag* tagOf(uint32_t s) {
 // The hint records, then (full) every record; under SEH: a mapping that is not what the pool's size says faults here, not in the game.
 __declspec(noinline) uint32_t scanGuarded(const uint8_t* base, uint32_t bytes, const uint32_t* wants, uint32_t nWants, const uint32_t* hints,
                                           uint32_t nHints, bool full, drawtag::Hit* hits, uint32_t maxHits, bool* fault) noexcept {
+    // kRecordStride (336) and kPositionOffset (16) are multiples of 16, so 16-byte aligned base keeps every record position 16-byte aligned.
+    const bool alignedSse41 = drawtag::cpuHasSse41() && ((reinterpret_cast<uintptr_t>(base) & 15u) == 0);
     uint32_t n = 0;
     __try {
         if (full) {
-            n = drawtag::scanRecords(base, bytes, wants, nWants, hits, maxHits, drawtag::streamLoad16);
+            n = alignedSse41 ? drawtag::scanRecords(base, bytes, wants, nWants, hits, maxHits, drawtag::streamLoad16Aligned)
+                             : drawtag::scanRecords(base, bytes, wants, nWants, hits, maxHits, drawtag::plainLoad16);
+        } else if (alignedSse41) {
+            for (uint32_t i = 0; i < nHints && n < maxHits; ++i)
+                if (drawtag::checkRecord(base, bytes, hints[i], wants, nWants, hits[n], drawtag::streamLoad16Aligned)) ++n;
         } else {
             for (uint32_t i = 0; i < nHints && n < maxHits; ++i)
-                if (drawtag::checkRecord(base, bytes, hints[i], wants, nWants, hits[n], drawtag::streamLoad16)) ++n;
+                if (drawtag::checkRecord(base, bytes, hints[i], wants, nWants, hits[n], drawtag::plainLoad16)) ++n;
         }
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         *fault = true;
@@ -29647,8 +29812,9 @@ __declspec(noinline) bool readRecordHeadGuarded(const uint8_t* base, uint32_t by
 __declspec(noinline) bool readRecordWordsGuarded(const uint8_t* base, uint32_t bytes, uint32_t index, uint32_t out[84]) noexcept {
     const uint64_t at = static_cast<uint64_t>(index) * drawtag::kRecordStride;
     if (!base || at + 336u > bytes) return false;
+    const bool sse41 = drawtag::cpuHasSse41();
     __try {
-        for (uint32_t i = 0; i < 21; ++i) drawtag::streamLoad16(base + at + 16u * i, out + 4u * i);
+        drawtag::streamCopy(reinterpret_cast<uint8_t*>(out), base + at, 336u, sse41);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return false;
     }
@@ -29693,7 +29859,7 @@ struct F85Win {
     double agreeMmMax = 0.0, agreeDegMax = 0.0;
     // F151: per eye, the marker composite draws whose stream entry lay outside every shadow window, and what the place rule said of each (nofoot::f151::Verdict).
     uint64_t placeOutside[2] = {}, placeVerdict[2][nofoot::f151::kVerdictCount] = {};
-    // F152: the marker composite draws by where the origin rows (b1 row 275) came from (nofoot::f152::OriginSource: none, the engine shadow, the own shadow), and the weapon UI draws
+    // F152: the marker composite draws by where the origin rows (b1 row 274) came from (nofoot::f152::OriginSource: none, the engine shadow, the own shadow), and the weapon UI draws
     // refused for no b1 origin while the own shadow held rows (the rule's bug).
     uint64_t origin[nofoot::f152::kOriginCount] = {}, noOriginOwn = 0;
 };
@@ -30178,7 +30344,7 @@ void hudDraw(ID3D11DeviceContext* ctx, uint32_t frame) {
     else learnPool(t33.res, t33.bytes, frame);
 }
 
-// F53: a census frame's world draw: its cb1 rows 270..273 from engine motion's CB shadow (a whole-buffer bind only), kept per eye by (vs, ps,
+// F53: a census frame's world draw: its cb1 rows 269..272 from engine motion's CB shadow (a whole-buffer bind only), kept per eye by (vs, ps,
 // rows) with a draw count. No GPU copy, no allocation.
 void appendf(char* buf, size_t cap, size_t& len, const char* fmt, ...);   // below
 void rowCensusNote(ID3D11DeviceContext* ctx, int e, uint64_t vs, uint64_t ps, bool scene) {
@@ -30245,7 +30411,7 @@ void rowCensusFlush() {
         if (fwdMax > g_win.rowFwdMax[e]) g_win.rowFwdMax[e] = fwdMax;
         char buf[3072];
         size_t len = 0;
-        appendf(buf, sizeof(buf), len, "native on foot marker probe (F53): frame %u eye %d cb1 rows 270..273 census: %u distinct contents over %u (vs, ps) "
+        appendf(buf, sizeof(buf), len, "native on foot marker probe (F53): frame %u eye %d cb1 rows 269..272 census: %u distinct contents over %u (vs, ps) "
                 "sets, widest forward angle between two contents %.3f deg; the eye's chosen scene rows: %s:", c.frame, e, distinct, c.n[e], fwdMax,
                 haveRef ? "this frame's" : "none this frame (no main-scene draw gave them from the CB shadow)");
         for (uint32_t i = 0; i < c.n[e]; ++i) {
@@ -30283,7 +30449,7 @@ void rowCensusTurn(uint32_t frame) {
 // ---- F57 part 2 (TEMPORARY, measure only): the cb1 version census -----------------------------------------------------------------
 // Rides the marker probe (fix.native_on_foot_marker_probe = on; its Map, Unmap, UpdateSubresource and draw tees, owner context only). Every
 // draw's VS b1 (the binding shadow's VsCb1) is followed: per b1 buffer (up to kV2Bufs) the Map and Unmap versions, and at each Unmap the
-// rows 270..273 the game wrote (a guarded 64-byte copy from the mapping, before the real Unmap). Per frame, every distinct rows 270..273
+// rows 269..272 the game wrote (a guarded 64-byte copy from the mapping, before the real Unmap). Per frame, every distinct rows 269..272
 // content a draw used (up to kV2Contents) with: the b1 Unmap that wrote it (its order in the frame and its Map/Unmap versions; "carried"
 // when it was written in an earlier frame), and per eye (the draw's depth view: 0, 1, or unknown) the first draw index that used it, that
 // draw's VS and PS and their family. The eye's main scene content is the one its first main-scene draw used (drawtag::sceneRefWhy). At the
@@ -30291,7 +30457,7 @@ void rowCensusTurn(uint32_t frame) {
 // its forward and whole rotation angles against the main scene content binned by the head's speed (< 3, 3..20, 20..60, >= 60 deg/s). The
 // once-a-second line per eye names any second camera sample written in the frame. Reads only: nothing drawn, bound or written changes.
 constexpr uint32_t kV2Bufs = 8, kV2Contents = 32, kV2Roles = 24;
-constexpr uint32_t kV2RowsOffset = 270u * 16u, kV2RowsBytes = 64u;
+constexpr uint32_t kV2RowsOffset = 269u * 16u, kV2RowsBytes = 64u;
 enum V2Family : uint8_t { kV2Terrain = 0, kV2Sky, kV2Atmos, kV2Pool, kV2Hud, kV2Temporal, kV2Other, kV2Families };
 const char* const kV2FamName[kV2Families] = {"terrain/planet patch", "sky", "atmosphere", "pool/scene", "HUD", "temporal (the temporal pass's source VS)",
                                              "other"};
@@ -30339,15 +30505,15 @@ V2Window g_v2W;
 
 uint8_t v2Family(uint64_t vs, uint64_t ps, int eye) {
     switch (vs) {
-        case 0x71DD9863DCFC0986ull: case 0x72BDD292154158ADull: case 0x26FC402B1274EE7Bull: case 0xACE405F428C17EF6ull: case 0x4435F2E50020E7F3ull:
+        case 0x71DD9863DCFC0986ull: case 0xE409CC47AB266661ull: case 0x1B7E16923ECBAB2Full: case 0xC57D51F9B5CAC21Full: case 0x07A6C49334B64D81ull:
             return kV2Terrain;
         case 0xF8FA801F2CB1E27Cull: case 0x1F8D73118F42ED8Bull: return kV2Sky;
-        case 0x41E245D488BFE83Eull: case 0xD95905C18B7FAD93ull: case 0xD1281DF454A153ADull: case 0x5E417E9DF2E7F9E6ull: return kV2Atmos;
+        case 0x41E245D488BFE83Eull: case 0x0A190932D6A6975Bull: case 0x1F148B1E2B0E3584ull: case 0x3424B5F5874AD629ull: return kV2Atmos;
         default: break;
     }
     switch (ps) {
-        case 0x43E5E6EB67AC751Bull: case 0x76849D64AC657DB9ull: return kV2Terrain;
-        case 0x41E245D488BFE83Eull: case 0xD95905C18B7FAD93ull: case 0xD1281DF454A153ADull: case 0x5E417E9DF2E7F9E6ull: return kV2Atmos;
+        case 0x43E5E6EB67AC751Bull: case 0x88D0953403630544ull: return kV2Terrain;
+        case 0x41E245D488BFE83Eull: case 0x0A190932D6A6975Bull: case 0x1F148B1E2B0E3584ull: case 0x3424B5F5874AD629ull: return kV2Atmos;
         default: break;
     }
     if (nofoot::hudIssuerIndex(vs) >= 0 || vs == nofoot::kMarkerCompositeVs) return kV2Hud;
@@ -30546,7 +30712,7 @@ void v2Report() {
     if (!w.frames) return;
     static const char* const kBins[4] = {"< 3", "3..20", "20..60", ">= 60"};
     const double fr = static_cast<double>(w.frames);
-    Log::get().note("native on foot cb1 versions (F57, measure only): %llu frames; distinct rows 270..273 contents a frame mean %.2f max %u; b1 Maps "
+    Log::get().note("native on foot cb1 versions (F57, measure only): %llu frames; distinct rows 269..272 contents a frame mean %.2f max %u; b1 Maps "
                     "%.1f, Unmaps %.1f, UpdateSubresource %.2f a frame; draws a frame %.0f (no b1 %llu, b1 rows unknown %llu, b1 buffers past the "
                     "table %llu, contents past the table %llu, roles past the table %llu); frames with no main-scene content: eye 0 %llu, eye 1 %llu",
                     ull(w.frames), static_cast<double>(w.contentsSum) / fr, w.contentsMax, static_cast<double>(w.maps) / fr,
@@ -30742,7 +30908,7 @@ void rowSourceDraw(ID3D11DeviceContext* ctx, uint32_t frame, uint8_t source) {
 }
 
 // F46: a world pool draw (render thread, the game's bindings): its target's eye (the UI layer's; else ui depth's rule over the frame's
-// eye-sized world targets), then b1 rows 270..275 once per eye a frame -- the CB shadow's when it holds them, else one 96-byte GPU copy.
+// eye-sized world targets), then b1 rows 269..274 once per eye a frame -- the CB shadow's when it holds them, else one 96-byte GPU copy.
 // F53: only a main-scene pass gives the eye's rows (drawtag::sceneRefWhy: not the first-person body's PS, the scene depth view, a scene
 // geometry VS); a census frame also notes every world draw's cb1 rows (rowCensusNote).
 void worldDraw(ID3D11DeviceContext* ctx, uint32_t frame, uint64_t vs, bool census) {
@@ -30879,7 +31045,7 @@ void worldDraw(ID3D11DeviceContext* ctx, uint32_t frame, uint64_t vs, bool censu
         g_win.worldF1 = f1;
         if (!g_worldRowsNoted) {
             g_worldRowsNoted = true;
-            Log::get().note("native on foot marker probe: a world draw's b1 does not cover rows 270..275 (vs %016llX: b1 %s, ByteWidth %u, first "
+            Log::get().note("native on foot marker probe: a world draw's b1 does not cover rows 269..274 (vs %016llX: b1 %s, ByteWidth %u, first "
                             "constant %u; the rows need bytes %u..%u past the first constant). Said once; counted in the 1 s lines",
                             static_cast<unsigned long long>(vs), cb1 ? "bound" : "NOT bound", d.ByteWidth, f1, kWorldOffset,
                             kWorldOffset + kWorldBytes);
@@ -31038,10 +31204,9 @@ bool heldRecord(int e, uint32_t rec, uint32_t frame) {
 
 // F63: the instance stream's CPU shadow. The window copy, before the real Unmap: streaming loads (write-combined memory), under SEH.
 __declspec(noinline) bool streamCopyGuarded(uint32_t* dst, const uint8_t* src, uint32_t bytes) noexcept {
+    const bool sse41 = drawtag::cpuHasSse41();
     __try {
-        uint32_t at = 0;
-        for (; at + 16 <= bytes; at += 16) drawtag::streamLoad16(src + at, dst + at / 4);
-        if (at < bytes) std::memcpy(reinterpret_cast<uint8_t*>(dst) + at, src + at, bytes - at);
+        drawtag::streamCopy(reinterpret_cast<uint8_t*>(dst), src, bytes, sse41);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return false;
     }
@@ -31322,7 +31487,7 @@ void refTick(int e, uint32_t frame, double W, double H) {
             ++g_refNotes;
             Log::get().note("native on foot marker fix (F52): eye %d measures against %s (asked %s; the temporal rows %s)", e,
                             eff == drawtag::kRefTemporal ? "temporal (the temporal pass's camera rotation at the world rows' projection)" :
-                                                           "world_first (the eye's first world pool draw's b1 rows 270..273)",
+                                                           "world_first (the eye's first world pool draw's b1 rows 269..272)",
                             g_nativeOnFootMarkerRefKey.load(std::memory_order_relaxed) == drawtag::kRefWorldFirst ? "world_first" : "temporal",
                             recent ? "are available" : "are not available (the temporal pass is off, saw no scene draw for the eye, or its axes do not correspond)");
         }
@@ -31661,7 +31826,7 @@ void iconOnData(int slot, const uint8_t* data) {
 // Pilot, flat captures: the CHARGE PORT / OFFLINE label's leader runs to the ringed dot of the FOCUSED interactable (the socket face for the charge port, the housing's
 // corner dot for the maintenance panel). Layered in VR the leader sits (-343, -247) px from the true socket point: EDVR's displacement. This finds the mechanism: M1 the
 // layer's per-draw map moves the draws, M2 a b0 left bound by a marker patch, M3 the movie lays out from state EDVR changed. The label's draws are the marker
-// composite's shaders (VS B10B032BDFD46700, PS DB899F4BD577F2E5), kind X, one instance, whose record is camera-local (0, 0, 0.01), two per eye (3600 and 624 indices).
+// composite's shaders (VS 40A7736ED56EF38F, PS DB899F4BD577F2E5), kind X, one instance, whose record is camera-local (0, 0, 0.01), two per eye (3600 and 624 indices).
 // They are named at the untagged return of fixDecide (a held key, no key's match naming the draw) and completed at the issue (vscreen.cpp, right before the game's draw):
 // layered or not, the viewport as issued and as mapped, which b0 is bound. The focus key is the one the game's focus marker call reads each frame (F87p's hook), never a
 // fixed key; only eye-frames in which that key's marker was matched to a draw count.
@@ -33934,13 +34099,33 @@ void f140PlacementText(const F140Seen& s, char* buf, size_t cap) {
     }
     std::snprintf(buf, cap, "%s, scope %s", s.table ? "table" : "class", loadout::scopeName(s.scope));
 }
+// Tags deliberate edge-triggered summary flushes with " [edge flush]" so tools/edup_log.py
+// distinguishes them from scheduled periodic reports under the F125 10 s diet without altering
+// any existing printf format strings (#199).
+void noteMaybeEdgeFlush(bool edgeFlush, const char* fmt, ...) {
+    char buf[1160];
+    va_list ap;
+    va_start(ap, fmt);
+    const int n = std::vsnprintf(buf, sizeof(buf), fmt, ap);
+    va_end(ap);
+    if (n < 0) return;
+    const size_t len = static_cast<size_t>(n) < sizeof(buf) ? static_cast<size_t>(n) : sizeof(buf) - 1;
+    if (edgeFlush) {
+        static constexpr char kSuffix[] = " [edge flush]";
+        constexpr size_t kSufLen = sizeof(kSuffix) - 1;
+        if (len + kSufLen < sizeof(buf)) {
+            std::memcpy(buf + len, kSuffix, kSufLen + 1);
+        }
+    }
+    Log::get().note("%s", buf);
+}
 // F140: the window's `weapon UI placement` line for one class (when it placed at all), then the window starts over. The seed is the table's entry for the item (F151: one row
 // whatever the scope, which the line names for information only), else the class's built-in values; the totals are what the placement used. --health reads these for the figures to
 // bake into the table.
-void f140Report(int cls, uint32_t windowSecs) {
+void f140Report(int cls, uint32_t windowSecs, bool edgeFlush = false) {
     F140Seen& s = g_f140Seen[cls];
     if (s.have)
-        Log::get().note("weapon UI placement (F140) %u s: item %s scope %s, %s class, %s, seed forward %+.1f left %+.1f up %+.1f toward eye %+.1f cm, trim %+.1f %+.1f %+.1f %+.1f cm, "
+        noteMaybeEdgeFlush(edgeFlush, "weapon UI placement (F140) %u s: item %s scope %s, %s class, %s, seed forward %+.1f left %+.1f up %+.1f toward eye %+.1f cm, trim %+.1f %+.1f %+.1f %+.1f cm, "
                         "total forward %+.1f left %+.1f up %+.1f toward eye %+.1f cm, placed on %llu frames, scope unknown on %llu frames, untrusted item on %llu frames",
                         windowSecs, s.item[0] ? s.item : "none", loadout::scopeName(s.scope), nofoot::f140::className(cls), s.table ? "table entry" : "class values", s.seed[0],
                         s.seed[1], s.seed[2], s.seed[3], s.trim[0], s.trim[1], s.trim[2], s.trim[3], s.total[0], s.total[1], s.total[2], s.total[3],
@@ -33952,7 +34137,7 @@ void f140Report(int cls, uint32_t windowSecs) {
 // F144: the window's `weapon UI placement (F144)` line for each role that was placed: its seed, the trims, the total, and what reached the draw. The drawn move is the patched rows
 // inverted to the camera they draw the part's content centre with, against the same frame's unplaced draw (the getter's own frame), along the weapon's axes; it must equal the
 // total's move within 1 mm. A measurement counts only when the patch was bound at the draw's issue.
-void f144Report(uint32_t windowSecs) {
+void f144Report(uint32_t windowSecs, bool edgeFlush = false) {
     namespace f144 = nofoot::f144;
     using ull = unsigned long long;
     for (int ci = 0; ci < 2; ++ci)
@@ -33960,7 +34145,7 @@ void f144Report(uint32_t windowSecs) {
             f144::RoleAcc& a = g_f144Acc[ci][ri];
             if (a.have) {
                 const double n = a.bound ? static_cast<double>(a.bound) : 1.0;
-                Log::get().note("weapon UI placement (F144) %u s: item %s scope %s, %s class, %s role (%s), seed forward %+.1f left %+.1f up %+.1f toward eye %+.1f cm, trims %+.1f %+.1f %+.1f "
+                noteMaybeEdgeFlush(edgeFlush, "weapon UI placement (F144) %u s: item %s scope %s, %s class, %s role (%s), seed forward %+.1f left %+.1f up %+.1f toward eye %+.1f cm, trims %+.1f %+.1f %+.1f "
                                 "%+.1f cm, total forward %+.1f left %+.1f up %+.1f toward eye %+.1f cm; placed on %llu frames, measured on %llu, bound at the draw's issue on %llu; drawn move "
                                 "against the same frame at the seed alone (mean over the bound frames) forward %+.2f left %+.2f up %+.2f cm along the weapon's axes, %.2f cm against the trims' "
                                 "%.2f cm, worst difference %.2f mm: %s; against the game's own draw (information) forward %+.2f left %+.2f up %+.2f cm, %.2f cm against the total's %.2f cm",
@@ -33973,7 +34158,7 @@ void f144Report(uint32_t windowSecs) {
             a = f144::RoleAcc{};
         }
 }
-void f90Report(bool fold, uint32_t windowSecs, bool onFootWindow) {
+void f90Report(bool fold, uint32_t windowSecs, bool onFootWindow, bool edgeFlush = false) {
     namespace f90 = nofoot::f90;
     using ull = unsigned long long;
     // F93a: a swap whose class was never placed within 3 s says so
@@ -34020,7 +34205,7 @@ void f90Report(bool fold, uint32_t windowSecs, bool onFootWindow) {
         if (pt.role != f90::kRoleNone) anyRole = true;
         const f90::Part* tp = f90::partOfRole(pt.role);
         if (tp && pt.role != f90::kRoleHip) {
-            Log::get().note("weapon readout size (F90) %u s: %s (slot %u name %u) x%.4f about mesh (%+.2f, %+.2f): decided %llu, scaled %llu (eye 0 %llu, eye 1 %llu), table mismatch %llu "
+            noteMaybeEdgeFlush(edgeFlush, "weapon readout size (F90) %u s: %s (slot %u name %u) x%.4f about mesh (%+.2f, %+.2f): decided %llu, scaled %llu (eye 0 %llu, eye 1 %llu), table mismatch %llu "
                             "(mesh %.2f x %.2f scale %.5f); ADS weight at the scaled draws min %.2f max %.2f; content centre %.3f m from eye 0",
                             windowSecs, f90::roleName(pt.role), p, pt.name, f90::scaledRole(pt.role) ? f90::sizeFactor(pt.role) : 1.0, tp->centre[0], tp->centre[1], ull(pt.decided),
                             ull(pt.scaled), ull(pt.scaledEye[0]), ull(pt.scaledEye[1]), ull(pt.mismatch), pt.mesh[0], pt.mesh[1], pt.scale, pt.haveAds ? pt.adsMin : 0.0,
@@ -34028,7 +34213,7 @@ void f90Report(bool fold, uint32_t windowSecs, bool onFootWindow) {
         }
         pt = F90Part{};
     }
-    if (anyDecided && !anyRole) Log::get().note("weapon readout size (F91) %u s: no table part among the decided parts (%s)", windowSecs, parts);
+    if (anyDecided && !anyRole) noteMaybeEdgeFlush(edgeFlush, "weapon readout size (F91) %u s: no table part among the decided parts (%s)", windowSecs, parts);
     // B: the placements' lines (the pistol's, F90; the rifle's ADS readout's, F92)
     const uint32_t serial = meta.serial;
     const char* item = meta.item;
@@ -34067,7 +34252,7 @@ void f90Report(bool fold, uint32_t windowSecs, bool onFootWindow) {
         const double* pk = sn.have ? sn.total : nofoot::f140::kPistolClass;   // F140: the placement last used (the table's or the class's values, with the trim), else the class's
         char placementText[200];
         f140PlacementText(sn, placementText, sizeof(placementText));
-        Log::get().note("pistol readout (F90) %u s: item %s serial %u; keys forward %+.1f left %+.1f up %+.1f toward eye %+.1f cm (%s); frame: attach 51 %llu, F_root only "
+        noteMaybeEdgeFlush(edgeFlush, "pistol readout (F90) %u s: item %s serial %u; keys forward %+.1f left %+.1f up %+.1f toward eye %+.1f cm (%s); frame: attach 51 %llu, F_root only "
                         "%llu, none %llu (barrel vs aim mean %.1f max %.1f deg); target latched %llu frames; moved: hip readout %llu, pistol ADS readout %llu (x%.4f), previous-frame target %llu, "
                         "refused %llu [%s]; content shift mean %.1f cm; content %.3f m from eye 0, nearest surface on its rays %.3f m (%s); moved in %u of %u s",
                         windowSecs, item[0] ? item : "none", serial, pk[0],
@@ -34080,7 +34265,7 @@ void f90Report(bool fold, uint32_t windowSecs, bool onFootWindow) {
     }
     pistolMoveShare.reset(ps.movedHip + ps.movedAds);
     ps = F90Place{};
-    f140Report(nofoot::f140::kClassPistol, windowSecs);
+    f140Report(nofoot::f140::kClassPistol, windowSecs, edgeFlush);
     // F92: the rifle's ADS readout, while a primary weapon is held on foot (zeros then mean nothing ran) or while any of its counters moved
     F90Place& rs = g_f92Rifle;
     const bool primaryHeld = meta.primary;
@@ -34094,7 +34279,7 @@ void f90Report(bool fold, uint32_t windowSecs, bool onFootWindow) {
         const double* rk = sn.have ? sn.total : nofoot::f140::kRifleClass;
         char placementText[200];
         f140PlacementText(sn, placementText, sizeof(placementText));
-        Log::get().note("rifle ADS readout placement (F92) %u s: item %s serial %u; keys forward %+.1f left %+.1f up %+.1f toward eye %+.1f cm (%s); frame: attach 51 %llu, "
+        noteMaybeEdgeFlush(edgeFlush, "rifle ADS readout placement (F92) %u s: item %s serial %u; keys forward %+.1f left %+.1f up %+.1f toward eye %+.1f cm (%s); frame: attach 51 %llu, "
                         "F_root only %llu, none %llu (barrel vs aim mean %.1f max %.1f deg); target latched %llu frames; moved %llu (ADS weight at the moved draws min %.2f max "
                         "%.2f), refused %llu [%s]; content shift mean %.1f cm; content %.3f m from eye 0, nearest surface on its rays %.3f m (%s); moved in %u of %u s; ADS moved in %u of %u s",
                         windowSecs, item[0] ? item : "none", serial, rk[0],
@@ -34108,8 +34293,8 @@ void f90Report(bool fold, uint32_t windowSecs, bool onFootWindow) {
     moveShare.reset(rs.movedAds);
     adsMoveShare.reset(rs.fullAdsMoved);
     rs = F90Place{};
-    f140Report(nofoot::f140::kClassRifle, windowSecs);
-    f144Report(windowSecs);
+    f140Report(nofoot::f140::kClassRifle, windowSecs, edgeFlush);
+    f144Report(windowSecs, edgeFlush);
     rifleMoved.clear();
     rifleAds.clear();
     pistolMoved.clear();
@@ -34400,7 +34585,7 @@ bool f85cReticle(ID3D11DeviceContext* ctx, int e, uint32_t frame, const CbShadow
     return true;
 }
 // The 1 s lines (F85b per part and eye, the path and the tag census; F85c).
-void f85Report(uint64_t nowMs, bool fold, uint32_t windowSecs, bool detailLog, bool onFootWindow) {
+void f85Report(uint64_t nowMs, bool fold, uint32_t windowSecs, bool detailLog, bool onFootWindow, bool edgeFlush = false) {
     using ull = unsigned long long;
     static uint64_t lastIdleB = 0, lastIdleC = 0;
     static uint64_t prevSeen = 0, prevTagged = 0;
@@ -34498,7 +34683,7 @@ void f85Report(uint64_t nowMs, bool fold, uint32_t windowSecs, bool detailLog, b
                 if (!len) std::snprintf(why, sizeof(why), "none");
                 const double nn = pe.n ? static_cast<double>(pe.n) : 1.0;
                 const uint32_t nameId = g_f85bSlotName[p].load(std::memory_order_relaxed);
-                Log::get().note("weapon UI pin (F85b) part slot %u (name %u) eye %d: tagged %llu in all (all eyes), found %llu, matched %llu, decided %llu, bound %llu (%llu through the eye's newest rows; %llu draws of more than one instance), "
+                noteMaybeEdgeFlush(edgeFlush, "weapon UI pin (F85b) part slot %u (name %u) eye %d: tagged %llu in all (all eyes), found %llu, matched %llu, decided %llu, bound %llu (%llu through the eye's newest rows; %llu draws of more than one instance), "
                                 "refused %llu [%s]; unpatched anchor error mean %.1f max %.1f px / %.2f deg beside the K-to-U angle %.2f deg (the head's yaw %+.2f, pitch %+.2f from the aim); "
                                 "corrected residual max %.4f px; K origin to U origin mean %.1f max %.1f cm; K agreement (both eyes) origin max %.3f mm, rotation max %.4f deg; over %u s",
                                 p, nameId ? nameId - 1u : 0u, e, ull(g_f85bTagged[p].load(std::memory_order_relaxed)), ull(pe.found), ull(pe.matched), ull(pe.decided), ull(pe.corrected),
@@ -34506,34 +34691,50 @@ void f85Report(uint64_t nowMs, bool fold, uint32_t windowSecs, bool detailLog, b
                                 pe.originCmSum / nn, pe.originCmMax, w.agreeMmMax, w.agreeDegMax, windowSecs);
                 // F148: the both-eyes latch's hold, in plain words, on a line of its own (the line above has no room left under the 1100-byte budget the health self-test holds). The draws counted
                 // were decided on a latch whose pairing was 2 to 4 frames old (the eyes' K agreed then; the draw's own K was solved this frame); the refusals counted are those of a pair older than that.
-                // Zero is printed as zero, so the words alone tell this build from one before it.
+                // Zero is printed once per slot/eye so a clean session confirms the build ran, then repeated only on nonzero holds/refusals or under log.on_foot_detail (#199).
                 static_assert(nofoot::f85::kLatchHoldFrames == 4u, "the F85b held line names the gaps 2, 3 and 4");
-                Log::get().note("weapon UI pin (F85b) part slot %u (name %u) eye %d: held over a missed pair %llu (gap 2 %llu, 3 %llu, 4 %llu), refused past the hold %llu; over %u s", p,
-                                nameId ? nameId - 1u : 0u, e, ull(pe.heldGap[2] + pe.heldGap[3] + pe.heldGap[4]), ull(pe.heldGap[2]), ull(pe.heldGap[3]), ull(pe.heldGap[4]), ull(pe.pastHold),
-                                windowSecs);
+                const uint64_t heldTotal = pe.heldGap[2] + pe.heldGap[3] + pe.heldGap[4];
+                if (detailLog || heldTotal > 0 || pe.pastHold > 0 || !g_f85HeldConfirmed[p][e]) {
+                    g_f85HeldConfirmed[p][e] = true;
+                    noteMaybeEdgeFlush(edgeFlush, "weapon UI pin (F85b) part slot %u (name %u) eye %d: held over a missed pair %llu (gap 2 %llu, 3 %llu, 4 %llu), refused past the hold %llu; over %u s", p,
+                                    nameId ? nameId - 1u : 0u, e, ull(heldTotal), ull(pe.heldGap[2]), ull(pe.heldGap[3]), ull(pe.heldGap[4]), ull(pe.pastHold),
+                                    windowSecs);
+                }
                 // F151: the part's draws of this eye by how they were identified, on a line of its own (the part line has no room left). Seen by tag: the draw's stream entry named the
                 // record. Bound by place: no shadow window held the entry, and the draw sat where the part's readout sat in the last frame. Decided: all of them, then those from a bind
                 // by place; refused after a bind by place: the decision's own checks said no. Lost: frames in which the other eye drew the part and this eye drew none, named or bound.
-                // Zero is printed as zero.
-                char placeWhy[300];
-                size_t placeLen = 0;
-                placeWhy[0] = '\0';
-                for (int k = 0; k < kF85WhyCount; ++k)
-                    if (pe.placeWhy[k]) {
-                        const int n = std::snprintf(placeWhy + placeLen, sizeof(placeWhy) - placeLen, "%s%s %llu", placeLen ? ", " : "", kF85WhyName[k], ull(pe.placeWhy[k]));
-                        if (n > 0 && static_cast<size_t>(n) < sizeof(placeWhy) - placeLen) placeLen += static_cast<size_t>(n);
-                    }
-                if (!placeLen) std::snprintf(placeWhy, sizeof(placeWhy), "none");
-                Log::get().note("weapon UI pin (F85b) part slot %u (name %u) eye %d: place bind (F151): seen by tag %llu, bound by place %llu, decided %llu (%llu of them from a bind by place), "
-                                "refused after a bind by place %llu [%s], lost %llu; over %u s",
-                                p, nameId ? nameId - 1u : 0u, e, ull(pe.tagSeen), ull(pe.placeBound), ull(pe.decided), ull(pe.placeDecided), ull(pe.placeRefused), placeWhy, ull(pe.lost),
-                                windowSecs);
+                // Quiet all-zero place-bind lines are suppressed outside log.on_foot_detail (#199).
+                if (detailLog || pe.placeBound > 0 || pe.placeRefused > 0 || pe.lost > 0) {
+                    char placeWhy[300];
+                    size_t placeLen = 0;
+                    placeWhy[0] = '\0';
+                    for (int k = 0; k < kF85WhyCount; ++k)
+                        if (pe.placeWhy[k]) {
+                            const int n = std::snprintf(placeWhy + placeLen, sizeof(placeWhy) - placeLen, "%s%s %llu", placeLen ? ", " : "", kF85WhyName[k], ull(pe.placeWhy[k]));
+                            if (n > 0 && static_cast<size_t>(n) < sizeof(placeWhy) - placeLen) placeLen += static_cast<size_t>(n);
+                        }
+                    if (!placeLen) std::snprintf(placeWhy, sizeof(placeWhy), "none");
+                    noteMaybeEdgeFlush(edgeFlush, "weapon UI pin (F85b) part slot %u (name %u) eye %d: place bind (F151): seen by tag %llu, bound by place %llu, decided %llu (%llu of them from a bind by place), "
+                                    "refused after a bind by place %llu [%s], lost %llu; over %u s",
+                                    p, nameId ? nameId - 1u : 0u, e, ull(pe.tagSeen), ull(pe.placeBound), ull(pe.decided), ull(pe.placeDecided), ull(pe.placeRefused), placeWhy, ull(pe.lost),
+                                    windowSecs);
+                }
             }
         }
         // F151: per eye, the marker composite draws no stream window held (the F87c "outside"), and what the place rule said of each: bound, or the guard that refused (in the order
-        // they are checked). Most are not the weapon's: a lost frame loses all of the eye's draws at once.
+        // they are checked). Most are not the weapon's: a lost frame loses all of the eye's draws at once. Suppressed outside log.on_foot_detail only when nothing was bound by place
+        // and no part on this eye suffered a lost frame or place refusal (#199).
         for (int e = 0; e < 2; ++e) {
             if (!w.placeOutside[e]) continue;
+            const uint64_t bound = w.placeVerdict[e][nofoot::f151::kBound];
+            bool eyeIncident = false;
+            for (uint32_t p = 0; p < kF85bParts; ++p) {
+                if (w.pe[p][e].lost > 0 || w.pe[p][e].placeRefused > 0) {
+                    eyeIncident = true;
+                    break;
+                }
+            }
+            if (!detailLog && bound == 0 && !eyeIncident) continue;
             char reasons[420];
             size_t len = 0;
             reasons[0] = '\0';
@@ -34543,13 +34744,13 @@ void f85Report(uint64_t nowMs, bool fold, uint32_t windowSecs, bool detailLog, b
                     if (n > 0 && static_cast<size_t>(n) < sizeof(reasons) - len) len += static_cast<size_t>(n);
                 }
             if (!len) std::snprintf(reasons, sizeof(reasons), "none");
-            const uint64_t bound = w.placeVerdict[e][nofoot::f151::kBound];
-            Log::get().note("weapon UI pin (F85b) eye %d: place bind (F151): %llu draws outside every stream window, bound by place %llu, not bound %llu [%s]; over %u s", e,
+            noteMaybeEdgeFlush(edgeFlush, "weapon UI pin (F85b) eye %d: place bind (F151): %llu draws outside every stream window, bound by place %llu, not bound %llu [%s]; over %u s", e,
                             ull(w.placeOutside[e]), ull(bound), ull(w.placeOutside[e] - bound), reasons, windowSecs);
         }
-        // The tag census, every second a part was submitted (and an idle line every 5 s while on foot with the fix on, so a silent instrument is told from a working one)
+        // The tag census, every window a part was submitted (and an idle line every 10 s by default, 5 s in detail, while on foot with the fix on)
+        const uint64_t idleIntervalMs = detailLog ? 5000u : 10000u;
         if (dSeen || any || onFootWindow) {
-            if (dSeen || any || nowMs - lastIdleB >= 5000) {
+            if (dSeen || any || nowMs - lastIdleB >= idleIntervalMs) {
                 if (!dSeen && !any) lastIdleB = nowMs;
                 char perPart[300];
                 size_t len = 0;
@@ -34564,7 +34765,7 @@ void f85Report(uint64_t nowMs, bool fold, uint32_t windowSecs, bool detailLog, b
                 }
                 if (!len) std::snprintf(perPart, sizeof(perPart), "no part tagged yet");
                 const int path = g_f85bPath.load(std::memory_order_relaxed);
-                Log::get().note("weapon UI pin (F85b): %s%llu matched submits over %u s (%llu tagged; space 0 or other %llu in all); path %s; finds in the pool: by the tag %llu, by the translation %llu; "
+                noteMaybeEdgeFlush(edgeFlush, "weapon UI pin (F85b): %s%llu matched submits over %u s (%llu tagged; space 0 or other %llu in all); path %s; finds in the pool: by the tag %llu, by the translation %llu; "
                                 "K solves %llu, eye pairs %llu (%llu disagreed; last pair: origin %.3f mm, rotation %.4f deg); %s; matched submits in %u of %u s; origin rows (F152): engine shadow %llu, "
                                 "own shadow %llu, none %llu, own against engine max difference %.1e over %llu draws (%llu differing), refused with no b1 origin while the own shadow had rows %llu",
                                 (dSeen || any) ? "" : "no weapon UI part this second (no tool or weapon out, or the submit hook sees none); ", ull(dSeen), windowSecs, ull(dTagged),
@@ -34585,7 +34786,7 @@ void f85Report(uint64_t nowMs, bool fold, uint32_t windowSecs, bool detailLog, b
         g_reticleKeys.describe(reticleKeyText, sizeof(reticleKeyText));   // F191: "11 (type 1001)", or "10 (assumed: no type 1001 call seen yet)"
         if (st.draws || st.dispatched || st.reads) {
             const double nr = st.reads ? static_cast<double>(st.reads) : 1.0;
-            Log::get().note("reticle depth (F85c): key %s draws %llu, patched at the hit depth %llu; D_hit mean %.2f min %.2f max %.2f m over %llu readbacks (hit %llu, sky %llu, a surface under 0.5 m ignored %llu, "
+            noteMaybeEdgeFlush(edgeFlush, "reticle depth (F85c): key %s draws %llu, patched at the hit depth %llu; D_hit mean %.2f min %.2f max %.2f m over %llu readbacks (hit %llu, sky %llu, a surface under 0.5 m ignored %llu, "
                             "off screen %llu); the game's 5 m was behind a surface in %llu; |D_f - D_hit| mean %.3f max %.3f m, D_f %.2f m; readback age mean %.1f max %.0f frames; dispatched %llu; "
                             "refusals: no depth view %llu, no scene rows %llu, no K %llu, rows not a depth fit %llu, off the line %llu (largest %.3f deg), no readback yet %llu, late %llu, dropped %llu, "
                             "ring full %llu, map failed %llu, wrong sequence %llu, no GPU %llu; over %u s; draws in %u of %u s",
@@ -34596,16 +34797,16 @@ void f85Report(uint64_t nowMs, bool fold, uint32_t windowSecs, bool detailLog, b
             // F118 (measure only): which of the edge and the speed makes the reticle look double
             static_assert(nofoot::f118::kStepDeg == 0.25 && nofoot::f118::kRingDeg == 0.6 && nofoot::f118::kIpdM == 0.063, "the F118 line states these in its text");
             const nofoot::logwin::ReticleWindow& q = reticle;
-            Log::get().note("reticle depth (F118) %u s: readbacks %llu (hit or sky); steps over 0.25 deg %llu (sky-hit %llu, hit-hit %llu), flips %llu, largest step %.2f deg; "
+            noteMaybeEdgeFlush(edgeFlush, "reticle depth (F118) %u s: readbacks %llu (hit or sky); steps over 0.25 deg %llu (sky-hit %llu, hit-hit %llu), flips %llu, largest step %.2f deg; "
                             "drawn more than 0.25 deg from the target in %llu of %llu frames, longest run %.0f ms, worst %.2f deg; footprint (+-0.6 deg) read %llu, over a depth "
                             "edge %llu (the centre on the far side %llu), largest span %.2f deg, incomplete %llu, not dispatched %llu; at an IPD of 63 mm; edge in %u of %u s; speed in %u of %u s",
                             windowSecs, ull(q.steps.reads), ull(q.steps.steps), ull(q.steps.skyHit), ull(q.steps.hitHit), ull(q.steps.flips), q.steps.largestDeg, ull(q.trail.over),
                             ull(q.trail.frames), q.trail.longestMs, q.trail.worstDeg, ull(q.foot.read), ull(q.foot.edge), ull(q.foot.centreFar), q.foot.largestDeg,
                             ull(q.foot.incomplete), ull(q.foot.notDispatched), std::min(q.edgeSeconds.n, windowSecs), windowSecs,
                             std::min(q.speedSeconds.n, windowSecs), windowSecs);
-        } else if (onFootWindow && nowMs - lastIdleC >= 5000) {
+        } else if (onFootWindow && nowMs - lastIdleC >= idleIntervalMs) {
             lastIdleC = nowMs;
-            Log::get().note("reticle depth (F85c): no reticle composite draw over %u s (reticle key %s; no tool or weapon out, ADS, or the marker fix is off)", windowSecs, reticleKeyText);
+            noteMaybeEdgeFlush(edgeFlush, "reticle depth (F85c): no reticle composite draw over %u s (reticle key %s; no tool or weapon out, ADS, or the marker fix is off)", windowSecs, reticleKeyText);
         }
         drawsFold.reset(st.draws);
         const F85cState keep = st;
@@ -34661,13 +34862,18 @@ void f85Report(uint64_t nowMs, bool fold, uint32_t windowSecs, bool detailLog, b
 // the sentinel scan; a hit is added as a find like a tagged one, with the published tag's sentinel.
 __declspec(noinline) uint32_t scanValuesGuarded(const uint8_t* base, uint32_t bytes, const nofoot::f85::ValueTarget* t, uint32_t n, const uint32_t* hints, uint32_t nHints,
                                                 bool full, nofoot::f85::ValueHit* hits, uint32_t maxHits, bool* fault) noexcept {
+    const bool alignedSse41 = drawtag::cpuHasSse41() && ((reinterpret_cast<uintptr_t>(base) & 15u) == 0);
     uint32_t c = 0;
     __try {
         if (full) {
-            c = nofoot::f85::scanRecordsValue(base, bytes, t, n, hits, maxHits, drawtag::streamLoad16);
+            c = alignedSse41 ? nofoot::f85::scanRecordsValue(base, bytes, t, n, hits, maxHits, drawtag::streamLoad16Aligned)
+                             : nofoot::f85::scanRecordsValue(base, bytes, t, n, hits, maxHits, drawtag::plainLoad16);
+        } else if (alignedSse41) {
+            for (uint32_t i = 0; i < nHints && c < maxHits; ++i)
+                if (nofoot::f85::checkRecordValue(base, bytes, hints[i], t, n, hits[c], drawtag::streamLoad16Aligned)) ++c;
         } else {
             for (uint32_t i = 0; i < nHints && c < maxHits; ++i)
-                if (nofoot::f85::checkRecordValue(base, bytes, hints[i], t, n, hits[c], drawtag::streamLoad16)) ++c;
+                if (nofoot::f85::checkRecordValue(base, bytes, hints[i], t, n, hits[c], drawtag::plainLoad16)) ++c;
         }
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         *fault = true;
@@ -34835,7 +35041,7 @@ void fixDecide(ID3D11DeviceContext* ctx, uint32_t frame, const Rec& r, int slot,
         return;
     }
     double dx = 0.0, dy = 0.0;
-    // F62c: the patch measures against the eye's scene rows (cb1 270..273 of the first main-scene pass, g_cpuWorld) whatever
+    // F62c: the patch measures against the eye's scene rows (cb1 269..272 of the first main-scene pass, g_cpuWorld) whatever
     // fix.native_on_foot_marker_ref asks: the image dump shows the displayed world follows them (F52's temporal reference is measure only).
     const int ref = drawtag::kRefWorldFirst;
     const CpuWorld& w = g_cpuWorld[e];
@@ -35350,8 +35556,8 @@ const Find* placeBind(int e, uint32_t frame, const void* pool, const nofoot::f15
     return v == nofoot::f151::kBound ? one : nullptr;
 }
 
-// F46: a marker composite draw (VS B10B032BDFD46700) bound to a watched pool, in a frame with a find in it: its instance stream, b0 rows 4..7
-// and b1 row 275 are copied into the frame's staging slot, with the UI layer's eye of its target and the target's size. Nothing is written.
+// F46: a marker composite draw (VS 40A7736ED56EF38F) bound to a watched pool, in a frame with a find in it: its instance stream, b0 rows 4..7
+// and b1 row 274 are copied into the frame's staging slot, with the UI layer's eye of its target and the target's size. Nothing is written.
 // F47: EVERY marker composite draw is recorded (its eye, its place in the frame, its t33 pool, watched or not) for the per-frame lines; a
 // stride-336 pool it binds that is not watched yet is learned (the Map/Unmap tees then look for the tags in it too); the CPU shadow of its b0
 // is learned and read; and, with fix.native_on_foot_marker_fix on, the correction is decided for this draw (fixDecide).
@@ -35470,7 +35676,7 @@ void markerDraw(ID3D11DeviceContext* ctx, uint32_t frame, uint64_t vs, uint32_t 
     vsConstants(ctx, 0, &cb0, &f0);
     vsConstants(ctx, 1, &cb1, &f1);
     float shadow[6][4] = {};
-    // F152: the origin rows (row 275 of b1) from engine motion's CB shadow when it has them, else native on foot's own (engine motion is down with AA off); which one is counted for the
+    // F152: the origin rows (row 274 of b1) from engine motion's CB shadow when it has them, else native on foot's own (engine motion is down with AA off); which one is counted for the
     // window's F85b line. r.flags says the own shadow held rows, for the refusal that must never name them missing.
     bool ownRows = false;
     const int originSrc = cb1SceneRows(cb1, f1, shadow, &ownRows);
@@ -36073,7 +36279,7 @@ void worldSide(const Window& w, int e, char* out, size_t cap) {
         appendf(out, cap, len, "MISSING: %llu world draws had no eye (neither the UI layer's mapping nor ui depth's table named their target, "
                 "and the order rule found a third target of its shape or a full table)", ull(w.worldNoEye));
     } else if (w.worldNoRows) {
-        appendf(out, cap, len, "MISSING: b1 does not cover rows 270..275 (%llu draws; last: b1 %s, ByteWidth %u, first constant %u)",
+        appendf(out, cap, len, "MISSING: b1 does not cover rows 269..274 (%llu draws; last: b1 %s, ByteWidth %u, first constant %u)",
                 ull(w.worldNoRows), w.worldCb1Bound ? "bound" : "NOT bound", w.worldCb1Bytes, w.worldF1);
     } else if (w.worldStageFail) {
         appendf(out, cap, len, "MISSING: the rows' copy failed (%llu; the refusals are in the cost line)", ull(w.worldStageFail));
@@ -36096,8 +36302,9 @@ void report(uint64_t nowMs) {
     const uint32_t item = g_heldItemSerial.load(std::memory_order_relaxed);
     const uint32_t config = Config::get().generation();
     const bool wasOnFoot = g_blockOnFoot, detailLog = g_blockDetail, measure = g_blockMeasure, fixOn = g_blockFix;
-    const bool edge = g_winMs != 0 && (onFoot != wasOnFoot || enabled != g_blockEnabled || detailNow != g_blockDetail ||
-                                      measureNow != g_blockMeasure || fixNow != g_blockFix || item != g_blockItem || config != g_blockConfig || (g_blockAds && !ads));
+    const bool f85Edge = g_winMs != 0 && (onFoot != wasOnFoot || enabled != g_blockEnabled || detailNow != g_blockDetail ||
+                                          measureNow != g_blockMeasure || fixNow != g_blockFix || item != g_blockItem || config != g_blockConfig);
+    const bool edge = f85Edge || (g_winMs != 0 && g_blockAds && !ads);
     g_blockOnFoot = onFoot;
     g_blockEnabled = enabled;
     g_blockDetail = detailNow;
@@ -36108,7 +36315,9 @@ void report(uint64_t nowMs) {
     g_blockConfig = config;
     if (g_winMs == 0) {
         g_winMs = nowMs;
-        g_blockMs = nowMs;   // F125: the block's first window opens with the first second
+        g_blockMs = nowMs;      // F125: the block's first window opens with the first second
+        g_f85BlockMs = nowMs;   // #199: weapon UI pin's own window
+        std::memset(g_f85HeldConfirmed, 0, sizeof(g_f85HeldConfirmed));
         f85Report(nowMs, false, 0, detailNow, onFoot);
         f90Report(false, 0, onFoot);   // prime the initial window's metadata before a setting/item can change ahead of its first fold
         return;
@@ -36117,6 +36326,7 @@ void report(uint64_t nowMs) {
     if (!secondDue && !edge) return;
     const bool oneSecond = detailLog || measure;
     const uint32_t windowSecs = nofoot::logwin::gateWindow(g_blockMs, nowMs, edge, oneSecond);
+    const uint32_t f85WindowSecs = nofoot::logwin::gateWindow(g_f85BlockMs, nowMs, f85Edge, oneSecond);
     if (secondDue) {
         g_winMs = nowMs;
         if (measureNow) v2Report();   // F57 part 2: the cb1 version census's second (F100: the probe key alone)
@@ -36128,8 +36338,10 @@ void report(uint64_t nowMs) {
     // F125: the lines below print once a window, 10 s in the default log, and the window's figures (g_win, g_streamSec, g_rowsSec, the tee's counters) reset
     // with the print; everything above keeps the 1 s gate. The window is 1 s in the detail log, and while the probe key (measure) is on: its `marker probe:`
     // lines are 1 s lines. State edges close the previous window immediately; the functional gate above still runs only once a second.
-    f85Report(nowMs, secondDue, windowSecs, detailLog, wasOnFoot);
-    f90Report(secondDue, windowSecs, wasOnFoot);
+    const bool edgeFlush = edge && !oneSecond;
+    const bool f85EdgeFlush = f85Edge && !oneSecond;
+    f85Report(nowMs, secondDue, f85WindowSecs, detailLog, wasOnFoot, f85EdgeFlush);
+    f90Report(secondDue, windowSecs, wasOnFoot, edgeFlush);
     if (!windowSecs) return;
     char span[24];   // F125: "this second", or the window's "these N s"
     if (windowSecs == 1) std::snprintf(span, sizeof(span), "this second");
@@ -36191,7 +36403,7 @@ void report(uint64_t nowMs) {
     }
     // F46: the world views: eye-frames by eye, how they were copied, whose eye they took, the depth view's check, and what failed.
     if (measure && w.worldDraws) {
-        Log::get().note("native on foot marker probe: world views (b1 rows 270..273, origin row 275): eye-frames eye 0 %llu, eye 1 %llu (from the "
+        Log::get().note("native on foot marker probe: world views (b1 rows 269..272, origin row 274): eye-frames eye 0 %llu, eye 1 %llu (from the "
                         "CB shadow %llu, staged %llu, read back %llu); eye by the UI layer's mapping %llu, ui depth's table %llu, remembered %llu, the "
                         "order rule %llu, the submitted textures %llu; the scene depth view's eye agrees %llu, DISAGREES %llu, unknown %llu; world draws looked at %llu: no "
                         "target %llu, not eye-sized %llu, no eye %llu, b1 rows not covered %llu, copy failed %llu, tries capped %llu",
@@ -36261,7 +36473,7 @@ void report(uint64_t nowMs) {
                 uint64_t decisions = s.pOther;
                 for (int k = 0; k < drawtag::kPatchWhyCount; ++k) decisions += s.pWhy[k];
                 if (decisions)
-                    Log::get().note("native on foot marker fix (F62c/F64): eye %d: patch applied %.1f%% (%llu of %llu decisions bound at the issue, "
+                    noteMaybeEdgeFlush(edgeFlush, "native on foot marker fix (F62c/F64): eye %d: patch applied %.1f%% (%llu of %llu decisions bound at the issue, "
                                     "%llu through the newest rows); decided: applied %llu (newest rows %llu); refused: scene rows stale (none within "
                                     "%u frame) %llu, record not matched %llu (eye-frames), both-eyes rule not met %llu, w not positive %llu, |d| over "
                                     "%.2f NDC %llu, no P %llu, other (ranged b0, no CPU b0 rows, no CPU o_hud) %llu; bind refused %llu; over %u s",
@@ -36271,7 +36483,7 @@ void report(uint64_t nowMs) {
                                     drawtag::kPatchGateNdc, ull(s.pWhy[drawtag::kPatchGate]), ull(s.pWhy[drawtag::kPatchNoP]), ull(s.pOther),
                                     ull(s.fBind), windowSecs);
                 else
-                    Log::get().note("native on foot marker fix (F62c): eye %d: no decision %s (no marker composite draw of the eye reached "
+                    noteMaybeEdgeFlush(edgeFlush, "native on foot marker fix (F62c): eye %d: no decision %s (no marker composite draw of the eye reached "
                                     "the fix)", e, span);
                 if (!detailLog) continue;   // F125: the eye's F66f/F67d, F63 and F64 lines below are the detail log's; their sums reset with the window either way
                 // F66f, per eye: the affine rows and the icon offset of this second's patched draws. A run in which the new code never ran reads
@@ -36374,14 +36586,14 @@ void report(uint64_t nowMs) {
                 char ring[64];
                 if (f44::g_stream.ringHave[e]) std::snprintf(ring, sizeof(ring), "first %u last %u", f44::g_stream.ringFirst[e], f44::g_stream.ringLast[e]);
                 else std::snprintf(ring, sizeof(ring), "%s", "none yet");
-                Log::get().note("marker fix (F87c) eye %d: windows %u (F85 %u, history %u, escalated %u), named %llu, outside %llu (nearest %u); Unmap copy %llu copies, requested %llu bytes; eye-%d first/last ring %s; over %u s",
+                noteMaybeEdgeFlush(edgeFlush, "marker fix (F87c) eye %d: windows %u (F85 %u, history %u, escalated %u), named %llu, outside %llu (nearest %u); Unmap copy %llu copies, requested %llu bytes; eye-%d first/last ring %s; over %u s",
                                 e, pl.windows, pl.f85, pl.history, static_cast<unsigned>(ss.escCopies), ull(ss.named), ull(ss.outside), ss.nearest == ~0u ? 0u : ss.nearest,
                                 ull(ss.copies), ull(ss.copyBytes), e, ring, windowSecs);
                 ss = StreamSecond{};
             }
             // Build 3: the one copy both eyes share: requested (both eyes' planned bytes) against copied (the merged ranges), the windows that landed in a range with another,
             // the whole-stream copies' bytes, the copy faults (a merged one counts once per range) and the time of the whole function, planning and merge included.
-            Log::get().note("marker fix (F87c) Unmap copy: %llu Unmaps, requested %llu bytes, copied %llu bytes in %llu ranges (%llu windows joined), whole stream %llu bytes, faults %llu, %.3f ms; over %u s",
+            noteMaybeEdgeFlush(edgeFlush, "marker fix (F87c) Unmap copy: %llu Unmaps, requested %llu bytes, copied %llu bytes in %llu ranges (%llu windows joined), whole stream %llu bytes, faults %llu, %.3f ms; over %u s",
                             ull(w.streamUnmaps), ull(w.streamRequested), ull(w.streamCopied), ull(w.streamRanges), ull(w.streamJoined), ull(w.streamWholeBytes),
                             ull(w.streamFaults), double(f30QpcUs(w.streamCopyTicks)) / 1000.0, windowSecs);
         }
@@ -36396,7 +36608,7 @@ void report(uint64_t nowMs) {
                 using nofoot::f113::kFromMeshes;
                 using nofoot::f113::kFromPrepass;
                 using nofoot::f113::kFromTerrain;
-                Log::get().note("native on foot eye rows (F113) %u s: eye 0 %u frames: the scene meshes %u, the depth prepass %u, the terrain %u, none %u; eye 1 %u frames: "
+                noteMaybeEdgeFlush(edgeFlush, "native on foot eye rows (F113) %u s: eye 0 %u frames: the scene meshes %u, the depth prepass %u, the terrain %u, none %u; eye 1 %u frames: "
                                 "the scene meshes %u, the depth prepass %u, the terrain %u, none %u; checked against a scene mesh %llu (max diff %.2e); source draws "
                                 "with no scene depth eye %llu, no b1 shadow %llu; mesh rows replaced by a source %llu, marked meshes %u (refused draws %llu)",
                                 windowSecs, rs.eye[0].frames, rs.eye[0].from[kFromMeshes], rs.eye[0].from[kFromPrepass], rs.eye[0].from[kFromTerrain], rs.eye[0].none,
@@ -36545,7 +36757,7 @@ void report(uint64_t nowMs) {
         // F53 item 4: the scene reference's refusals and the cb1 census's summary.
         Log::get().note("native on foot marker probe (F53): scene reference: world draws refused as the eye's rows: the first-person body's PS "
                         "%016llX %llu, not the scene depth view %llu, not a scene geometry VS (%016llX, %016llX, %016llX) %llu; cb1 census frames "
-                        "%llu: most distinct rows 270..273 contents in an eye-frame eye 0 %llu, eye 1 %llu; widest forward angle between two "
+                        "%llu: most distinct rows 269..272 contents in an eye-frame eye 0 %llu, eye 1 %llu; widest forward angle between two "
                         "contents eye 0 %.3f deg, eye 1 %.3f deg",
                         ull(drawtag::kFpBodyPs), ull(w.sceneRefused[drawtag::kSceneFpBodyPs]), ull(w.sceneRefused[drawtag::kSceneNotSceneDepth]),
                         ull(drawtag::kSceneVs[0]), ull(drawtag::kSceneVs[1]), ull(drawtag::kSceneVs[2]), ull(w.sceneRefused[drawtag::kSceneNotSceneVs]),
@@ -36674,7 +36886,7 @@ __declspec(noinline) bool shadowCopyGuarded(void* dst, const void* src, size_t b
     }
     return true;
 }
-// F152: the part of a ranged write that lies in the scene constants' rows 270..275, into the own shadow's rows (false on a fault: the caller drops the shadow).
+// F152: the part of a ranged write that lies in the scene constants' rows 269..274, into the own shadow's rows (false on a fault: the caller drops the shadow).
 __declspec(noinline) bool shadowOverlayGuarded(float (&rows)[6][4], const uint8_t* data, uint32_t left, uint32_t right) noexcept {
     __try {
         nofoot::f152::overlayRange(rows, data, left, right);
@@ -36899,45 +37111,57 @@ std::string nativeOnFootMenuInputEnd(){
 void nativeOnFootMarkerProbeMap(ID3D11Resource* res, void* data, int mapType) {
     if (!res || !data) return;
     if (nativeOnFootMarkerMeasure()) f44::v2Map(res, data, g_f44Frame.load(std::memory_order_relaxed));   // F57 part 2: a tracked b1's Map version (F100: the probe key alone)
+    // The description is read from the resource itself (never hookedMap's MapMemo), and only when a Map hits a buffer watched here (each branch
+    // below asks for it): the memo keys the description by address and keeps it, so a buffer the game re-creates at a freed address arrives with
+    // the old buffer's size. On 337337 the marker composite's instance stream grows by re-creation (557,056 to 655,360 bytes in one
+    // session) and arrived as 21,400 bytes, so the stream copy held its first 2,675 entries and no draw was named.
+    bool descQueried = false;
+    bool isBuf = false;
+    uint32_t byteWidth = 0;
+    uint32_t stride = 0;
+    auto ensureDesc = [&] {
+        if (descQueried) return;
+        descQueried = true;
+        D3D11_RESOURCE_DIMENSION dim = D3D11_RESOURCE_DIMENSION_UNKNOWN;
+        res->GetType(&dim);
+        if (dim == D3D11_RESOURCE_DIMENSION_BUFFER) {
+            D3D11_BUFFER_DESC d{};
+            static_cast<ID3D11Buffer*>(res)->GetDesc(&d);
+            isBuf = true;
+            byteWidth = d.ByteWidth;
+            stride = d.StructureByteStride;
+        }
+    };
     // F63: the marker composite draws' instance stream (learned with the fix key on): the mapped pointer and type; the window copy is taken
     // before the real Unmap. Still a buffer? (The address may have been re-used since it was learned.)
     if (static_cast<const void*>(res) == f44::g_stream.res) {
-        D3D11_RESOURCE_DIMENSION dim = D3D11_RESOURCE_DIMENSION_UNKNOWN;
-        res->GetType(&dim);
-        D3D11_BUFFER_DESC d{};
-        if (dim == D3D11_RESOURCE_DIMENSION_BUFFER) static_cast<ID3D11Buffer*>(res)->GetDesc(&d);
-        if (dim != D3D11_RESOURCE_DIMENSION_BUFFER || d.ByteWidth < drawtag::kStreamStride) {
+        ensureDesc();
+        if (!isBuf || byteWidth < drawtag::kStreamStride) {
             f44::g_stream = f44::StreamShadow{};
         } else {
-            f44::g_stream.bytes = d.ByteWidth;
+            f44::g_stream.bytes = byteWidth;
             f44::g_stream.mapped = data;
             f44::g_stream.mapType = mapType;
         }
     }
-    // F152: a shadowed scene constants buffer (b1): the mapped pointer; the rows are copied at the Unmap. Still a buffer big enough to hold rows 270..275?
+    // F152: a shadowed scene constants buffer (b1): the mapped pointer; the rows are copied at the Unmap. Still a buffer big enough to hold rows 269..274?
     for (f44::Cb1Shadow& s : f44::g_cb1Shadow) {
         if (s.res != res) continue;
-        D3D11_RESOURCE_DIMENSION dim = D3D11_RESOURCE_DIMENSION_UNKNOWN;
-        res->GetType(&dim);
-        D3D11_BUFFER_DESC d{};
-        if (dim == D3D11_RESOURCE_DIMENSION_BUFFER) static_cast<ID3D11Buffer*>(res)->GetDesc(&d);
-        s.bytes = d.ByteWidth;
+        ensureDesc();
+        s.bytes = byteWidth;
         s.valid = false;
-        s.mapped = dim == D3D11_RESOURCE_DIMENSION_BUFFER && d.ByteWidth >= nofoot::f152::kRowsOffset + nofoot::f152::kRowsBytes ? data : nullptr;
+        s.mapped = isBuf && byteWidth >= nofoot::f152::kRowsOffset + nofoot::f152::kRowsBytes ? data : nullptr;
         break;
     }
     // F47: a shadowed marker composite b0: the mapped pointer (the copy is taken before the real Unmap). Still a buffer of its size?
     for (f44::CbShadow& s : f44::g_cbShadow) {
         if (s.res != res) continue;
-        D3D11_RESOURCE_DIMENSION dim = D3D11_RESOURCE_DIMENSION_UNKNOWN;
-        res->GetType(&dim);
-        D3D11_BUFFER_DESC d{};
-        if (dim == D3D11_RESOURCE_DIMENSION_BUFFER) static_cast<ID3D11Buffer*>(res)->GetDesc(&d);
-        if (dim != D3D11_RESOURCE_DIMENSION_BUFFER || d.ByteWidth < f44::kCb0ShadowBytes) {
+        ensureDesc();
+        if (!isBuf || byteWidth < f44::kCb0ShadowBytes) {
             s = f44::CbShadow{};
             break;
         }
-        s.bytes = d.ByteWidth;
+        s.bytes = byteWidth;
         s.mapped = data;
         s.valid = false;
         break;
@@ -36945,16 +37169,13 @@ void nativeOnFootMarkerProbeMap(ID3D11Resource* res, void* data, int mapType) {
     for (f44::Pool& p : f44::g_pools) {
         if (p.res != res) continue;
         // The game's live resource here: still a structured buffer of stride 336? (The address may have been re-used since it was learned.)
-        D3D11_RESOURCE_DIMENSION dim = D3D11_RESOURCE_DIMENSION_UNKNOWN;
-        res->GetType(&dim);
-        D3D11_BUFFER_DESC d{};
-        if (dim == D3D11_RESOURCE_DIMENSION_BUFFER) static_cast<ID3D11Buffer*>(res)->GetDesc(&d);
-        if (dim != D3D11_RESOURCE_DIMENSION_BUFFER || d.StructureByteStride != drawtag::kRecordStride || !d.ByteWidth) {
+        ensureDesc();
+        if (!isBuf || stride != drawtag::kRecordStride || !byteWidth) {
             p = f44::Pool{};
             f44::refuse(f44::kPoolChanged);
             return;
         }
-        p.bytes = d.ByteWidth;
+        p.bytes = byteWidth;
         p.mapped = data;
         p.mapType = mapType;
         if (mapType == D3D11_MAP_WRITE_DISCARD) ++f44::g_win.mapDiscard;
@@ -36966,8 +37187,8 @@ void nativeOnFootMarkerProbeMap(ID3D11Resource* res, void* data, int mapType) {
 
 void nativeOnFootMarkerProbeUnmap(const ID3D11Resource* res) {
     if (!res) return;
-    if (nativeOnFootMarkerMeasure()) f44::v2Unmap(res, g_f44Frame.load(std::memory_order_relaxed));   // F57 part 2: a tracked b1's rows 270..273 and Unmap version (F100)
-    for (f44::Cb1Shadow& s : f44::g_cb1Shadow) {   // F152: the scene constants' rows 270..275, before the real Unmap
+    if (nativeOnFootMarkerMeasure()) f44::v2Unmap(res, g_f44Frame.load(std::memory_order_relaxed));   // F57 part 2: a tracked b1's rows 269..272 and Unmap version (F100)
+    for (f44::Cb1Shadow& s : f44::g_cb1Shadow) {   // F152: the scene constants' rows 269..274, before the real Unmap
         if (s.res != res || !s.mapped) continue;
         s.valid = f44::shadowCopyGuarded(s.rows, static_cast<const uint8_t*>(s.mapped) + nofoot::f152::kRowsOffset, nofoot::f152::kRowsBytes);
         s.scValid = g_b3Counting.load(std::memory_order_relaxed) && s.bytes >= f44::kB3ShadowOffset + f44::kB3ShadowBytes &&
@@ -37217,11 +37438,11 @@ void nativeOnFootMarkerProbeUpdate(const ID3D11Resource* res, const void* data, 
     if (!res || !data) return;
     if (nativeOnFootMarkerMeasure()) f44::v2Update(res, g_f44Frame.load(std::memory_order_relaxed));   // F57 part 2: a tracked b1 written by UpdateSubresource (F100)
     if (static_cast<const void*>(res) == f44::g_stream.res) ++f44::g_win.streamUpdates;   // F63: not shadowed (counted: the CPU identification misses)
-    for (f44::Cb1Shadow& s : f44::g_cb1Shadow) {   // F152: a write by UpdateSubresource to a shadowed scene constants buffer: the whole buffer, or the part in rows 270..275
+    for (f44::Cb1Shadow& s : f44::g_cb1Shadow) {   // F152: a write by UpdateSubresource to a shadowed scene constants buffer: the whole buffer, or the part in rows 269..274
         if (s.res != res) continue;
         namespace f152 = nofoot::f152;
         if (s.bytes < f152::kRowsOffset + f152::kRowsBytes) break;
-        s.scValid = false;   // B3: a ranged write may land in rows 298 to 326; a whole-buffer one is copied just below
+        s.scValid = false;   // B3: a ranged write may land in rows 297 to 325; a whole-buffer one is copied just below
         if (!boxed) {
             s.valid = f44::shadowCopyGuarded(s.rows, static_cast<const uint8_t*>(data) + f152::kRowsOffset, f152::kRowsBytes);
             s.scValid = g_b3Counting.load(std::memory_order_relaxed) && s.bytes >= f44::kB3ShadowOffset + f44::kB3ShadowBytes &&
@@ -38659,6 +38880,7 @@ void nativeOnFootShutdown() {
     g_f216Pub[0] = g_f216Pub[1] = g_f216Pub[2] = 0.0;   // F216: ... and no view bob term
     for (auto& m : g_f220Move) m.store(0.0f, std::memory_order_relaxed);   // F220: ... and the HUD has no shift
     f137Reset();   // F137: ... and no virtual neck
+    g_f61RigActive.store(false, std::memory_order_release);
     f138Reset();   // F138: ... and no stance reference
     f89AlignPublish(zeroEyeAlign);
     eyeshare::publish(0.0f, GetTickCount64());   // F106: no shared left eye past shutdown

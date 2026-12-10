@@ -8,6 +8,7 @@
 #include "flat_dof_blur.h"    // the depth-of-field blur's average
 #include "flat_dof_blur_math.h"
 #include "ui_layer.h"          // UiGlowStar: the first level's star input
+#include "vscreen.h"           // vScreenReissueNormalSpaceDust: counted dust replay; the raw state setters (on-foot HUD replay)
 #include "flat_sdk_bench_probe.h"
 #include "flat_capture_policy.h"
 #include "flat_runtime_model.h"
@@ -38,6 +39,7 @@
 #include "flat_weapon_footprint.h"
 #include "flat_overlay_layer.h"
 #include "flat_replay_query_tracker.h"
+#include "flat_replay_query_cache.h"
 #include "flat_replay_query_reject.h"
 #include "flat_untrusted_coverage.h"
 #include "flat_foreground_probe.h"
@@ -79,6 +81,7 @@
 #include "cockpit_glass.h"
 #include "vehicle_frame.h"
 #include "vehicle_rig.h"
+#include "vehicle_rig_core.h"   // vrig::unpackQuat: the cockpit rig root's quaternion for xessFgHudFollows
 #include "journal_watch.h"   // the map's GuiFocus (flatRuntimeMapFocusFrame): temporal AA off on the maps, and the map families' gate
 #include "dlaa.h"
 #include "flat_sharpen.h"
@@ -236,8 +239,12 @@ void drawIngressIdentity(ID3D11DeviceContext* context, const char* reason, DWORD
 // the table's own operations, each of which invalidates that kept answer: nothing below assigns to one.
 using CameraTable = FlatCameraTable<Ptr<ID3D11Buffer>>;
 using Camera = CameraTable::Entry;
-struct View {
-    void* identity = nullptr; uint32_t generation = 0; ResourceInfo info{};
+struct ViewCache {
+    void* identity = nullptr; uint32_t generation = 0; uint32_t ringGen = 0; uint8_t ringIdx = 0xFFu;
+    ResourceInfo info{};
+};
+struct ViewRingEntry {
+    void* identity = nullptr; uint32_t ringGen = 0; ResourceInfo info{};
     Ptr<IUnknown> held;
 };
 struct LightAuditState {
@@ -291,7 +298,7 @@ struct ForwardRuntime {
     forward_light::Authority authority[forward_light::kPublications];
     Ptr<ID3D11Resource> authorityHdr[forward_light::kPublications];
     uint32_t liveAuthorities=0;
-    bool ownerKnown=false,upstream=false;
+    bool ownerKnown=false,upstream=false,lastDrawScannedRtvs=false;
     struct DomainHold {Ptr<ID3D11Resource> raw;Ptr<ID3D11DepthStencilView> view;Ptr<ID3D11Buffer> buffer;};
     DomainHold domainHolds[forward_light::kDomains];
     struct PublicationHold {Ptr<ID3D11Resource> raw,linear;Ptr<ID3D11ShaderResourceView> input;Ptr<ID3D11RenderTargetView> target;};
@@ -305,6 +312,7 @@ struct ForwardRuntime {
 struct ProducerContinuation {
     bool armed = false;
     bool supported = false;
+    bool depthSceneExtent = false;
     uint64_t frame = 0;
     char kind = 0;
     uint32_t count = 0, start = 0, instances = 0, startInstance = 0;
@@ -427,7 +435,56 @@ struct State {
         FlatDomainShaderProof proof;uint64_t attemptedFrame=0;
         bool bytesHit=false;const uint8_t* vsData=nullptr;const uint8_t* psData=nullptr;size_t vsLen=0,psLen=0;
     };
-    std::map<std::pair<uint64_t,uint64_t>,DomainProofEntry> foregroundProofs;
+    struct ForegroundProofTable {
+        static constexpr uint32_t kMaxEntries = 1024;
+        static constexpr uint32_t kBuckets = 2048;
+        static constexpr uint32_t kMask = kBuckets - 1;
+        struct Slot { uint64_t vs = 0, ps = 0; DomainProofEntry entry{}; };
+        uint16_t buckets[kBuckets]{}; // 0 = empty, index + 1 otherwise
+        std::unique_ptr<Slot[]> slots;
+        uint32_t used = 0;
+        static uint32_t hashPair(uint64_t vs, uint64_t ps) noexcept {
+            uint64_t h = vs ^ (ps * 0x9E3779B97F4A7C15ull);
+            h ^= h >> 33;
+            h *= 0xFF51AFD7ED558CCDull;
+            h ^= h >> 33;
+            return static_cast<uint32_t>(h) & kMask;
+        }
+        DomainProofEntry* find(uint64_t vs, uint64_t ps) noexcept {
+            if (!used || !slots) return nullptr;
+            uint32_t b = hashPair(vs, ps);
+            for (uint32_t n = 0; n < kBuckets; ++n) {
+                const uint16_t v = buckets[b];
+                if (!v) return nullptr;
+                Slot& s = slots[v - 1];
+                if (s.vs == vs && s.ps == ps) return &s.entry;
+                b = (b + 1) & kMask;
+            }
+            return nullptr;
+        }
+        DomainProofEntry* insert(uint64_t vs, uint64_t ps) {
+            if (!slots) slots.reset(new Slot[kMaxEntries]);
+            uint32_t b = hashPair(vs, ps);
+            for (uint32_t n = 0; n < kBuckets; ++n) {
+                const uint16_t v = buckets[b];
+                if (!v) {
+                    if (used == kMaxEntries) return nullptr;
+                    const uint32_t idx = used++;
+                    Slot& s = slots[idx];
+                    s.vs = vs; s.ps = ps; s.entry = {};
+                    buckets[b] = static_cast<uint16_t>(idx + 1);
+                    return &s.entry;
+                }
+                Slot& s = slots[v - 1];
+                if (s.vs == vs && s.ps == ps) return &s.entry;
+                b = (b + 1) & kMask;
+            }
+            return nullptr;
+        }
+        void clear() noexcept {
+            if (used) { std::memset(buckets, 0, sizeof(buckets)); used = 0; }
+        }
+    } foregroundProofs;
     struct DomainCounts {
         uint64_t foreignSeen=0,captured=0,worldMarkers=0,nullMarkers=0,markerRefused=0;
         uint64_t hAttempts=0,hQualified=0;
@@ -444,7 +501,7 @@ struct State {
     bool refusalView = false, refusalViewRead = false;
     // advanced.flat_cpu_timing: the census's clocks. Read once a Present; cpuTimingRead makes the first read say its state in the log.
     bool cpuTimingRead = false;
-    // The camera term's translation precision (design doc section 104): row 275 is the render origin the camera term subtracts
+    // The camera term's translation precision (design doc section 104): row 274 is the render origin the camera term subtracts
     // frame to frame (cameraBefore, flat_mono_shader_source.h). One 5 s window over the non-reset frames handed to the resolver.
     struct CameraOriginWindow { uint64_t frames = 0, moved = 0; float maxAbs = 0, maxStep = 0, minStep = 0; float last[3] = {}; };
     CameraOriginWindow origin;
@@ -467,6 +524,7 @@ struct State {
     FlatUntrustedObservedCamera unclassifiedPool[64]{};
     FlatUntrustedObservedCamera unclassifiedOverflowFirst{};
     uint32_t unclassifiedPoolUsed = 0;
+    uint32_t unclassifiedPoolLast = 0;
     bool unclassifiedPoolOverflow = false;
     struct UntrustedNomineeDiagnostic {
         uint64_t vs = 0, ps = 0;
@@ -496,10 +554,11 @@ struct State {
     Ptr<ID3D11Texture2D> output, sceneDepth; Ptr<ID3D11ShaderResourceView> depthView;
     FlatRuntimePrefix prefix{}; CameraTable cameras;
     // 0 Rtv0, 1 Dsv0, then pixel-shader t0..t3: the tone and copy draws read t0 and t1, the HDR route's trigger detector all four.
-    View views[6]{}; D3D11_VIEWPORT viewport{}; UINT viewportCount = 0;
+    ViewCache views[6]{}; D3D11_VIEWPORT viewport{}; UINT viewportCount = 0;
     static constexpr uint32_t kViewRingSlots = 16;
-    View viewRing[kViewRingSlots]{};
+    ViewRingEntry viewRing[kViewRingSlots]{};
     uint32_t viewRingNext = 0;
+    uint32_t viewRingGen = 1;
     Ptr<ID3D11Resource> colors[128], depths[128], previousColor;
     Ptr<ID3D11Resource> uavs[8];
     const void* namedDepth = nullptr, *namedConstants = nullptr;
@@ -819,7 +878,7 @@ struct State {
     // the whole frame, first game draw to Present, and the resolver's dispatches plus
     // backend call. A timer is owned until its sample is read; with none free the
     // frame is skipped and counted.
-    flatcpu::Census census{flatcpu::kRenderPeriod, false};   // off until advanced.flat_cpu_timing (or EDVR_FLAT_CPU_CLOCKS=1) says otherwise
+    flatcpu::Census census{flatcpu::kRenderPeriod, false};   // off until advanced.flat_cpu_timing (or EDUP_FLAT_CPU_CLOCKS=1) says otherwise
     FlatPairFactsMemo pairFacts;                  // what a draw's shader pair alone says (flat_pair_facts.h), owner thread
     FlatOffscreenMemo offscreen;                  // the previous verified class-4 draw of the frame (flat_offscreen_fast.h), owner thread
     FlatOffscreenCounts offscreenCounts;          // what the fast path did since the last Present drained it, owner thread
@@ -970,7 +1029,7 @@ bool flatRuntimeMapOpenFrame() {
     const MapFocusWatch& w = mapFocusWatch();
     return flatUiMapFamiliesOpen(w.frameKnown, w.frameFocus);
 }
-// Row 275's size and its frame-to-frame step (design doc section 104). The float32 spacing at that size is the finest step the camera
+// Row 274's size and its frame-to-frame step (design doc section 104). The float32 spacing at that size is the finest step the camera
 // term can see: a walking step near it reaches the upscaler quantised.
 // The vehicle frame (vehicle_frame.h, vehicle_rig.cpp's cockpit rig root; FlatMonoResolveFrame::vehicleFrame), at both treatment sites. The gate asks the FLAT journal reader,
 // journalFlatOnFoot: the VR-side known-status helper goes through journalWatchActive(), which is false in the flat profile, so a gate on it never opened. The frame is taken only in a vehicle
@@ -980,6 +1039,7 @@ static void fillVehicleFrame(FlatMonoResolveFrame& f) {
     bool onFoot=false;
     const bool known=journalFlatOnFoot(&onFoot);
     g_vehicleGateSeen=vframe::gate(known,onFoot);
+    f.onFootKnown=known && onFoot;
     f.vehicleFrame=false;
     if(g_vehicleGateSeen!=vframe::Gate::kOn)return;
     VehicleFrameRead frame;
@@ -989,6 +1049,20 @@ static void fillVehicleFrame(FlatMonoResolveFrame& f) {
     for(int i=0;i<2;++i){f.vehicleQuat[0][i]=frame.frame.now.quat[i];f.vehicleQuat[1][i]=frame.frame.prev.quat[i];}
     std::memcpy(f.vehicleSphere,frame.sphere,sizeof(f.vehicleSphere));
     f.vehicleFrame=true;
+}
+
+// The cockpit rig's pose for XeSS-FG's HUD (xess_fg_hud_motion.h). Not behind fillVehicleFrame's journal gate: that wants a known "in a vehicle",
+// and with no status the HUD would never follow. Only a known "on foot" holds.
+static XessFgShipPose shipPoseForHud() {
+    XessFgShipPose p;
+    bool onFoot=false;
+    if(journalFlatOnFoot(&onFoot)&&onFoot){p.onFoot=true;return p;}
+    VehicleFrameRead frame;
+    if(vehicleRigFrameTake(engineVelocityPresentClock(),&frame)!=vframe::Why::kOk)return p;
+    vrig::unpackQuat(frame.frame.now.quat,p.quatNow);
+    vrig::unpackQuat(frame.frame.prev.quat,p.quatPrev);
+    p.valid=true;
+    return p;
 }
 
 static void noteCameraOrigin(State& s, const FlatMonoResolveFrame& f) {
@@ -1018,8 +1092,8 @@ static void retireDomainCandidate(State& s,State::DomainCandidate& candidate) {
     s.foregroundRetiredCaptureStats.add(candidate.motion.stats());
     candidate=State::DomainCandidate{};
 }
-static State::DomainCandidate* observeDomainCandidate(State& s,const void* depth) {
-    const auto found=s.foregroundRoute.observe(depth,s.prefix.frame);
+static State::DomainCandidate* observeDomainCandidate(State& s,const void* depth,uint32_t width,uint32_t height) {
+    const auto found=s.foregroundRoute.observe(depth,s.prefix.frame,width,height);
     if(found.slot<0)return nullptr;
     auto& candidate=s.foregroundCandidates[found.slot];
     if(found.created)retireDomainCandidate(s,candidate);
@@ -1244,10 +1318,11 @@ static void reportForegroundDomain(State& s) {
         (unsigned long long)n.worldUnmarked,
         (unsigned long long)n.surfacePreserving,(unsigned long long)n.surfacePreservingForeign,
         (unsigned long long)n.hAttempts,(unsigned long long)n.hQualified);
-    Log::get().note("flat foreground SDK domain (3/3): H-qualified-with-per-pixel-refusals=%llu per-pixel-refused-draws=%llu (occurrence-cap=%llu history-budget=%llu other=%llu) windowed-priors=%llu naming-vetoes=%llu naming-veto-releases=%llu naming-veto-bounded=%llu last-refusal=%s",
+    Log::get().note("flat foreground SDK domain (3/3): H-qualified-with-per-pixel-refusals=%llu per-pixel-refused-draws=%llu (occurrence-cap=%llu history-budget=%llu other=%llu) windowed-priors=%llu ordinal-paired=%llu ordinal-count-changed=%llu ordinal-shifted=%llu naming-vetoes=%llu naming-veto-releases=%llu naming-veto-bounded=%llu last-refusal=%s",
         (unsigned long long)n.hCoveredFrames,
         (unsigned long long)n.coveredDraws,(unsigned long long)captures.coveredOccurrence,(unsigned long long)captures.coveredBudget,
         (unsigned long long)captures.coveredOther,(unsigned long long)captures.windowed,
+        (unsigned long long)captures.ordinalPaired,(unsigned long long)captures.ordinalCountChanged,(unsigned long long)captures.ordinalShifted,
         (unsigned long long)s.namingVetoes,(unsigned long long)s.namingVetoReleases,(unsigned long long)s.namingVetoBounded,
         s.foregroundHRefusalWindow?s.foregroundHRefusalWindow:"none");
     // last-refusal is the most recent H refusal since the previous line. The per-frame field clears at every frame start, so it read
@@ -1322,22 +1397,27 @@ static void reportForegroundDomain(State& s) {
 // g_state, which is never freed, so they outlive the memo (cleared at resize-or-stop). A miss is never cached as a result: the caller looks up again.
 static const FlatDomainShaderProof& domainShaderProofEntry(State& s,uint64_t vs,uint64_t ps,const State::DomainProofEntry** entryOut) {
     if(entryOut)*entryOut=nullptr;
-    const auto key=std::make_pair(vs,ps);auto found=s.foregroundProofs.find(key);
-    if(found!=s.foregroundProofs.end() && (found->second.proof.present || found->second.attemptedFrame==s.prefix.frame)) {
-        if(entryOut)*entryOut=&found->second;
-        return found->second.proof;
+    auto* found=s.foregroundProofs.find(vs,ps);
+    if(found && (found->proof.present || found->attemptedFrame==s.prefix.frame)) {
+        if(entryOut)*entryOut=found;
+        return found->proof;
     }
-    if(found==s.foregroundProofs.end() && s.foregroundProofs.size()==1024) {
+    if(!found && s.foregroundProofs.used==State::ForegroundProofTable::kMaxEntries) {
         static const auto capped=[](){FlatDomainShaderProof p;p.refusal="foreground-shader-proof-cap";return p;}();
         return capped;
     }
     const uint8_t *v=nullptr,*p=nullptr;size_t vn=0,pn=0;
     const bool vHit=flatProbeShaderLookup('v',vs,&v,&vn);bool pHit=true;if(ps)pHit=flatProbeShaderLookup('p',ps,&p,&pn);
-    auto& entry=s.foregroundProofs[key];entry.proof=flatDomainShaderProof(vs,ps,v,vn,p,pn);entry.attemptedFrame=s.prefix.frame;
-    entry.bytesHit=vHit&&pHit;
-    if(entry.bytesHit){entry.vsData=v;entry.vsLen=vn;entry.psData=p;entry.psLen=pn;}
-    if(entryOut)*entryOut=&entry;
-    return entry.proof;
+    auto* entry=found ? found : s.foregroundProofs.insert(vs,ps);
+    if(!entry) {
+        static const auto capped=[](){FlatDomainShaderProof p;p.refusal="foreground-shader-proof-cap";return p;}();
+        return capped;
+    }
+    entry->proof=flatDomainShaderProof(vs,ps,v,vn,p,pn);entry->attemptedFrame=s.prefix.frame;
+    entry->bytesHit=vHit&&pHit;
+    if(entry->bytesHit){entry->vsData=v;entry->vsLen=vn;entry->psData=p;entry->psLen=pn;}
+    if(entryOut)*entryOut=entry;
+    return entry->proof;
 }
 static const FlatDomainShaderProof& domainShaderProof(State& s,uint64_t vs,uint64_t ps) {
     return domainShaderProofEntry(s,vs,ps,nullptr);
@@ -1456,34 +1536,54 @@ bool replayQueriesSafe(ID3D11DeviceContext* ctx) {
     auto* entry=observer.find(ctx);
     return !observer.overflow && entry && entry->tracker.safe();
 }
+FlatReplayQueryKindCache& replayQueryKindCache() noexcept {
+    // Process-lifetime storage so D3D11 teardown watchers never touch a destroyed cache.
+    alignas(FlatReplayQueryKindCache) static unsigned char storage[sizeof(FlatReplayQueryKindCache)];
+    static auto* cache = new (storage) FlatReplayQueryKindCache();
+    return *cache;
+}
+std::atomic<uint64_t> g_replayQueryObservedBegins{0u};
+std::atomic<uint64_t> g_replayQueryObservedEnds{0u};
+
 FlatReplayQueryTracker::Kind replayQueryKind(ID3D11Asynchronous* async) {
     if (!async) return FlatReplayQueryTracker::Kind::Unknown;
+    auto& cache = replayQueryKindCache();
+    FlatReplayQueryTracker::Kind cached = FlatReplayQueryTracker::Kind::Unknown;
+    if (cache.lookup(async, cached)) return cached;
     Ptr<ID3D11Query> query;
-    if (FAILED(async->QueryInterface(IID_PPV_ARGS(&query))))
-        return FlatReplayQueryTracker::Kind::Unknown;
-    D3D11_QUERY_DESC desc{}; query->GetDesc(&desc);
-    switch (desc.Query) {
-    case D3D11_QUERY_EVENT:
-    case D3D11_QUERY_TIMESTAMP:
-        return FlatReplayQueryTracker::Kind::EndOnly;
-    case D3D11_QUERY_TIMESTAMP_DISJOINT:
-        return FlatReplayQueryTracker::Kind::Timing;
-    case D3D11_QUERY_OCCLUSION:
-    case D3D11_QUERY_OCCLUSION_PREDICATE:
-    case D3D11_QUERY_PIPELINE_STATISTICS:
-    case D3D11_QUERY_SO_STATISTICS:
-    case D3D11_QUERY_SO_OVERFLOW_PREDICATE:
-    case D3D11_QUERY_SO_STATISTICS_STREAM0:
-    case D3D11_QUERY_SO_OVERFLOW_PREDICATE_STREAM0:
-    case D3D11_QUERY_SO_STATISTICS_STREAM1:
-    case D3D11_QUERY_SO_OVERFLOW_PREDICATE_STREAM1:
-    case D3D11_QUERY_SO_STATISTICS_STREAM2:
-    case D3D11_QUERY_SO_OVERFLOW_PREDICATE_STREAM2:
-    case D3D11_QUERY_SO_STATISTICS_STREAM3:
-    case D3D11_QUERY_SO_OVERFLOW_PREDICATE_STREAM3:
-        return FlatReplayQueryTracker::Kind::Count;
-    default: return FlatReplayQueryTracker::Kind::Unknown;
+    FlatReplayQueryTracker::Kind kind = FlatReplayQueryTracker::Kind::Unknown;
+    if (SUCCEEDED(async->QueryInterface(IID_PPV_ARGS(&query)))) {
+        D3D11_QUERY_DESC desc{}; query->GetDesc(&desc);
+        switch (desc.Query) {
+        case D3D11_QUERY_EVENT:
+        case D3D11_QUERY_TIMESTAMP:
+            kind = FlatReplayQueryTracker::Kind::EndOnly;
+            break;
+        case D3D11_QUERY_TIMESTAMP_DISJOINT:
+            kind = FlatReplayQueryTracker::Kind::Timing;
+            break;
+        case D3D11_QUERY_OCCLUSION:
+        case D3D11_QUERY_OCCLUSION_PREDICATE:
+        case D3D11_QUERY_PIPELINE_STATISTICS:
+        case D3D11_QUERY_SO_STATISTICS:
+        case D3D11_QUERY_SO_OVERFLOW_PREDICATE:
+        case D3D11_QUERY_SO_STATISTICS_STREAM0:
+        case D3D11_QUERY_SO_OVERFLOW_PREDICATE_STREAM0:
+        case D3D11_QUERY_SO_STATISTICS_STREAM1:
+        case D3D11_QUERY_SO_OVERFLOW_PREDICATE_STREAM1:
+        case D3D11_QUERY_SO_STATISTICS_STREAM2:
+        case D3D11_QUERY_SO_OVERFLOW_PREDICATE_STREAM2:
+        case D3D11_QUERY_SO_STATISTICS_STREAM3:
+        case D3D11_QUERY_SO_OVERFLOW_PREDICATE_STREAM3:
+            kind = FlatReplayQueryTracker::Kind::Count;
+            break;
+        default:
+            kind = FlatReplayQueryTracker::Kind::Unknown;
+            break;
+        }
     }
+    cache.store(async, kind);
+    return kind;
 }
 // The instrument (log only): why replayQueriesSafe said no. Read under the observer's lock, after the safety test already decided; the
 // decision itself is untouched. Returns the open count-bearing brackets' D3D11_QUERY codes (held objects read back with GetDesc) and the
@@ -2141,8 +2241,8 @@ constexpr LocalRows kLocalRowsA[] = {
 };
 constexpr LocalRows kLocalRowsB[] = {
     {false,0,4,8,"vs-b0-local-clip"},
-    {false,1,125,1,"vs-b1-local-origin"}, {false,1,275,1,"vs-b1-scene-origin"},
-    {false,1,277,3,"vs-b1-camera-axes"}, {false,2,0,2,"vs-b2-local-scale"},
+    {false,1,125,1,"vs-b1-local-origin"}, {false,1,274,1,"vs-b1-scene-origin"},
+    {false,1,276,3,"vs-b1-camera-axes"}, {false,2,0,2,"vs-b2-local-scale"},
     {true,1,90,1,"ps-b1-exposure"}, {true,1,126,1,"ps-b1-depth-scale"},
     {true,1,210,1,"ps-b1-viewport-scale"}, {true,2,0,3,"ps-b2-material-scale"}
 };
@@ -2191,7 +2291,7 @@ uint32_t captureCameraConflict(State& s, const FlatRuntimeDraw& draw) {
             attempt,names[i],present?"present":"unavailable",present?hex:"unavailable");
     }
     bool complete=actualMatches && namedPresent && s.projection && s.projectionContext;
-    const UINT slots[]={0,1},rows[]={4,270},counts[]={4,6};
+    const UINT slots[]={0,1},rows[]={4,269},counts[]={4,6};
     for(uint32_t i=0;i<2;++i){
         Ptr<ID3D11Buffer> buffer;UINT first=0,count=0;
         if(s.projectionContext)s.projectionContext->VSGetConstantBuffers1(slots[i],1,&buffer,&first,&count);
@@ -2800,7 +2900,7 @@ void captureHdrProjectionDispatch(State& s) {
 }
 void captureLocalProjection(State& s, uint64_t vs, uint64_t ps) {
     const uint32_t pair=vs==0x4D516EF05C68FFA5ull && ps==0x147E748F4CD3AE9Aull ? 0u :
-        vs==0x5E417E9DF2E7F9E6ull && ps==0xBD801F2FB02522EBull ? 1u : 2u;
+        vs==0x3424B5F5874AD629ull && ps==0xBD801F2FB02522EBull ? 1u : 2u;
     if(pair==2 || !s.projection || !s.projectionContext || !s.projectionFrames)return;
     auto& sample=s.localSamples[pair];
     if(sample.attempts==2 || (sample.attempts && s.prefix.frame-sample.firstFrame<90))return;
@@ -2911,7 +3011,7 @@ void recordProjectionReference(State& s, State::AuditOutcome& outcome,
     FlatProjectionOwnershipInput input{};
     uint32_t bytes=0;
     if(request.stage==FlatProjectionStage::Vertex && request.slot==1 &&
-       patch.byteOffset==270u*16u && patch.layout==FlatProjectionPatchLayout::ForwardColumns) {
+       patch.byteOffset==269u*16u && patch.layout==FlatProjectionPatchLayout::ForwardColumns) {
         input.layout=FlatProjectionOwnershipLayout::CanonicalVsB1;bytes=kFlatCameraBytes;
     } else if(request.stage==FlatProjectionStage::Vertex && patch.layout==FlatProjectionPatchLayout::ForwardDp4) {
         input.layout=FlatProjectionOwnershipLayout::ForwardDp4;bytes=64;
@@ -3237,27 +3337,34 @@ ResourceInfo view(BindSlot slot, uint32_t cache) {
     auto& s = state();
     auto& v = s.views[cache]; const auto generation = bindingGeneration(slot);
     void* identity = bindingGet(slot);
-    if (v.identity != identity || v.generation != generation) {
-        v.identity = identity; v.generation = generation;
-        if (!identity) {
-            v.held.Reset(); v.info = {};
+    if (v.identity == identity && v.generation == generation) {
+        if (!identity) return v.info;
+        if (v.ringIdx < State::kViewRingSlots &&
+            s.viewRing[v.ringIdx].ringGen == v.ringGen &&
+            s.viewRing[v.ringIdx].identity == identity)
+            return v.info;
+    }
+    v.identity = identity; v.generation = generation;
+    if (!identity) {
+        v.ringIdx = 0xFFu; v.ringGen = 0; v.info = {};
+        return v.info;
+    }
+    // A live COM ref in viewRing guarantees the view's address cannot have been recycled,
+    // and a D3D11 view's underlying resource, dimensions, and format are immutable.
+    for (uint32_t i = 0; i < State::kViewRingSlots; ++i) {
+        auto& r = s.viewRing[i];
+        if (r.identity == identity && r.held) {
+            v.ringIdx = static_cast<uint8_t>(i); v.ringGen = r.ringGen; v.info = r.info;
             return v.info;
         }
-        // A live COM ref in viewRing guarantees the view's address cannot have been recycled,
-        // and a D3D11 view's underlying resource, dimensions, and format are immutable.
-        for (uint32_t i = 0; i < State::kViewRingSlots; ++i) {
-            auto& r = s.viewRing[i];
-            if (r.identity == identity && r.held) {
-                v.held = r.held; v.info = r.info;
-                return v.info;
-            }
-        }
-        v.held.Reset(); v.info = {};
-        if (bindingResolve(identity, &v.info)) {
-            v.held = static_cast<IUnknown*>(identity);
-            auto& dst = s.viewRing[s.viewRingNext++ % State::kViewRingSlots];
-            dst.identity = identity; dst.generation = generation; dst.held = v.held; dst.info = v.info;
-        }
+    }
+    v.ringIdx = 0xFFu; v.ringGen = 0; v.info = {};
+    if (bindingResolve(identity, &v.info)) {
+        const uint32_t idx = s.viewRingNext++ % State::kViewRingSlots;
+        const uint32_t gen = ++s.viewRingGen ? s.viewRingGen : ++s.viewRingGen;
+        auto& dst = s.viewRing[idx];
+        dst.identity = identity; dst.ringGen = gen; dst.held = static_cast<IUnknown*>(identity); dst.info = v.info;
+        v.ringIdx = static_cast<uint8_t>(idx); v.ringGen = gen;
     }
     return v.info;
 }
@@ -3323,7 +3430,7 @@ const char* witnessModuleBrief(void* p, char* buf, size_t bufLen) {
                            reinterpret_cast<LPCSTR>(&witnessModuleBrief), &self);
     }
     _snprintf_s(buf, bufLen, _TRUNCATE, "%s%s+0x%llX",
-                (self && mbi.AllocationBase == self) ? "EDVR's own " : "", leaf,
+                (self && mbi.AllocationBase == self) ? "ED-UP's own " : "", leaf,
                 static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(p) -
                                                 reinterpret_cast<uintptr_t>(mbi.AllocationBase)));
     return buf;
@@ -3339,7 +3446,7 @@ bool witnessWalk(const void* buffer) {
         if (!isExecutableAddress(frames[i])) continue;
         char briefBuf[96];
         const char* brief = witnessModuleBrief(frames[i], briefBuf, sizeof(briefBuf));
-        if (std::strncmp(brief, "EDVR's own ", 11) == 0) continue;
+        if (std::strncmp(brief, "ED-UP's own ", 12) == 0) continue;
         site = frames[i]; break;
     }
     if (!site) { ++w.dedupHits; return false; }
@@ -3850,7 +3957,7 @@ void flatRuntimeResize() {
     s.untrustedSupportedAlternate=false;
     s.untrustedQualification={};s.untrustedQualificationCalled=false;
     s.untrustedQualificationFailed=false;
-    s.unclassifiedPoolUsed=0;s.unclassifiedPoolOverflow=false;
+    s.unclassifiedPoolUsed=0;s.unclassifiedPoolLast=0;s.unclassifiedPoolOverflow=false;
     foregroundProbeActive.store(false,std::memory_order_release);
     foregroundDomainActive.store(false,std::memory_order_release);
     untrustedCoverageActive.store(false,std::memory_order_release);
@@ -3879,8 +3986,8 @@ void flatRuntimeResize() {
     // A counted reference to the back buffer makes the game's ResizeBuffers fail with DXGI_ERROR_INVALID_CALL,
     // and the game retries it every frame (the 2026-10-09 resize loop).
     s.drawPacketOutput.Reset(); s.drawPacketContext.Reset();
-    for (auto& v : s.views) v = View{};
-    for (auto& v : s.viewRing) v = View{};
+    for (auto& v : s.views) v = ViewCache{};
+    for (auto& v : s.viewRing) v = ViewRingEntry{};
     s.viewRingNext = 0;
     for (auto& r : s.colors) r.Reset(); for (auto& r : s.depths) r.Reset();
     for (auto& r : s.uavs) r.Reset();
@@ -4810,6 +4917,7 @@ void flatRuntimePresent(IDXGISwapChain* swap, uint64_t frame, HRESULT hr, UINT f
     flatUiLayerNoteDevice(s.device.Get());
     flatStarGlowNoteDevice(s.device.Get());
     flatDofBlurNoteDevice(s.device.Get());
+    flatFgOnFootHudNoteDevice(s.device.Get());
     // Stand-down (flat_standdown.h): what the frame that just ended showed about its
     // chain, and the mode of the frame that starts now. Before anything below reads s.work.
     bool engineConfiguredPaused = enginePausedThen;
@@ -4852,7 +4960,14 @@ void flatRuntimePresent(IDXGISwapChain* swap, uint64_t frame, HRESULT hr, UINT f
             if (timingChanged || !s.cpuTimingRead) {
                 s.cpuTimingRead = true;
                 Log::get().note("flat runtime: CPU timing in the log %s (advanced.flat_cpu_timing = %s%s)", timingWanted ? "on" : "off",
-                                timingKey ? "on" : "off", timingEnv ? "; EDVR_FLAT_CPU_CLOCKS decides it" : "");
+                                timingKey ? "on" : "off", timingEnv ? "; EDUP_FLAT_CPU_CLOCKS decides it" : "");
+                if (flatcpu::clocksEnvLegacy()) {
+                    static bool saidLegacy = false;   // this block runs on the render thread only
+                    if (!saidLegacy) {
+                        saidLegacy = true;
+                        Log::get().note("[edup] WARNING: EDVR_FLAT_CPU_CLOCKS is deprecated; set EDUP_FLAT_CPU_CLOCKS instead");
+                    }
+                }
             }
         }
         const bool censusWasRunning = s.census.running();
@@ -5056,7 +5171,7 @@ void flatRuntimePresent(IDXGISwapChain* swap, uint64_t frame, HRESULT hr, UINT f
             s.traceDumpFrame=frame+kFlatTraceFrames;
             // Refresh exact creation bytecode once per manual arm, or emit
             // an explicit missing-cache result; no inferred shader admission.
-            captureFlatProbeShader('v',0x5EAFFCD01B97D0C4ull);
+            captureFlatProbeShader('v',0x4A82105E63EEBC33ull);
             captureFlatProbeShader('p',0xDD371C57C9093BB8ull);
             captureFlatProbeShader('v',kHdrCopyVs);
             captureFlatProbeShader('p',kHdrCopyPs);
@@ -5072,12 +5187,12 @@ void flatRuntimePresent(IDXGISwapChain* swap, uint64_t frame, HRESULT hr, UINT f
             // Exact unknown scene pairs observed in build 0150638a. These
             // creation-cache probes run once per manual F10 arm, never per draw.
             constexpr uint64_t unknownVs[]={0xA1B7CFCD0BE7493Eull,0xCE24A73943632F55ull,
-                0x41E245D488BFE83Eull,0xB12F7A618E1BDE98ull,0x203DF51758AADC4Dull,
-                0x98397963AAEC45D3ull,0xB75A6FF2CA9FA5D6ull,0x124D7F3F649138D4ull,
-                0x5C1D8EF529324A22ull,0x820E5C131B99361Dull};
+                0x41E245D488BFE83Eull,0x2943865EDBA6E60Dull,0xB83C108DD3EECC4Bull,
+                0xB38FE3C0DB06E947ull,0xB75A6FF2CA9FA5D6ull,0xCCA13AFCA326AE80ull,
+                0xADDFAD4A6ABE2A97ull,0xBA25E5C3C5001497ull};
             constexpr uint64_t unknownPs[]={0x2DB678B6B558B604ull,0x1F64463B15189104ull,
-                0x6EF82262EB12A037ull,0x42AC0CACC9CDF72Bull,0xEEAAC839A9F09448ull,
-                0xCAB49794BB439D03ull,0xD56F859BE4781431ull,0x8085AE8DD1906CDCull,
+                0x6EF82262EB12A037ull,0xD3DFF7ED9AD76FB3ull,0xEEAAC839A9F09448ull,
+                0xCAB49794BB439D03ull,0xCFABD28247E7DA9Eull,0x8085AE8DD1906CDCull,
                 0xC49F999F7D3C801Dull,0x6EAA86EFE135B2D4ull};
             for(uint32_t i=0;i<10;++i){captureFlatProbeShader('v',unknownVs[i]);captureFlatProbeShader('p',unknownPs[i]);}
         } else {finishLightAudit(s,"arm-refused-projection-unavailable");s.projection.reset();s.projectionContext.Reset();s.projectionFrames=0;
@@ -5167,6 +5282,23 @@ void flatRuntimePresent(IDXGISwapChain* swap, uint64_t frame, HRESULT hr, UINT f
         reportHdrProjectionCapture(s,"frame-end");s.hdrProjectionCapture.finishFrame();
         if(s.hdrProjectionCapture.exhausted())reportHdrProjectionCapture(s,"budget-complete");
     }
+    // Evict stale foreground depth candidates (old supersampling sizes past the grace window,
+    // or untouched past the idle limit) so old-resolution game depth textures and their motion
+    // maps are released promptly without churning intermittent native-size depths.
+    {
+        const uint32_t activeW=s.haveResolvePlan?s.plannedResolve.renderWidth:0u;
+        const uint32_t activeH=s.haveResolvePlan?s.plannedResolve.renderHeight:0u;
+        const uint32_t outputW=d.Width;
+        const uint32_t outputH=d.Height;
+        engineVelocityNoteFlatOutputExtent(outputW, outputH);
+        s.foregroundRoute.evict(frame,activeW,activeH,outputW,outputH,[&](const FlatDomainDepthRoute<State::kDomainCandidateCap>::Evicted& ev) {
+            retireDomainCandidate(s,s.foregroundCandidates[ev.slot]);
+            Log::get().note("flat foreground candidate: evicted slot %u depth %p (%ux%u) at frame %llu (%s; age %llu, active %ux%u).",
+                static_cast<unsigned>(ev.slot),ev.depth,ev.width,ev.height,static_cast<unsigned long long>(frame),
+                ev.reason==FlatDepthEvictReason::Idle?"idle":"size-mismatch",
+                static_cast<unsigned long long>(ev.age),activeW,activeH);
+        });
+    }
     if (s.work != FlatWork::Paused) s.prefix = FlatRuntimePrefix{};
     s.prefix.frame = frame + 1;
     s.prefix.temporalOff = temporalOff;   // the frame's one GuiFocus read, as the treatment at the copy asks it (flatRuntimeMapTemporalOff)
@@ -5182,7 +5314,7 @@ void flatRuntimePresent(IDXGISwapChain* swap, uint64_t frame, HRESULT hr, UINT f
     s.untrustedSupportedAlternate=false;
     s.untrustedQualification={};s.untrustedQualificationCalled=false;
     s.untrustedQualificationFailed=false;
-    s.unclassifiedPoolUsed=0;s.unclassifiedPoolOverflow=false;
+    s.unclassifiedPoolUsed=0;s.unclassifiedPoolLast=0;s.unclassifiedPoolOverflow=false;
     untrustedCoverageActive.store(false,std::memory_order_release);
     overlaySuffixActive.store(false,std::memory_order_release);
     s.overlayFailureNoted = false;
@@ -5231,7 +5363,7 @@ void flatRuntimePresent(IDXGISwapChain* swap, uint64_t frame, HRESULT hr, UINT f
     s.namedDepth = s.namedConstants = nullptr;s.namedWorldQ=0; s.treated = false;s.frameSourceFree=false;s.frameFirstPersonUnnamed=false;
     for (auto& pr : s.producerRuns) pr.armed = false;
     s.producerRunNext = 0; s.producerRunLast = 0;
-    for (auto& vr : s.viewRing) vr = View{};
+    for (auto& vr : s.viewRing) vr = ViewRingEntry{};
     s.viewRingNext = 0;
     flatHdrBeginFrame(s.hdr, d.Width, d.Height); if (flatOriginCaptureEnabled()) s.passiveScene.reset(); s.hdrTreated = false;
     s.observingQualifiedHandoff = false;
@@ -5280,7 +5412,7 @@ void flatRuntimePresent(IDXGISwapChain* swap, uint64_t frame, HRESULT hr, UINT f
             Log::get().note("flat vehicle frame 30s: gate=%s rig=\"%s\" sphereR=%.3f asked=%llu with-frame=%llu from-older-rig=%llu no-frame[missing=%llu not-adjacent=%llu changed=%llu]%s",
                 vframe::gateName(g_vehicleGateSeen),vw.rigKnown?vw.name:"none",vw.rigKnown?vw.sphereRadius:0.0f,(unsigned long long)vw.asked,(unsigned long long)vw.with,(unsigned long long)vw.fromOlder,
                 (unsigned long long)vw.missing,(unsigned long long)vw.notAdjacent,(unsigned long long)vw.changed,
-                !vw.live?" hook=not-installed(a build other than 334925, or the SetTarget signature or a data address did not resolve; see the vehicle_rig: not installed line: no frame can exist)":"");
+                !vw.live?" hook=not-installed(a build other than 337337, or the SetTarget signature or a data address did not resolve; see the vehicle_rig: not installed line: no frame can exist)":"");
             }
         }
         {
@@ -5313,7 +5445,7 @@ void flatRuntimePresent(IDXGISwapChain* swap, uint64_t frame, HRESULT hr, UINT f
                     (unsigned long long)steady.counts[kFlatMonoRefusalStaleKept],(unsigned long long)steady.skinned,s.refusalView?"on":"off",
                     used?classes:"none",usedReasons?reasons:"none");
             }
-            // The camera term's translation precision (section 104): float32 spacing at row 275's size against its per-frame step.
+            // The camera term's translation precision (section 104): float32 spacing at row 274's size against its per-frame step.
             // A spacing near a walking step (a few centimetres a frame) quantises the motion the camera term hands the upscaler.
             if(s.origin.frames) {
                 const State::CameraOriginWindow& o=s.origin;
@@ -5688,6 +5820,7 @@ static void replayQueryWriteNote(const ReplayQueryNote& note) {
 }
 void flatRuntimeReplayQueryBegin(ID3D11DeviceContext* ctx, ID3D11Asynchronous* async) {
     if (ctx && ctx->GetType()==D3D11_DEVICE_CONTEXT_IMMEDIATE) {
+        g_replayQueryObservedBegins.store(g_replayQueryObservedBegins.load(std::memory_order_relaxed) + 1u, std::memory_order_relaxed);
         const auto kind=replayQueryKind(async);
         ReplayQueryNote note;
         {
@@ -5707,7 +5840,10 @@ void flatRuntimeReplayQueryBegin(ID3D11DeviceContext* ctx, ID3D11Asynchronous* a
 }
 void flatRuntimeReplayQueryEnd(ID3D11DeviceContext* ctx, ID3D11Asynchronous* async) {
     if (ctx && ctx->GetType()==D3D11_DEVICE_CONTEXT_IMMEDIATE) {
+        g_replayQueryObservedEnds.store(g_replayQueryObservedEnds.load(std::memory_order_relaxed) + 1u, std::memory_order_relaxed);
         const auto kind=replayQueryKind(async);
+        // EndOnly queries (EVENT, TIMESTAMP) never open a bracket; skip the observer lock while VR is active.
+        if (kind == FlatReplayQueryTracker::Kind::EndOnly && !runtimeFlatProfile()) return;
         ReplayQueryNote note;
         {
             auto& observer=replayQueryObserver();std::lock_guard<std::mutex> lock(observer.mutex);
@@ -5720,6 +5856,32 @@ void flatRuntimeReplayQueryEnd(ID3D11DeviceContext* ctx, ID3D11Asynchronous* asy
         }
         if(note.start||note.escape||note.ignored||note.stale)replayQueryWriteNote(note);
     }
+}
+void flatRuntimeLogReplayQueryStats(const char* tag, uint64_t frames, bool deltaOnly) {
+    static uint64_t lastBegins = 0, lastEnds = 0, lastMisses = 0, lastEvicts = 0, lastWatchers = 0;
+    const uint64_t beginsNow = g_replayQueryObservedBegins.load(std::memory_order_relaxed);
+    const uint64_t endsNow = g_replayQueryObservedEnds.load(std::memory_order_relaxed);
+    const auto st = replayQueryKindCache().stats();
+    uint64_t b = beginsNow, e = endsNow, m = st.misses, ev = st.evictions, w = st.watcherCreates;
+    if (deltaOnly) {
+        b -= lastBegins; e -= lastEnds; m -= lastMisses; ev -= lastEvicts; w -= lastWatchers;
+        lastBegins = beginsNow; lastEnds = endsNow;
+        lastMisses = st.misses; lastEvicts = st.evictions; lastWatchers = st.watcherCreates;
+        if (b == 0 && e == 0) return;
+    }
+    const uint64_t totalCalls = b + e;
+    const uint64_t h = totalCalls >= m ? (totalCalls - m) : 0u;
+    const double hitPct = totalCalls ? (100.0 * static_cast<double>(h) / static_cast<double>(totalCalls)) : 0.0;
+    const double perFrame = frames ? (static_cast<double>(b + e) / static_cast<double>(frames)) : 0.0;
+    Log::get().note(
+        "flat replay query cache (%s): observed %llu begin, %llu end (%.2f calls/frame over %llu frames); "
+        "cache hits %llu (%.1f%%), misses %llu, evictions %llu, watchers %llu.",
+        tag ? tag : "summary",
+        static_cast<unsigned long long>(b), static_cast<unsigned long long>(e),
+        perFrame, static_cast<unsigned long long>(frames),
+        static_cast<unsigned long long>(h), hitPct,
+        static_cast<unsigned long long>(m), static_cast<unsigned long long>(ev),
+        static_cast<unsigned long long>(w));
 }
 void flatRuntimeUnknown() {
     if (!owner()) return;
@@ -6075,22 +6237,24 @@ void flatRuntimeMap(ID3D11Resource* res, D3D11_MAP type, void* bytes) {
     if (!owner() || type == D3D11_MAP_READ || state().work == FlatWork::Paused) return;
     flatcpu::Scope lookup(flatcpu::kResource);
     auto& s = state();
-    const bool observeProjection = s.projection && !s.projection->writeRejected(res);
-    const bool trackedProjection = observeProjection && s.projection->containsTracked(res);
+    const int trackedSlot = s.projection ? s.projection->findTrackedSlot(res) : -1;
+    const bool trackedProjection = trackedSlot >= 0;
+    const bool observeProjection = trackedProjection || (s.projection && !s.projection->writeRejected(res));
     const Camera* c = nullptr;
     resourceWritten(state(), res,"flatRuntimeMap",FlatOverlayMutationOp::Written,
                     historyWholeWrite(HistoryWriteEntry::Map),false,true,&c,trackedProjection);
     if (c) state().cameras.setMapped(*c, bytes);
     if (observeProjection) {
-        flatcpu::Scope shadows(flatcpu::kShadows); s.projection->observeMap(res,type,bytes);
+        flatcpu::Scope shadows(flatcpu::kShadows); s.projection->observeMapSlot(trackedSlot,res,type,bytes);
     }
 }
 void flatRuntimeUnmap(ID3D11Resource* res) {
     if (!owner() || state().work == FlatWork::Paused) return;
     flatcpu::Scope lookup(flatcpu::kResource);
-    if (state().projection)
-        state().projection->observeUnmapIfTracked(res,state().prefix.frame,state().prefix.sequence);
-    if (state().cameras.mappedCount()) {
+    auto& s = state();
+    if (s.projection && !s.projection->writeRejected(res))
+        s.projection->observeUnmapIfTracked(res,s.prefix.frame,s.prefix.sequence);
+    if (s.cameras.mappedCount()) {
         if (auto* c = camera(res, false)) {
             if (c->mapped) { capture(*c, c->mapped); if (state().work == FlatWork::Full) cameraWitness(res); }
             state().cameras.setMapped(*c, nullptr);
@@ -6101,8 +6265,9 @@ void flatRuntimeUpdate(ID3D11Resource* res, const void* bytes, const D3D11_BOX* 
     if (!owner() || state().work == FlatWork::Paused) return;
     flatcpu::Scope lookup(flatcpu::kResource);
     auto& s = state();
-    const bool observeProjection = s.projection && !s.projection->writeRejected(res);
-    const bool trackedProjection = observeProjection && s.projection->containsTracked(res);
+    const int trackedSlot = s.projection ? s.projection->findTrackedSlot(res) : -1;
+    const bool trackedProjection = trackedSlot >= 0;
+    const bool observeProjection = trackedProjection || (s.projection && !s.projection->writeRejected(res));
     const Camera* c = nullptr;
     resourceWritten(state(), res,"flatRuntimeUpdate",FlatOverlayMutationOp::Written,
                     flatRuntimeUpdateExtent(0,box),false,true,&c,trackedProjection);
@@ -6110,7 +6275,7 @@ void flatRuntimeUpdate(ID3D11Resource* res, const void* bytes, const D3D11_BOX* 
         if (!box || (box->left == 0 && box->right == c->width)) { capture(*c, bytes); if (state().work == FlatWork::Full) cameraWitness(res); }
     }
     if (observeProjection) { flatcpu::Scope shadows(flatcpu::kShadows);
-        s.projection->observeUpdate(res,bytes,box,s.prefix.frame,s.prefix.sequence); }
+        s.projection->observeUpdateSlot(trackedSlot,res,bytes,box,s.prefix.frame,s.prefix.sequence); }
 }
 
 // The coverage classification's two questions to the context, asked of the binding shadow and of the context only on the
@@ -6519,6 +6684,9 @@ void flatProducerRunRemember(State& s, const FlatRuntimeDraw& d, char kind, uint
     auto& held = s.producerRuns[idx];
     held.armed = true;
     held.supported = d.supported;
+    held.depthSceneExtent = d.key.depth &&
+        (d.poolFamilyVs ||
+         flatContractKind(false, d.key.depth, d.key.depth, d.key.depthWidth, d.key.depthHeight, 26, s.prefix.width, s.prefix.height, false) == kFlatContractScreen);
     held.frame = s.prefix.frame;
     held.kind = kind;
     held.count = count;
@@ -6540,7 +6708,8 @@ void flatProducerRunRemember(State& s, const FlatRuntimeDraw& d, char kind, uint
 void flatProducerServe(State& s, ID3D11DeviceContext* context, FlatRuntimeDraw& d, FlatReduceMemo& reduceMemo,
                        const FlatPairFacts& pair, const FlatOffscreenArgs& offscreenArgs, bool auditing,
                        uint32_t offscreenTargetsBefore, bool offscreenUncertainBefore, char kind, uint32_t count,
-                       uint32_t instances, bool& producer, bool& gameHadTarget6, forward_light::Issue& forwardIssue) {
+                       uint32_t instances, bool& producer, bool& gameHadTarget6, forward_light::Issue& forwardIssue,
+                       int depthSceneExtent = -1) {
     d.knownNotTone = (pair.toneSlot == ~0u);
     d.knownNotB1Unread = !pair.b1Unread;
     const auto& k = d.key;
@@ -6548,9 +6717,9 @@ void flatProducerServe(State& s, ID3D11DeviceContext* context, FlatRuntimeDraw& 
     s.drawPs = k.ps;
     forwardFrame(s);
     forwardDrawWrites(s, context);
-    if (k.color && (s.forwardLight.ledger.livePublications || s.forwardLight.liveAuthorities))
+    if (k.color && !s.forwardLight.lastDrawScannedRtvs && (s.forwardLight.ledger.livePublications || s.forwardLight.liveAuthorities))
         forwardMutation(s, reinterpret_cast<uintptr_t>(k.color), false);
-    forwardIssue = forwardObserveDomain(s, d);
+    forwardIssue = forwardObserveDomain(s, d, depthSceneExtent);
     {
         flatcpu::Scope reduce(flatcpu::kReduce);
         if (!flatRuntimeObserveFast(s.prefix, d, reduceMemo)) {
@@ -6625,7 +6794,8 @@ bool flatProducerContinueEarly(State& s, ID3D11DeviceContext* context, const Fla
         outSupported = held.supported;
         const FlatPairFacts& pair = s.pairFacts.get(a.vs, a.ps, runtimeFlatProfile());
         flatProducerServe(s, context, d, held.reduceMemo, pair, offscreenArgs, auditing, offscreenTargetsBefore,
-                          offscreenUncertainBefore, kind, count, instances, producer, gameHadTarget6, forwardIssue);
+                          offscreenUncertainBefore, kind, count, instances, producer, gameHadTarget6, forwardIssue,
+                          held.depthSceneExtent ? 1 : 0);
         return true;
     }
     return false;
@@ -6644,7 +6814,8 @@ bool flatProducerContinue(State& s, ID3D11DeviceContext* context, FlatRuntimeDra
     if (d.key.camera) d.key.camera = d.camera;   // the saved pointer addressed the previous draw's stack array
     outSupported = held.supported;
     flatProducerServe(s, context, d, held.reduceMemo, pair, offscreenArgs, auditing, offscreenTargetsBefore,
-                      offscreenUncertainBefore, kind, count, instances, producer, gameHadTarget6, forwardIssue);
+                      offscreenUncertainBefore, kind, count, instances, producer, gameHadTarget6, forwardIssue,
+                      held.depthSceneExtent ? 1 : 0);
     return true;
 }
 }  // namespace
@@ -6823,7 +6994,6 @@ FlatRuntimeDrawScope::FlatRuntimeDrawScope(ID3D11DeviceContext* context, uint32_
     s.drawVs = k.vs; s.drawPs = k.ps;
     k.b1 = bindingGet(BindSlot::VsCb1); k.viewportCount = s.viewportCount;
     static_assert(sizeof(k.viewport) == sizeof(D3D11_VIEWPORT), "viewport layout"); std::memcpy(k.viewport, &s.viewport, sizeof(k.viewport));
-    bool cameraKept = false;
     {
         // The camera rows the buffer bound at b1 holds for this frame. The table keeps its last answer and serves
         // it to every draw until the binding, the frame or the table changes (flat_camera_table.h: on foot about
@@ -6835,7 +7005,7 @@ FlatRuntimeDrawScope::FlatRuntimeDrawScope(ID3D11DeviceContext* context, uint32_
         if (!kept) {
             flatcpu::Scope rows(flatcpu::kCameraRows);   // camera table lookup, rows copy and hash: a fresh lookup
             kept = &s.cameras.refresh(k.b1, b1Binding, s.prefix.frame);
-        } else cameraKept = true;
+        }
         if (kept->have) { std::memcpy(d.camera, kept->rows, sizeof(d.camera)); k.camera = d.camera; k.cameraHash = kept->hash; d.cameraHashTrusted = true; k.writeEpoch = kept->epoch; k.writeSeq = kept->sequence; }
     }
     if(s.drawPackets.armed()) {
@@ -6869,10 +7039,12 @@ FlatRuntimeDrawScope::FlatRuntimeDrawScope(ID3D11DeviceContext* context, uint32_
     // Motion-keyed draws defer the flush until continuesRun/motionOnlyRun is decided so NPC/suit/hair/weapon draws
     // stay inside the lazy substitution run instead of flushing and rebinding MRT6+blend+PS on every draw.
     if (!d.supported && !pairFact.motionKeyed) flatRuntimeSubstitution(context, FlatSubstEvent::kOtherDraw);
-    k.kind = flatContractKind(d.supported, k.color, k.depth, k.width, k.height, k.format, s.prefix.width, s.prefix.height, k.color == s.prefix.output);
     // FP16 image intermediates use the same scene-size predicate; their
     // producer admission remains separate from the format-23/26 motion source.
     const bool sceneExtent = flatContractKind(false, k.color, k.depth, k.width, k.height, k.format==9?26:k.format, s.prefix.width, s.prefix.height, false) == kFlatContractScreen;
+    k.kind = (k.color && k.color == s.prefix.output) ? kFlatContractOutput :
+             (d.supported && k.color && k.depth) ? kFlatContractPool :
+             (sceneExtent && k.format != 9) ? kFlatContractScreen : kFlatContractNone;
     const bool tone = pairFact.toneSlot != ~0u;
     const bool copy = pairFact.copyPair && k.color == s.prefix.output;
     if(!copy && s.drawCapture.active()) {
@@ -6898,7 +7070,7 @@ FlatRuntimeDrawScope::FlatRuntimeDrawScope(ID3D11DeviceContext* context, uint32_
         flatRuntimeMarkUncertain(s.prefix,FlatRuntimeUncertainCause::ForeignWork,k.color,k.depth,k.vs,k.ps);
         if(overlayOpen(s)) overlayFail(s,"overlay-foreign-work");
     }
-    if (cameraKept && flatProducerContinue(s, context, d, pairFact, offscreenArgs, auditing, offscreenTargetsBefore,
+    if (k.camera && flatProducerContinue(s, context, d, pairFact, offscreenArgs, auditing, offscreenTargetsBefore,
                                      offscreenUncertainBefore, kind, count, instances,
                                      producer, gameHadTarget6, forwardIssue, continuedSupported)) {
         splitContinued = continuedSupported;
@@ -6936,7 +7108,7 @@ FlatRuntimeDrawScope::FlatRuntimeDrawScope(ID3D11DeviceContext* context, uint32_
         flatcpu::Scope captureCost(flatcpu::kCopyCapture, true);
         return captureCameraConflict(s, d);
     }() : 0u;
-    if(s.weaponFootprint.active() && k.vs==0x025B4B9FF54622EDull &&
+    if(s.weaponFootprint.active() && k.vs==0xD82FF0374080640Dull &&
        k.ps==0x46F92DC71BF8DFA5ull) {
         const FlatRuntimeTarget* target=nullptr;
         for(uint32_t i=0;i<s.prefix.targetsUsed;++i)
@@ -7300,7 +7472,7 @@ FlatRuntimeDrawScope::FlatRuntimeDrawScope(ID3D11DeviceContext* context, uint32_
        k.color && k.depth) {
         bool inserted=false;
         auto* observed=flatUntrustedObserveCamera(s.unclassifiedPool,64,
-            s.unclassifiedPoolUsed,k.depth,k.camera,&inserted);
+            s.unclassifiedPoolUsed,k.depth,k.camera,&inserted,k.cameraHash,&s.unclassifiedPoolLast);
         if(!observed) {
             if(!s.unclassifiedPoolOverflow) {
                 auto& entry=s.unclassifiedOverflowFirst;
@@ -7430,7 +7602,7 @@ FlatRuntimeDrawScope::FlatRuntimeDrawScope(ID3D11DeviceContext* context, uint32_
     // still the pixel's. A draw that cannot write depth changes no surface.
     const bool nativeDepthExtent=k.depthWidth==s.prefix.width && k.depthHeight==s.prefix.height;
     if(s.engine!=FlatMonoResolveMode::Taa && s.work==FlatWork::Full && k.depth && (sceneExtent || nativeDepthExtent)) {
-        auto* candidate=observeDomainCandidate(s,k.depth);
+        auto* candidate=observeDomainCandidate(s,k.depth,k.depthWidth,k.depthHeight);
         domainProtectedOverlay=overlayPlanned && d.overlayProtected && !d.effectiveDepthWrite &&
             (!d.effectiveStencilWrite || effectiveDepth.StencilWriteMask==0x04u);
         if(domainProtectedOverlay) {
@@ -7744,14 +7916,34 @@ FlatRuntimeDrawScope::FlatRuntimeDrawScope(ID3D11DeviceContext* context, uint32_
             flatStarGlowNoteNoBloom();   // the trigger is not the bloom chain's first level: the game's Bloom is off, or the chain is another
         }
     }
+    uint32_t sceneRw = 0, sceneRh = 0, sceneOw = 0, sceneOh = 0;
+    bool haveSceneSizes = false;
+    const auto ensureSceneSizes = [&] {
+        if (!haveSceneSizes) {
+            flatRuntimeSceneSizes(&sceneRw, &sceneRh, &sceneOw, &sceneOh);
+            haveSceneSizes = true;
+        }
+    };
     // A map's canvas composite into the HDR target: the on-foot maps' only sign (Status.json has no GuiFocus there). Noted whatever
     // the UI layer does with the draw, and with fix.ui_quality off, since the temporal AA answer does not depend on the layer.
     if (flatUiMapCanvasPair(k.vs, k.ps) && !copy) {
-        uint32_t sceneRw = 0, sceneRh = 0, sceneOw = 0, sceneOh = 0;
-        flatRuntimeSceneSizes(&sceneRw, &sceneRh, &sceneOw, &sceneOh);
+        ensureSceneSizes();
         if (flatUiTargetClass(k.color && k.color == s.prefix.output, k.width, k.height, k.format,
                               s.prefix.width, s.prefix.height, sceneRw, sceneRh) == FlatUiTarget::kHdr)
             flatRuntimeNoteMapCanvasDraw(s.prefix.frame);
+    }
+    // The on-foot HUD replay (docs\xess-fg-artifacts-2026-11-28.md, A8): the on-foot HUD's composites into the display picture, after the output copy.
+    // Pair, target and on-foot HOLD together; a menu draws the same pairs into the same target but not on foot.
+    if (!copy && k.color && k.color == s.prefix.output && flatOnFootHudPair(k.vs, k.ps) && xessFgOnFootHudWanted()) {
+        fgOnFootHud = true;
+        fgOnFootHudPair = k.vs;
+    }
+    // XeSS-FG's HUD-less picture (xess_fg.h): the output copy, whatever the UI layer does with it. A Draw, or a DrawInstanced that is the same as one.
+    // For both kinds the first vertex is `base` (vscreen.cpp passes 0 as `start`).
+    if (copy && (kind == 'D' || kind == 'N') && instances == 1 && startInstance == 0 && xessFgWantsHudless()) {
+        fgHudless = true;
+        fgHudlessCount = count;
+        fgHudlessStart = static_cast<uint32_t>(base);
     }
     // fix.ui_quality's flat layer (flat_ui_layer.h): the cockpit HUD families out of H and into the shared layer as eye 0,
     // the game's tonemap re-issued over it, and at the output copy the door and the composite. Every decision is made
@@ -7767,12 +7959,11 @@ FlatRuntimeDrawScope::FlatRuntimeDrawScope(ID3D11DeviceContext* context, uint32_
         if (copy) {
             uiComposite = true;
         } else {
-            uint32_t sceneRw = 0, sceneRh = 0, sceneOw = 0, sceneOh = 0;
-            flatRuntimeSceneSizes(&sceneRw, &sceneRh, &sceneOw, &sceneOh);
             // A pair the family rule cannot name for any (map open, HDR target) is never asked: flatUiLayerDecide would return kNotAsked at its
             // family test, before any counter or log (flat_pair_facts.h; pinned by the wiring scan), so its inputs are not gathered for it.
             // The legacy canopy is the one runtime-gated name: the memo holds the pair, the legacy look is live or not (visual.cockpit_glass), so with `odyssey` the draw never reaches the layer.
             if (pairFact.uiMayAsk || (pairFact.legacyGlassPair && cockpitGlassLegacyLive())) {
+            ensureSceneSizes();
             FlatUiLayerDraw ui;
             ui.frame = s.prefix.frame; ui.vs = k.vs; ui.ps = k.ps; ui.color = k.color; ui.width = k.width; ui.height = k.height;
             ui.format = k.format;
@@ -7796,13 +7987,19 @@ FlatRuntimeDrawScope::FlatRuntimeDrawScope(ID3D11DeviceContext* context, uint32_
                                                            s.plannedResolve.outputWidth, s.plannedResolve.outputHeight).name
                                         : "no-plan";
             };
-            if (ask == FlatUiLayerAsk::kDecided) { uiTake = true; uiVs = k.vs; uiPs = k.ps; uiBars = flatUiLayerDecidedBars(); uiBarsVertices = count; if (trailDraw) flatUiTrailNoteBranch(s.prefix.frame, FlatUiTrailBranch::kHudAsk); }
+            if (ask == FlatUiLayerAsk::kDecided) {
+                uiTake = true; uiVs = k.vs; uiPs = k.ps;
+                uiBars = flatUiLayerDecidedBars(); uiBarsVertices = count;
+                uiNormalDust = flatUiLayerDecidedNormalDust();
+                if (trailDraw) flatUiTrailNoteBranch(s.prefix.frame, FlatUiTrailBranch::kHudAsk);
+            }
             else if (ask == FlatUiLayerAsk::kRefused) { if (trailDraw) flatUiTrailNoteBranch(s.prefix.frame, FlatUiTrailBranch::kHudAsk); }   // a HUD draw left in H: never also a tone candidate
             // The game's tone pass by its known pair, whatever its vertex count (the 11:32 flight's HDR route read a copy of
             // H, which the structural rule below never matched): the next frame's proof, and this frame's admission.
             // The registry's tone pass, the map or scanner tonemap, or the physically verified E894 and EDHM 0D43 LDR-source writers.
             // The E894 and 0D43 pairs remain UI-only: they do not enter the global tone registry or mono HDR selector.
             else if (tone || pairFact.mapToneSlot != ~0u || pairFact.sourceTone) {
+                ensureSceneSizes();
                 const char* route = routeSoFar();
                 if (pairFact.sourceTone) {
                     if (trailDraw) flatUiTrailNoteBranch(s.prefix.frame, FlatUiTrailBranch::kNamed);
@@ -7833,6 +8030,7 @@ FlatRuntimeDrawScope::FlatRuntimeDrawScope(ID3D11DeviceContext* context, uint32_
             // that passes the full physical shape grants proof as a named pair does (Sean, 2026-10-15: a new EDHM version or settings
             // tier must not need a named pair). Anything else is the probe's near miss and VR's structural admission, as before.
             else if (count == 3 && instances == 1 && (kind == 'D' || kind == 'N')) {
+                ensureSceneSizes();
                 bool shapeAdmitted = false;
                 if (flatUiLayerShapeToneCandidate(ctx, s.prefix.frame, sceneRw, sceneRh, k.vs, k.ps, k.color, k.width, k.height,
                                                   startInstance, routeSoFar(), shapeAdmitted)) {
@@ -8591,6 +8789,155 @@ static void __stdcall foregroundOriginalDraw(ID3D11DeviceContext* ctx,UINT count
     UINT start,INT base,UINT startInstance) {
     ctx->DrawIndexedInstanced(count,instances,start,base,startInstance);
 }
+// XeSS-FG's HUD-less picture: the output copy once more than the game asks, with the picture as it stands at this point (HOLD: before the HUD layer's
+// composite, so the cockpit HUD is not in it; FOLLOW: after, so it is). Menus are drawn later, so they are in neither. The game's own issue right after
+// overwrites all of it. The real Draw, past the hook.
+void FlatRuntimeDrawScope::takeFgHudless() {
+    FlatComputeInternalScope internal;
+    fgHudlessDraw(ctx, fgHudlessCount, fgHudlessStart);
+    Ptr<ID3D11RenderTargetView> target;
+    ctx->OMGetRenderTargets(1, &target, nullptr);
+    Ptr<ID3D11Resource> output;
+    if (target) target->GetResource(&output);
+    if (output) xessFgNoteHudless(output.Get());
+}
+
+// The on-foot HUD replay: the three pairs of the on-foot HUD's composites (docs\xess-fg-artifacts-2026-11-28.md, A8).
+bool flatOnFootHudPair(uint64_t vs, uint64_t ps) {
+    return (vs == 0x40A7736ED56EF38Full && ps == 0xDB899F4BD577F2E5ull) ||
+           (vs == 0xB232077D472397FDull && ps == 0x72B92CF7CB0182D0ull) ||
+           (vs == 0xF8B8F9BD03EE64A5ull && ps == 0x015EF9349EC097E8ull);
+}
+namespace {
+// The game's blend state with the alpha made coverage (ONE / INV_SRC_ALPHA) and every channel written; the game's depth-stencil
+// state with its writes off. The clones are keyed by their description, not by the game's pointer, which a later state may reuse.
+struct OnFootHudReplay {
+    Ptr<ID3D11Device> device;   // held, so a new device never matches the old one's address
+    std::map<std::string, Ptr<ID3D11BlendState>> blends;
+    std::map<std::string, Ptr<ID3D11DepthStencilState>> depths;
+    ID3D11RenderTargetView* gameRtvs[D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT] = {};   // every slot, held: End binds them all back
+    Ptr<ID3D11DepthStencilView> gameDsv;
+    Ptr<ID3D11BlendState> gameBlend;
+    Ptr<ID3D11DepthStencilState> gameDepth;   // null: D3D11's default state, which End binds back as null
+    FLOAT factor[4] = {};
+    UINT mask = ~0u, ref = 0;
+    bool active = false;
+};
+// Driver objects retire on the owner Present; never release under loader lock (as state() does).
+OnFootHudReplay& onFootHud() { static OnFootHudReplay* p = new OnFootHudReplay; return *p; }
+
+template <class Desc>
+std::string descKey(const Desc& d) { return std::string(reinterpret_cast<const char*>(&d), sizeof(d)); }
+}  // namespace
+
+void flatFgOnFootHudNoteDevice(ID3D11Device* device) {
+    auto& r = onFootHud();
+    if (r.active || r.device.Get() == device) return;
+    r.blends.clear();
+    r.depths.clear();
+    r.device = device;
+}
+
+bool flatFgOnFootHudBegin(ID3D11DeviceContext* ctx, uint64_t vs) {
+    auto& r = onFootHud();
+    if (!ctx || r.active) return false;
+    FlatComputeInternalScope internal;
+    xessFgOnFootHudCount(XessFgOnFootHud::Draw, nullptr);
+    uint32_t w = 0, h = 0;
+    ID3D11RenderTargetView* ui = xessFgUiRenderTarget(&w, &h);
+    if (!ui) { xessFgOnFootHudCount(XessFgOnFootHud::NoRenderTarget, nullptr); return false; }
+    Ptr<ID3D11RenderTargetView> game;
+    Ptr<ID3D11DepthStencilView> dsv;
+    ctx->OMGetRenderTargets(1, &game, &dsv);
+    Ptr<ID3D11Resource> res;
+    if (game) game->GetResource(&res);
+    Ptr<ID3D11Texture2D> tex;
+    D3D11_TEXTURE2D_DESC td{};
+    if (!res || FAILED(res.As(&tex))) { xessFgOnFootHudCount(XessFgOnFootHud::NoRenderTarget, nullptr); return false; }
+    tex->GetDesc(&td);
+    if (td.Width != w || td.Height != h) { xessFgOnFootHudCount(XessFgOnFootHud::SizeMismatch, nullptr); return false; }
+    Ptr<ID3D11Device> dev;
+    ctx->GetDevice(&dev);
+    if (!dev) { xessFgOnFootHudCount(XessFgOnFootHud::NoRenderTarget, nullptr); return false; }
+    flatFgOnFootHudNoteDevice(dev.Get());
+    Ptr<ID3D11BlendState> gameBlend;
+    Ptr<ID3D11DepthStencilState> gameDepth;
+    FLOAT factor[4] = {};
+    UINT mask = ~0u, ref = 0;
+    ctx->OMGetBlendState(&gameBlend, factor, &mask);
+    ctx->OMGetDepthStencilState(&gameDepth, &ref);
+    if (!gameBlend) { xessFgOnFootHudCount(XessFgOnFootHud::NoBlend, nullptr); return false; }
+    D3D11_BLEND_DESC bd{};
+    gameBlend->GetDesc(&bd);
+    D3D11_RENDER_TARGET_BLEND_DESC& t = bd.RenderTarget[0];
+    if (!t.BlendEnable) { xessFgOnFootHudCount(XessFgOnFootHud::NoBlend, nullptr); return false; }
+    t.SrcBlendAlpha = D3D11_BLEND_ONE;
+    t.DestBlendAlpha = D3D11_BLEND_INV_SRC_ALPHA;
+    t.BlendOpAlpha = D3D11_BLEND_OP_ADD;
+    t.RenderTargetWriteMask = D3D11_COLOR_WRITE_ENABLE_ALL;
+    const std::string blendKey = descKey(bd);
+    auto blendAt = r.blends.find(blendKey);
+    if (blendAt == r.blends.end()) {
+        Ptr<ID3D11BlendState> made;
+        if (FAILED(dev->CreateBlendState(&bd, &made)) || !made) { xessFgOnFootHudCount(XessFgOnFootHud::NoBlend, nullptr); return false; }
+        blendAt = r.blends.emplace(blendKey, made).first;
+    }
+    // The depth-stencil state with its writes off. A null state is D3D11's default, which writes depth: it gets the same clone.
+    D3D11_DEPTH_STENCIL_DESC dd{};
+    if (gameDepth) {
+        gameDepth->GetDesc(&dd);
+    } else {
+        dd.DepthEnable = TRUE;
+        dd.DepthFunc = D3D11_COMPARISON_LESS;
+        dd.StencilReadMask = D3D11_DEFAULT_STENCIL_READ_MASK;
+        dd.FrontFace = {D3D11_STENCIL_OP_KEEP, D3D11_STENCIL_OP_KEEP, D3D11_STENCIL_OP_KEEP, D3D11_COMPARISON_ALWAYS};
+        dd.BackFace = dd.FrontFace;
+    }
+    dd.DepthWriteMask = D3D11_DEPTH_WRITE_MASK_ZERO;
+    dd.StencilWriteMask = 0;
+    const std::string depthKey = descKey(dd);
+    auto depthAt = r.depths.find(depthKey);
+    if (depthAt == r.depths.end()) {
+        Ptr<ID3D11DepthStencilState> made;
+        // A state that cannot be made counts as no-blend, as the blend state's does.
+        if (FAILED(dev->CreateDepthStencilState(&dd, &made)) || !made) { xessFgOnFootHudCount(XessFgOnFootHud::NoBlend, nullptr); return false; }
+        depthAt = r.depths.emplace(depthKey, made).first;
+    }
+    xessFgClearUiTexture();   // alpha 0 first, unless the layer already wrote this frame's texture: then the HUD is drawn over it
+    ctx->OMGetRenderTargets(D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT, r.gameRtvs, nullptr);
+    r.gameDsv = dsv;
+    r.gameBlend = gameBlend;
+    r.gameDepth = gameDepth;
+    for (int i = 0; i < 4; ++i) r.factor[i] = factor[i];
+    r.mask = mask;
+    r.ref = ref;
+    ID3D11RenderTargetView* views[1] = {ui};
+    vScreenSetRenderTargetsRaw(ctx, 1, views, dsv.Get());
+    vScreenOMSetBlendStateRaw(ctx, blendAt->second.Get(), r.factor, r.mask);
+    vScreenOMSetDepthStencilStateRaw(ctx, depthAt->second.Get(), r.ref);
+    r.active = true;
+    const char* name = vs == 0x40A7736ED56EF38Full ? "B10B032B/DB899F4B" : vs == 0xB232077D472397FDull ? "C4B4B334/0146ABCC" : "A888D510/015EF934";
+    xessFgOnFootHudCount(XessFgOnFootHud::Replayed, name);
+    return true;
+}
+
+void flatFgOnFootHudEnd(ID3D11DeviceContext* ctx) {
+    auto& r = onFootHud();
+    if (!r.active || !ctx) return;
+    FlatComputeInternalScope internal;
+    vScreenSetRenderTargetsRaw(ctx, D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT, r.gameRtvs, r.gameDsv.Get());
+    vScreenOMSetBlendStateRaw(ctx, r.gameBlend.Get(), r.factor, r.mask);
+    vScreenOMSetDepthStencilStateRaw(ctx, r.gameDepth.Get(), r.ref);
+    for (ID3D11RenderTargetView*& v : r.gameRtvs) {
+        if (v) v->Release();
+        v = nullptr;
+    }
+    r.gameDsv.Reset();
+    r.gameBlend.Reset();
+    r.gameDepth.Reset();
+    r.active = false;
+}
+
 void FlatRuntimeDrawScope::beginActualDraw(ID3D11Buffer* indirectArgs,UINT indirectOffset) {
     if(!ctx)return;
     flatcpu::Scope callbacks(flatcpu::kIssueCallbacks);
@@ -8606,9 +8953,23 @@ void FlatRuntimeDrawScope::beginActualDraw(ID3D11Buffer* indirectArgs,UINT indir
         // goes into the layer as the plain lines the game drew (the module counts it).
         if(uiTaken&&uiBars)uiBarsBound=flatUiLayerBarsBegin(ctx,uiBarsVertices);
     }
+    // XeSS-FG's HUD-less picture (xess_fg.h): HOLD (the view still in the ship) is taken before the HUD layer's composite, so XeSS-FG holds the cockpit HUD
+    // where it is. FOLLOW (the view turning in the ship, xess_fg_hud_motion.h) is taken after it, so XeSS-FG moves the cockpit HUD with the cockpit.
+    const bool fgTake = fgHudless && fgHudlessDraw;
+    const bool fgFollow = fgTake && xessFgHudFollows(shipPoseForHud());
+    if(fgTake && !fgFollow) takeFgHudless();
     if(uiComposite) {
         auto& s=state();
         flatUiLayerAtCopy(ctx,s.prefix.frame,s.treated||s.hdrTreated,s.prefix.width,s.prefix.height,&original,&replaced,ownedOutput);
+    }
+    if(fgFollow) takeFgHudless();
+    // On HOLD, what the HUD-less picture lacks is also given to XeSS-FG as a UI texture with alpha.
+    if(fgTake && !fgFollow && uiComposite) {
+        uint32_t uiW=0,uiH=0;
+        if(ID3D11UnorderedAccessView* uiTarget=xessFgUiTarget(&uiW,&uiH)) {
+            FlatComputeInternalScope internal;
+            if(uiLayerFlatUiTexture(ctx,state().prefix.frame,uiTarget,uiW,uiH)) xessFgNoteUiTexture();
+        }
     }
     // The bloom chain's first level reads H' (the HUD's light added) in place of H for this one draw; endActualDraw puts the game's view back.
     if(uiGlow && !glowOriginal) {
@@ -8915,10 +9276,13 @@ void FlatRuntimeDrawScope::beginActualDraw(ID3D11Buffer* indirectArgs,UINT indir
         weaponDrawKind,weaponDrawCount,actualStart,actualBase,weaponDrawInstances,
         weaponDrawStartInstance,indirectArgs,indirectOffset);
 }
-void FlatRuntimeDrawScope::endActualDraw() {
+void FlatRuntimeDrawScope::endActualDraw(bool visibleOriginalIssued) {
     flatcpu::Scope callbacks(flatcpu::kIssueCallbacks,ctx!=nullptr);
     if(forwardIssue.kind!=forward_light::Issue::None&&!forwardCertEpoch&&ctx)forwardReturn(state(),forwardIssue);
     if(lightPayloadToken&&ctx)captureLightReturned(state(),lightPayloadToken);
+    if (ctx && visibleOriginalIssued && uiTaken && uiNormalDust && weaponDrawKind == 'N')
+        vScreenReissueNormalSpaceDust(ctx, weaponDrawCount, weaponDrawInstances,
+                                    static_cast<uint32_t>(weaponDrawBase), weaponDrawStartInstance);
     // The game's state back from the layer first, before anything else here reads the context.
     // The bars' strip shader, constants and rasterizer state first (the game's geometry stage back), then the layer's own restore.
     if(uiBarsBound&&ctx){flatUiLayerBarsEnd(ctx);uiBarsBound=false;}

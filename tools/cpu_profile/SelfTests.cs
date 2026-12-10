@@ -59,6 +59,12 @@ internal static class SelfTests
         GameBuildMismatchReport();
         SymbolAnnotation();
         ReportShape();
+        FlatMarkerSchema();
+        FlatAdmission();
+        FlatRegions();
+        FlatSpikes();
+        FlatDispatch();
+        FlatReportShape();
         Console.WriteLine($"EdupCpuProfile self-test: {_checks} checks");
     }
 
@@ -369,64 +375,64 @@ internal static class SelfTests
     private static void RvaClassTable()
     {
         Check(RvaTable.Classes.Length == 15, "every RVA class is defined");
-        Check(RvaTable.Classes[ClassId("census_bracket")].Bound == 0x42B7040 + 0x1000,
+        Check(RvaTable.Classes[ClassId("census_bracket")].Bound == 0x4341C20 + 0x1000,
               "the census bracket takes its assumed 0x1000 window");
         Check(!RvaTable.Classes[ClassId("census_bracket")].Pipeline,
               "the census bracket is matched but is not part of the pipeline");
         Check(RvaTable.BoundRule(RvaTable.Classes[ClassId("census_bracket")]) ==
               "entry+0x1000 (assumed, no decompile)", "the assumed window is named as assumed");
-        Check(Matches("census_bracket", 0x42B7120) && !Matches("census_bracket", 0x42B8040),
+        Check(Matches("census_bracket", 0x4341D00) && !Matches("census_bracket", 0x4342C40),
               "census bracket window edges");
         // A function whose decompile note carries a size ends at entry+size; the
         // 0x2000 guess is only a fallback, and only table_ba0 still needs one.
-        Check(RvaTable.Classes[ClassId("update_render_data_job")].Bound == 0x43245A0 + 503,
+        Check(RvaTable.Classes[ClassId("update_render_data_job")].Bound == 0x43AF1A0 + 503,
               "update_render_data_job ends at its decompile size");
-        Check(RvaTable.Classes[ClassId("render_data_batch")].Bound == 0x4322FA0 + 565,
+        Check(RvaTable.Classes[ClassId("render_data_batch")].Bound == 0x43ADBA0 + 565,
               "render_data_batch ends at its decompile size");
-        Check(RvaTable.Classes[ClassId("update_physics_objects_job")].Bound == 0x432DF00 + 62,
+        Check(RvaTable.Classes[ClassId("update_physics_objects_job")].Bound == 0x43B8B00 + 62,
               "update_physics_objects_job ends at its decompile size");
-        Check(RvaTable.Classes[ClassId("eval_4311c00")].Bound == 0x4311C00 + 1006,
+        Check(RvaTable.Classes[ClassId("eval_439c820")].Bound == 0x439C820 + 1006,
               "eval ends at its decompile size");
-        Check(RvaTable.Classes[ClassId("reset_repopulate")].Bound == 0x36A3BB0 + 687,
+        Check(RvaTable.Classes[ClassId("reset_repopulate")].Bound == 0x37117F0 + 687,
               "reset_repopulate ends at its decompile size");
-        Check(RvaTable.Classes[ClassId("record_drain")].Bound == 0x42E2560 + 134,
+        Check(RvaTable.Classes[ClassId("record_drain")].Bound == 0x436CFA0 + 134,
               "record_drain ends at its decompile size");
-        Check(RvaTable.Classes[ClassId("lod_evaluator_4333F60")].Bound == 0x4333F60 + 9,
+        Check(RvaTable.Classes[ClassId("lod_evaluator_43BEC40")].Bound == 0x43BEC40 + 9,
               "the LOD evaluator is a nine-byte jmp thunk");
-        Check(Matches("lod_evaluator_4333F60", 0x4333F68) && !Matches("lod_evaluator_4333F60", 0x4333F69),
+        Check(Matches("lod_evaluator_43BEC40", 0x43BEC48) && !Matches("lod_evaluator_43BEC40", 0x43BEC49),
               "the LOD thunk matches nine bytes and no more");
         Check(RvaTable.BoundRule(RvaTable.Classes[ClassId("record_drain")]) == "decompile size (134 bytes)",
               "the decompile size is named in the bound rule");
-        Check(RvaTable.Classes[ClassId("table_ba0")].Bound == 0x43245A0,
+        Check(RvaTable.Classes[ClassId("table_ba0")].Bound == 0x43AF1A0,
               "table_ba0 has no decompile and keeps the next known entry");
         Check(RvaTable.BoundRule(RvaTable.Classes[ClassId("table_ba0")]) == "next known entry",
               "the fallback rule is named");
-        // record_drain's 134 bytes still cover the 0x42e25c0 region the earlier
+        // record_drain's 134 bytes still cover the 0x436d000 region the earlier
         // hand count saw under EDVR's d3d11 frames.
-        Check(Matches("record_drain", 0x42E25C0), "0x42e25c0 is inside record_drain");
+        Check(Matches("record_drain", 0x436D000), "0x436d000 is inside record_drain");
         Check(!Matches("record_drain", 0x42E2686), "record_drain ends at 134 bytes");
-        Check(!Matches("thunk_42e2160", 0x42E25C0), "0x42e25c0 is not the earlier thunk");
+        Check(!Matches("thunk_436c9e0", 0x436D000), "0x436d000 is not the earlier thunk");
         // Edges come from the table entry, not a literal: a retarget that moves a
         // thunk once left a hand-typed last byte behind (0521f426 vs 0x42E220F).
-        var thunk = RvaTable.Classes[ClassId("thunk_42e2160")];
+        var thunk = RvaTable.Classes[ClassId("thunk_436c9e0")];
         Check(thunk.Bound == thunk.Entry + 0x10, "a thunk takes 16 bytes");
-        Check(Matches("thunk_42e2160", thunk.Entry + 0xF) && !Matches("thunk_42e2160", thunk.Entry + 0x10) &&
-              !Matches("thunk_42e2160", thunk.Entry - 1), "thunk window edges follow the table entry");
+        Check(Matches("thunk_436c9e0", thunk.Entry + 0xF) && !Matches("thunk_436c9e0", thunk.Entry + 0x10) &&
+              !Matches("thunk_436c9e0", thunk.Entry - 1), "thunk window edges follow the table entry");
         ClassNamesAgreeWithEntries();
-        Check(Matches("reset_repopulate", 0x36A3C60) && !Matches("reset_repopulate", 0x36A3EFF),
+        Check(Matches("reset_repopulate", 0x37118A0) && !Matches("reset_repopulate", 0x36A3EFF),
               "reset_repopulate window edges");
         Check(!RvaTable.Classes[ClassId("reset_repopulate")].Pipeline,
               "reset_repopulate is matched but is not part of the pipeline");
         Check(RvaTable.Classes[ClassId("record_drain")].Pipeline, "record_drain is part of the pipeline");
-        Check(Matches("call_site_431de7f", 0x431DE7F) && Matches("call_site_431de7f", 0x431DE8E) &&
-              !Matches("call_site_431de7f", 0x431DE8F), "call site matches only the 16 bytes after it");
-        Check(Matches("scheduler_range", 0x5D6E7F) && Matches("scheduler_range", 0x5D6C20) &&
-              !Matches("scheduler_range", 0x5D6BBD) && !Matches("scheduler_range", 0x5D7200),
+        Check(Matches("call_site_43a8a7f", 0x43A8A7F) && Matches("call_site_43a8a7f", 0x431DE8E) &&
+              !Matches("call_site_43a8a7f", 0x431DE8F), "call site matches only the 16 bytes after it");
+        Check(Matches("scheduler_range", 0x5D957F) && Matches("scheduler_range", 0x5D9320) &&
+              !Matches("scheduler_range", 0x5D92BD) && !Matches("scheduler_range", 0x5D9900),
               "scheduler range edges");
         Check(!RvaTable.Classes[ClassId("scheduler_range")].Pipeline, "the job scheduler is not the pipeline");
         Check(RvaTable.Classes.Count(item => item.Pipeline) == 12, "twelve classes make up the pipeline");
         foreach (var item in RvaTable.Classes) Check(item.Bound > item.Entry, $"{item.Name} has a positive window");
-        Check(RvaTable.BoundRule(RvaTable.Classes[ClassId("thunk_42e2160")]) == "entry+0x10 (thunk)",
+        Check(RvaTable.BoundRule(RvaTable.Classes[ClassId("thunk_436c9e0")]) == "entry+0x10 (thunk)",
               "the thunk bound rule is reported");
     }
 
@@ -473,7 +479,7 @@ internal static class SelfTests
         var path = Path.Combine(AppContext.BaseDirectory, "msdia140.dll");
         if (!File.Exists(path))
         {
-            Console.WriteLine("self-test SKIP: no msdia140.dll beside the analyzer (no Visual Studio copy found at build); EDVR frames will not symbolize");
+            Console.WriteLine("self-test SKIP: no msdia140.dll beside the analyzer (no Visual Studio copy found at build); ED-UP frames will not symbolize");
             return;
         }
         var bytes = File.ReadAllBytes(path);
@@ -496,7 +502,7 @@ internal static class SelfTests
         var ok = GameBuildGuard.Decide(RvaTable.ExpectedTimeDateStamp, RvaTable.ExpectedImageSize);
         Check(ok.NamesGameFunctions && ok.Warning.Length == 0, "the table's own identity pair names game functions");
         var otherStamp = GameBuildGuard.Decide(RvaTable.ExpectedTimeDateStamp + 1, RvaTable.ExpectedImageSize);
-        Check(!otherStamp.NamesGameFunctions && otherStamp.Warning.Contains("334925") &&
+        Check(!otherStamp.NamesGameFunctions && otherStamp.Warning.Contains("337337") &&
               otherStamp.Warning.Contains("unresolved"), "another PE timestamp refuses and says why");
         var otherSize = GameBuildGuard.Decide(RvaTable.ExpectedTimeDateStamp, RvaTable.ExpectedImageSize + 0x1000);
         Check(!otherSize.NamesGameFunctions && otherSize.Warning.Length > 0, "another image size refuses");
@@ -640,7 +646,7 @@ internal static class SelfTests
               "kernel-only stack");
         Check(StackStore.LabelFor(0, false, false, 0, false, false, false) == StackLabel.Empty, "empty stack");
         Check(CycleAnalyzer.LabelName(StackLabel.Pipeline) == "pipeline", "label name");
-        Check(Report.Site(new GameTop(0x5D6E7F, 0x5D4241, 0x5D68A6, 3)) == "0x5d6e7f < 0x5d4241 < 0x5d68a6",
+        Check(Report.Site(new GameTop(0x5D957F, 0x5D4241, 0x5D8FA6, 3)) == "0x5d957f < 0x5d4241 < 0x5d8fa6",
               "blocking site text");
         Check(Report.Site(new GameTop(0, 0, 0, 0)) == "no_game_frame", "site without a game frame");
     }
@@ -767,29 +773,29 @@ internal static class SelfTests
         var nvidia = stacks.AddModuleForTest(@"c:\windows\system32\driverstore\nvwgf2umx.dll",
                                              "nvwgf2umx.dll", 0x7FF200000000);
         stacks.AddModuleForTest(@"c:\windows\system32\ntdll.dll", "ntdll.dll", 0x7FF300000000);
-        Check(stacks.DisplayName(edvrD3d11) == "d3d11.dll [edvr]", "EDVR's d3d11 is named apart");
+        Check(stacks.DisplayName(edvrD3d11) == "d3d11.dll [edup]", "EDVR's d3d11 is named apart");
         Check(stacks.DisplayName(systemD3d11) == "d3d11.dll [system32]", "System32's d3d11 is named apart");
         Check(stacks.DisplayName(nvidia) == "nvwgf2umx.dll", "the display driver is named");
         Check(stacks.DisplayName(-1) == "unresolved", "an unresolved frame is named as such");
         var pipeline = stacks.AddForTest(new StackInfo
         {
             ModuleIds = [exe, exe],
-            Addresses = [GameBase + 0x42E25C0, GameBase + 0x431DE7F],
-            ClassIds = [ClassId("record_drain"), ClassId("call_site_431de7f")],
+            Addresses = [GameBase + 0x436D000, GameBase + 0x43A8A7F],
+            ClassIds = [ClassId("record_drain"), ClassId("call_site_43a8a7f")],
             Label = StackLabel.Pipeline,
             Pipeline = true,
-            GameTops = new GameTop(0x42E25C0, 0x431DE7F, 0, 2),
+            GameTops = new GameTop(0x436D000, 0x43A8A7F, 0, 2),
             Depth = 2,
             TopModuleId = exe,
         });
         var scheduler = stacks.AddForTest(new StackInfo
         {
             ModuleIds = [exe, exe, exe],
-            Addresses = [GameBase + 0x5D6E7F, GameBase + 0x5D4241, GameBase + 0x5D68A6],
+            Addresses = [GameBase + 0x5D957F, GameBase + 0x5D4241, GameBase + 0x5D8FA6],
             ClassIds = [ClassId("scheduler_range")],
             Label = StackLabel.Scheduler,
             Scheduler = true,
-            GameTops = new GameTop(0x5D6E7F, 0x5D4241, 0x5D68A6, 3),
+            GameTops = new GameTop(0x5D957F, 0x5D4241, 0x5D8FA6, 3),
             Depth = 3,
             TopModuleId = exe,
         });
@@ -806,11 +812,11 @@ internal static class SelfTests
         var wakerReady = stacks.AddForTest(new StackInfo
         {
             ModuleIds = [exe],
-            Addresses = [GameBase + 0x5D6ECD],
+            Addresses = [GameBase + 0x5D95CD],
             ClassIds = [ClassId("scheduler_range")],
             Label = StackLabel.Scheduler,
             Scheduler = true,
-            GameTops = new GameTop(0x5D6ECD, 0, 0, 1),
+            GameTops = new GameTop(0x5D95CD, 0, 0, 1),
             Depth = 1,
             TopModuleId = exe,
         });
@@ -819,7 +825,7 @@ internal static class SelfTests
         var submit = stacks.AddForTest(new StackInfo
         {
             ModuleIds = [nvidia, -1, systemD3d11, edvrD3d11, exe],
-            Addresses = [0x7FF200001000, 0x66600000, 0x7FF100002000, 0x7FF000003000, GameBase + 0x42B7120],
+            Addresses = [0x7FF200001000, 0x66600000, 0x7FF100002000, 0x7FF000003000, GameBase + 0x4341D00],
             ClassIds = [ClassId("census_bracket")],
             Label = StackLabel.OtherModule,
             Census = true,
@@ -827,13 +833,13 @@ internal static class SelfTests
             AnySystemD3d11 = true,
             AnyNvidiaUserMode = true,
             AnyUnresolved = true,
-            GameTops = new GameTop(0x42B7120, 0, 0, 1),
+            GameTops = new GameTop(0x4341D00, 0, 0, 1),
             Depth = 5,
             TopModuleId = nvidia,
         });
-        Check(stacks.Signature(stacks[pipeline]) == "0x42e25c0 < 0x431de7f", "a game stack signs as its RVAs");
+        Check(stacks.Signature(stacks[pipeline]) == "0x436d000 < 0x43a8a7f", "a game stack signs as its RVAs");
         Check(stacks.Signature(stacks[submit]) ==
-              "nvwgf2umx.dll < unresolved < d3d11.dll [system32] < d3d11.dll [edvr] < 0x42b7120",
+              "nvwgf2umx.dll < unresolved < d3d11.dll [system32] < d3d11.dll [edup] < 0x4341d00",
               "a mixed stack signs as modules and RVAs");
         Check(stacks.Signature(new StackInfo
         {
@@ -949,9 +955,9 @@ internal static class SelfTests
         var first = cycle.Waits[0];
         Near(first.LengthUs, 1000, "wait length");
         Check(first.EndedReady, "the wait ended at a ready event");
-        Check(Report.Site(first.BlockingTops) == "0x5d6e7f < 0x5d4241 < 0x5d68a6", "blocking site");
+        Check(Report.Site(first.BlockingTops) == "0x5d957f < 0x5d4241 < 0x5d8fa6", "blocking site");
         Check(first.WakerThread == Worker && first.WakerProcess == Pid, "waker identity");
-        Check(Report.Site(first.WakerReadyTops) == "0x5d6ecd", "waker ready-stack top");
+        Check(Report.Site(first.WakerReadyTops) == "0x5d95cd", "waker ready-stack top");
         // The waker's ready stack is inside the scheduler, so only its last sample
         // can say what it had just finished.
         Check(first.WakerClass == "pipeline", "waker classified by its last sample");
@@ -1008,7 +1014,7 @@ internal static class SelfTests
         Check(caller.Samples == 3 && caller.PipelineSamples == 1, "caller samples");
         Check(worker.Samples == 2 && worker.PipelineSamples == 2, "worker samples");
         Check(caller.ClassSamples![ClassId("record_drain")] == 1, "per-class sample counts per thread");
-        Check(caller.ClassSamples![ClassId("call_site_431de7f")] == 1, "a stack counts in every class it hits");
+        Check(caller.ClassSamples![ClassId("call_site_43a8a7f")] == 1, "a stack counts in every class it hits");
         Near(cycle.CallerPipelineRunningUs, 1000, "caller pipeline running time");
         Near(cycle.ThreadPipelineRunningUs, 3000, "thread-summed pipeline running time");
         Near(cycle.CriticalPathShare, (1000.0 + 1000.0) / 3000.0, "critical path share");
@@ -1068,7 +1074,7 @@ internal static class SelfTests
               "the innermost EDVR frame is reported as an RVA of our own DLL");
         var chains = (Dictionary<string, object?>[])submit["edvrChains"]!;
         Check(chains.Length == 1 && ((string[])chains[0]["chain"]!)[0] == "0x3000" &&
-              (string)chains[0]["gameCallSite"]! == "0x42b7120",
+              (string)chains[0]["gameCallSite"]! == "0x4341d00",
               "the EDVR chain carries the game call site that entered it");
         var stacksInRegion = (Dictionary<string, object?>[])submit["topStacks"]!;
         Check(stacksInRegion.Length == 2 && Convert.ToInt64(stacksInRegion[0]["count"]) == 1,
@@ -1108,7 +1114,7 @@ internal static class SelfTests
                                           Convert.ToInt64(item["count"])),
                   "a chain's count splits into own and below, and the two sum to the count");
             var mixedTop = ((Dictionary<string, object?>[])mixedRegion["byTopModule"]!)
-                .Where(module => (string)module["module"]! == "d3d11.dll [edvr]")
+                .Where(module => (string)module["module"]! == "d3d11.dll [edup]")
                 .Sum(module => Convert.ToInt64(module["samples"]));
             Check(Convert.ToInt64(mixedRegion["edvrOwnTotal"]) == 2 && Convert.ToInt64(mixedRegion["edvrOwnTotal"]) == mixedTop &&
                   Convert.ToInt64(mixedRegion["edvrBelowTotal"]) == 1 &&
@@ -1237,7 +1243,7 @@ internal static class SelfTests
         var unmatched = SymbolTable.Disabled(@"c:\symbols");
         unmatched.Modules.Add(new ModuleSymbolStatus
         {
-            Module = "d3d11.dll [edvr]",
+            Module = "d3d11.dll [edup]",
             PdbName = @"C:\build\d3d11.pdb",
             PdbSignature = Guid.Empty.ToString(),
             Matched = false,
@@ -1252,6 +1258,310 @@ internal static class SelfTests
         var offRow = new Dictionary<string, object?> { ["rva"] = "0x3000" };
         unmatched.Annotate(offRow, 1, "0x3000");
         Check(!offRow.ContainsKey("name"), "a disabled table annotates nothing");
+    }
+
+    // ---- flat profile (event 5) -------------------------------------------------
+    // Regions F1..F6 in µs, in order. The default flags are PrevValid | FirstCommandValid | Bridged.
+    private const ushort FlatDefaultFlags = 7;
+    private static readonly ulong[] FlatNormal = [1000, 9000, 200, 5000, 300, 1200];
+
+    private static PresentFrameMarker FlatCycle(ulong sequence, ulong prev, ulong[] lengths,
+                                                ushort flags = FlatDefaultFlags)
+    {
+        var first = prev + lengths[0];
+        var hookEnter = first + lengths[1];
+        var presentBegin = hookEnter + lengths[2];
+        var presentEnd = presentBegin + lengths[3];
+        var callbackEnd = presentEnd + lengths[4];
+        var hookReturn = callbackEnd + lengths[5];
+        return new PresentFrameMarker(hookReturn, sequence, prev, first, hookEnter, presentBegin, presentEnd,
+                                      callbackEnd, hookReturn, (uint)Caller, 0, 1, 0, flags, 3);
+    }
+
+    /// A trace with a caller thread the scheduler timed, and no frames yet.
+    private static Collected FlatBase()
+    {
+        var data = new Collected { HasCallStacks = true };
+        var epoch = new DateTime(2026, 9, 22, 14, 23, 50, DateTimeKind.Utc);
+        data.Clocks.Add(new ClockMarker(500, 500, 1_000_000, (ulong)epoch.ToFileTimeUtc(), 500));
+        data.SampleIntervalUs = 1000;
+        data.SampleIntervalSource = "self-test";
+        data.CallerThreads.Add(Caller);
+        data.KernelFirstQpc = 500;
+        data.KernelLastQpc = 500_000;
+        data.CpuSwitchRanges[0] = new CpuSwitchRange { FirstQpc = 500, LastQpc = 500_000, Count = 8 };
+        data.SwitchOut = 2;
+        data.SwitchIn = 2;
+        data.Timeline(Caller).Add(500, CpuState.Running);
+        data.Stacks = new StackStore(@"c:\game");
+        return data;
+    }
+
+    /// Twenty-two contiguous frames of 16.7 ms. Frame 21 has a 10 ms wait in F6 under an
+    /// XellSleep span; frame 22 has a 10 ms wait in F1 with no switch-out stack behind it.
+    private static Collected FlatFixture()
+    {
+        var data = FlatBase();
+        var exe = data.Stacks.AddModuleForTest(@"c:\game\elitedangerous64.exe", "elitedangerous64.exe", GameBase);
+        var wait = data.Stacks.AddForTest(new StackInfo
+        {
+            ModuleIds = [exe],
+            Addresses = [GameBase + 0x5D957F],
+            ClassIds = [ClassId("scheduler_range")],
+            Label = StackLabel.Scheduler,
+            Scheduler = true,
+            GameTops = new GameTop(0x5D957F, 0, 0, 1),
+            Depth = 1,
+            TopModuleId = exe,
+        });
+        var timeline = data.Timeline(Caller);
+        ulong prev = 1000;
+        for (ulong sequence = 1; sequence <= 22; sequence++)
+        {
+            var lengths = (ulong[])FlatNormal.Clone();
+            if (sequence == 21) lengths[5] = 11200;
+            if (sequence == 22) lengths[0] = 11000;
+            var marker = FlatCycle(sequence, prev, lengths);
+            data.PresentFrames.Add(marker);
+            if (sequence == 21 || sequence == 22)
+            {
+                var waitStart = sequence == 21 ? marker.CallbackEndUs + 100 : marker.PrevHookReturnUs + 100;
+                var readyAt = waitStart + 10_000;
+                timeline.Add((long)waitStart, CpuState.Waiting);
+                timeline.Add((long)readyAt, CpuState.Ready);
+                timeline.Add((long)readyAt + 100, CpuState.Running);
+                Collected.Append(data.ReadiesByThread, Caller, new ReadyObs((long)readyAt, Worker, Pid, -1));
+                if (sequence == 21)
+                {
+                    Collected.Append(data.SwitchOutStacksByThread, Caller, new StackObs((long)waitStart, wait));
+                    data.Spans.Add(new SpanMarker(readyAt + 100, sequence, waitStart, 0, (uint)Caller,
+                                                  0x206, 0));
+                }
+            }
+            prev = marker.HookReturnUs;
+        }
+        return data;
+    }
+
+    private static void FlatMarkerSchema()
+    {
+        var bytes = new byte[96];
+        ulong[] unsignedFields = [11, 12, 13, 14, 15, 16, 17, 18, 19];
+        for (var i = 0; i < unsignedFields.Length; i++)
+            BinaryPrimitives.WriteUInt64LittleEndian(bytes.AsSpan(8 * i), unsignedFields[i]);
+        BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(72), 7);
+        BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(76), -5);
+        BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(80), 1);
+        BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(84), 0x20);
+        BinaryPrimitives.WriteUInt16LittleEndian(bytes.AsSpan(88), 7);
+        BinaryPrimitives.WriteUInt16LittleEndian(bytes.AsSpan(90), 3);
+        var parsed = new Collected();
+        Markers.ParsePresentFrame(1, bytes, parsed);
+        Check(parsed.PresentFrames.Count == 1 && parsed.MalformedMarkers == 0, "a 96-byte present is admitted");
+        var p = parsed.PresentFrames[0];
+        Check(p.TimestampUs == 11 && p.Sequence == 12 && p.PrevHookReturnUs == 13 && p.FirstCommandUs == 14 &&
+              p.HookEnterUs == 15 && p.PresentBeginUs == 16 && p.PresentEndUs == 17 && p.CallbackEndUs == 18 &&
+              p.HookReturnUs == 19, "event 5 timestamp offsets 0-64");
+        Check(p.Thread == 7 && p.Result == -5 && p.SyncInterval == 1 && p.PresentFlags == 0x20 &&
+              p.Flags == 7 && p.GeneratedFrames == 3, "event 5 offsets 72-90");
+        var tooShort = new Collected();
+        Markers.ParsePresentFrame(1, new byte[95], tooShort);
+        Check(tooShort.MalformedMarkers == 1 && tooShort.PresentFrames.Count == 0, "a 95-byte present is malformed");
+        var v2 = new Collected();
+        Markers.ParsePresentFrame(2, bytes, v2);
+        Check(v2.UnsupportedMarkers == 1 && v2.PresentFrames.Count == 0, "event 5 version 2 is unsupported");
+        Check(Markers.OperationName(0x200) == "FlatFrameBoundary" && Markers.OperationName(0x203) == "FgProxyPresent" &&
+              Markers.OperationName(0x206) == "XellSleep", "flat span names carry no EdvrCpu prefix");
+    }
+
+    private static void FlatAdmission()
+    {
+        var good = FlatCycle(1, 1000, FlatNormal);
+        Check(Markers.FlatInvalidReason(good) is null, "a complete flat frame is admitted");
+        Check(Markers.FlatInvalidReason(good with { Flags = (ushort)(good.Flags | Markers.FlatTest) }) == "present_test",
+              "a test present is refused first");
+        Check(Markers.FlatInvalidReason(good with { Sequence = 0 }) == "zero_identity", "zero sequence");
+        Check(Markers.FlatInvalidReason(good with { Flags = (ushort)(good.Flags & ~Markers.FlatPrevValid) }) ==
+              "no_previous_present", "a frame with no previous present");
+        Check(Markers.FlatInvalidReason(good with { TimestampUs = good.HookReturnUs + 1 }) == "emission_timestamp",
+              "emission must equal hookReturn");
+        Check(Markers.FlatInvalidReason(good with { HookEnterUs = 0 }) == "zero_timestamp", "zero hookEnter");
+        Check(Markers.FlatInvalidReason(good with { PresentEndUs = good.PresentBeginUs - 1 }) == "timestamp_order",
+              "presentEnd before presentBegin");
+        Check(Markers.FlatInvalidReason(good with { FirstCommandUs = good.HookEnterUs + 1 }) == "timestamp_order",
+              "firstCommand after hookEnter");
+        Check(Markers.FlatInvalidReason(good with { Flags = (ushort)(good.Flags & ~Markers.FlatFirstCommandValid),
+                                                    FirstCommandUs = 0 }) is null,
+              "a frame without a first command is still admitted");
+    }
+
+    private static void FlatRegions()
+    {
+        var input = WriteTemp("flat.etl", "not a real trace, only its size is read");
+        var output = Path.Combine(Path.GetTempPath(), $"edvr-cpu-selftest-{Guid.NewGuid():N}");
+        try
+        {
+            var data = FlatBase();
+            data.PresentFrames.Add(FlatCycle(1, 1000, FlatNormal));
+            var report = FlatReport.Build(input, Pid, data, Path.Combine(output, "regions.jsonl"), null);
+            var frame = ((List<Dictionary<string, object?>>)report["frames"]!)[0];
+            var regions = (Dictionary<string, object?>)frame["regions"]!;
+            double total = 0;
+            foreach (var name in FlatReport.RegionNames)
+                total += Convert.ToDouble(((Dictionary<string, object?>)regions[name]!)["ms"]);
+            Near(total, 16.7, "the six regions sum to the cycle", 0.001);
+            Near(Convert.ToDouble(frame["cycleMs"]), 16.7, "the cycle is hook return minus previous hook return", 0.001);
+            var f1 = (Dictionary<string, object?>)regions["F1"]!;
+            Near(Convert.ToDouble(f1["runningUs"]), 1000, "F1 runs for its whole length");
+            var f4 = (Dictionary<string, object?>)regions["F4"]!;
+            Near(Convert.ToDouble(f4["ms"]), 5.0, "F4 is the present call");
+
+            // A frame without FirstCommandValid: F1 is empty and F2 starts at the previous hook return.
+            var unknownFirst = FlatBase();
+            unknownFirst.PresentFrames.Add(FlatCycle(1, 1000, FlatNormal, 5));
+            var noFirst = FlatReport.Build(input, Pid, unknownFirst, Path.Combine(output, "nofirst.jsonl"), null);
+            var noFirstRegions = (Dictionary<string, object?>)((List<Dictionary<string, object?>>)noFirst["frames"]!)[0]["regions"]!;
+            Near(Convert.ToDouble(((Dictionary<string, object?>)noFirstRegions["F1"]!)["ms"]), 0,
+                 "F1 is zero without FirstCommandValid");
+            Near(Convert.ToDouble(((Dictionary<string, object?>)noFirstRegions["F2"]!)["ms"]), 10.0,
+                 "F2 starts at the previous hook return");
+
+            // The timeline's waits show up in the state sums of the region they fall in.
+            var fixture = FlatReport.Build(input, Pid, FlatFixture(), Path.Combine(output, "states.jsonl"), null);
+            var sample = ((List<Dictionary<string, object?>>)fixture["frames"]!)[20];
+            Check(Convert.ToUInt64(sample["sequence"]) == 21, "frame 21 is the F6 spike");
+            var f6 = (Dictionary<string, object?>)((Dictionary<string, object?>)sample["regions"]!)["F6"]!;
+            Near(Convert.ToDouble(f6["waitingUs"]), 10000, "F6 carries the 10 ms wait");
+            Near(Convert.ToDouble(f6["readyUs"]), 100, "the wake-up is ready time");
+            Near(Convert.ToDouble(f6["runningUs"]), 1100, "F6 running excludes the wait");
+            Near(Convert.ToDouble(f6["ms"]), 11.2, "F6 length");
+        }
+        finally
+        {
+            File.Delete(input);
+            if (Directory.Exists(output)) Directory.Delete(output, true);
+        }
+    }
+
+    private static void FlatSpikes()
+    {
+        var input = WriteTemp("flat.etl", "not a real trace, only its size is read");
+        var output = Path.Combine(Path.GetTempPath(), $"edvr-cpu-selftest-{Guid.NewGuid():N}");
+        try
+        {
+            var report = FlatReport.Build(input, Pid, FlatFixture(), Path.Combine(output, "frames.jsonl"), null);
+            Check((string)report["mode"]! == "flat", "the flat report names its mode");
+            Check(Convert.ToInt32(report["analyzedFrameCount"]) == 22, "every fixture frame is covered");
+            Check((bool)report["coverageComplete"]!, "a clean flat fixture is coverage complete");
+            Near(Convert.ToDouble(((Dictionary<string, object?>)report["spikeRule"]!)["medianCycleMs"]), 16.7,
+                 "the median cycle is the normal frame", 0.001);
+
+            var spikes = (Dictionary<string, object?>)report["spikes"]!;
+            Check(Convert.ToInt32(spikes["count"]) == 2, "two spikes: the F6 and the F1 frame");
+            var counts = (Dictionary<string, long>)spikes["dominantRegionCounts"]!;
+            Check(counts["F6"] == 1 && counts["F1"] == 1 && counts["F2"] == 0, "each spike has its own dominant region");
+            var means = (Dictionary<string, object?>)spikes["spanMeanMs"]!;
+            var xell = (Dictionary<string, object?>)means["XellSleep"]!;
+            Near(Convert.ToDouble(xell["spike"]), 10.1, "the XellSleep span is listed for the spike", 0.001);
+            Check(xell["normal"] is null, "no normal frame has an XellSleep span");
+
+            var spikeFrames = (List<Dictionary<string, object?>>)report["spikeFrames"]!;
+            var f6 = spikeFrames.Single(row => Convert.ToUInt64(row["sequence"]) == 21);
+            Check((string)f6["dominantRegion"]! == "F6", "the F6 spike is dominated by F6");
+            var f6Waits = ((List<object?>)f6["waits"]!).Cast<Dictionary<string, object?>>().ToList();
+            Check(f6Waits.Count == 1 && (string)f6Waits[0]["region"]! == "F6", "the wait is named by the region it starts in");
+            Near(Convert.ToDouble(f6Waits[0]["ms"]), 10.0, "the wait is 10 ms", 0.001);
+            Check(Convert.ToInt32(f6Waits[0]["wakerThread"]) == Worker && Convert.ToInt32(f6Waits[0]["wakerProcess"]) == Pid,
+                  "the wait is ended by the first ready event inside it");
+            Check(Convert.ToInt32(f6Waits[0]["blockingStackId"]) >= 0, "the wait keeps its switch-out stack id");
+            var f1 = spikeFrames.Single(row => Convert.ToUInt64(row["sequence"]) == 22);
+            Check((string)f1["dominantRegion"]! == "F1", "the F1 spike is dominated by F1");
+            var f1Waits = ((List<object?>)f1["waits"]!).Cast<Dictionary<string, object?>>().ToList();
+            Check(f1Waits.Count == 1 && f1Waits[0]["blockingStackId"] is null, "a wait with no switch-out stack has no blocking stack");
+
+            var blocking = (Dictionary<string, object?>[])report["topBlockingStacksInSpikes"]!;
+            Check(blocking.Length == 1 && (string)blocking[0]["kind"]! == "F6_wait" &&
+                  Convert.ToInt64(blocking[0]["count"]) == 1, "the blocking stack is counted under its region");
+
+            var frame21 = ((List<Dictionary<string, object?>>)report["frames"]!)[20];
+            Near(Convert.ToDouble(frame21["cycleMs"]), 26.7, "frame 21 cycle", 0.001);
+            var spans = (List<object?>)frame21["spans"]!;
+            Check(spans.Count == 1 && (string)((Dictionary<string, object?>)spans[0]!)["op"]! == "XellSleep",
+                  "the frame lists its span");
+            Check(Convert.ToInt32(report["cycleCoveredFrameCount"]) == 22 && Convert.ToInt32(report["cycleDerivedFrameCount"]) == 22,
+                  "the keys the progress line reads are present");
+            var lines = File.ReadAllLines(Path.Combine(output, "frames.jsonl"));
+            Check(lines.Length == 22 && lines[20].Contains("\"spike\":true"), "frames.jsonl carries one object per frame");
+        }
+        finally
+        {
+            File.Delete(input);
+            if (Directory.Exists(output)) Directory.Delete(output, true);
+        }
+    }
+
+    private static void FlatDispatch()
+    {
+        Check(Program.ModeFor(FlatFixture()) == "flat", "present markers alone select the flat report");
+        Check(Program.ModeFor(Fixture()) == "vr", "frame markers select the VR report");
+        var both = Fixture();
+        both.PresentFrames.Add(FlatCycle(1, 1000, FlatNormal));
+        Check(Program.ModeFor(both) == "vr", "VR frame markers win over present markers beside them");
+        var input = WriteTemp("dispatch.etl", "not a real trace, only its size is read");
+        var output = Path.Combine(Path.GetTempPath(), $"edvr-cpu-selftest-{Guid.NewGuid():N}");
+        try
+        {
+            var vr = Report.Build(input, Pid, both, Path.Combine(output, "dispatch.jsonl"), null);
+            Check((string)vr["mode"]! == "vr" && Convert.ToInt32(vr["presentFrameCount"]) == 1,
+                  "the VR report names its mode and the present count");
+            Check(((string[])vr["warnings"]!).Any(text => text.Contains("event 5")),
+                  "a VR report with flat markers beside it says so");
+        }
+        finally
+        {
+            File.Delete(input);
+            if (Directory.Exists(output)) Directory.Delete(output, true);
+        }
+        var empty = new Collected();
+        empty.Clocks.Add(new ClockMarker(500, 500, 1_000_000, 0, 500));
+        try
+        {
+            Program.ModeFor(empty);
+            Check(false, "a trace with neither marker kind is refused");
+        }
+        catch (InvalidDataException exception)
+        {
+            Check(exception.Message == "trace has no ED-UP frame markers (clocks=1): the provider was not enabled " +
+                  "in the game, or the installed DLLs predate flat markers; check the 'cpu trace:' line in the graphics log",
+                  "the no-frame-marker error names the cause");
+        }
+    }
+
+    private static void FlatReportShape()
+    {
+        var input = WriteTemp("shape.etl", "not a real trace, only its size is read");
+        var output = Path.Combine(Path.GetTempPath(), $"edvr-cpu-selftest-{Guid.NewGuid():N}");
+        try
+        {
+            var report = FlatReport.Build(input, Pid, FlatFixture(), Path.Combine(output, "shape.jsonl"), null);
+            foreach (var key in new[] { "schemaVersion", "mode", "warnings", "eventsLost", "coverageComplete", "frameCount",
+                                        "presentFrameCount", "validFrameCount", "analyzedFrameCount", "invalidFrameReasons",
+                                        "sequenceGaps", "sequenceDuplicates", "firstCommandKnownCount", "spanCounts",
+                                        "callerThreads", "regionNames", "regions", "cycleMs", "monitorCpuMs", "spikeRule",
+                                        "spikes", "spikeFrames", "topBlockingStacksInSpikes", "frames", "framesPath",
+                                        "cycleDerivedFrameCount", "cycleCoveredFrameCount", "symbols" })
+                Check(report.ContainsKey(key), $"flat report key {key}");
+            Check(Convert.ToInt64(report["sequenceGaps"]) == 0 && Convert.ToInt64(report["sequenceDuplicates"]) == 0,
+                  "the fixture's sequences are contiguous");
+            Check(((Dictionary<string, long>)report["spanCounts"]!)["XellSleep"] == 1, "span counts by name");
+            Check(Convert.ToInt32(report["firstCommandKnownCount"]) == 22, "every fixture frame knows its first command");
+            Check(JsonSerializer.Serialize(report).Length > 0, "the flat report serializes");
+        }
+        finally
+        {
+            File.Delete(input);
+            if (Directory.Exists(output)) Directory.Delete(output, true);
+        }
     }
 
     private static void ReportShape()
@@ -1294,7 +1604,7 @@ internal static class SelfTests
             Check(lines.Length == 2, "frames.jsonl carries one object per valid frame");
             Check(lines[0].Contains("\"firstSubmitEntryUs\":3000"), "frame detail carries derived timestamps");
             Check(lines[0].Contains("\"criticalPathShare\""), "frame detail carries the gate");
-            Check(lines[0].Contains("\"blockingSite\":\"0x5d6e7f"), "frame detail carries the blocking site");
+            Check(lines[0].Contains("\"blockingSite\":\"0x5d957f"), "frame detail carries the blocking site");
             var gate = (Dictionary<string, object?>)report["gate"]!;
             Near(Convert.ToDouble(gate["callerPipelineRunningUs"]), 1000, "gate caller pipeline running");
             Near(Convert.ToDouble(gate["callerPipelineWaitUs"]), 1000, "gate pipeline wait");
@@ -1319,7 +1629,7 @@ internal static class SelfTests
                  "R1 has no wait in this fixture");
             var cross = (List<Dictionary<string, object?>>)attribution["byBlockingSiteAndWakerClass"]!;
             Check(cross.Count == 1, "one blocking site in this fixture");
-            Check((string)cross[0]["site"]! == "0x5d6e7f < 0x5d4241 < 0x5d68a6", "the site is named by RVA");
+            Check((string)cross[0]["site"]! == "0x5d957f < 0x5d4241 < 0x5d8fa6", "the site is named by RVA");
             Check(Convert.ToInt32(cross[0]["segments"]) == 2, "both waits share the site");
             var crossClasses = (Dictionary<string, object?>[])cross[0]["byClass"]!;
             Check(crossClasses.Length == 2, "the site splits by waker class");
@@ -1364,7 +1674,7 @@ internal static class SelfTests
             Check((string)chainSymbols[0]["name"]! == "EdvrPresentHook", "the chain is symbolized beside it");
             var symbolizedStacks = (Dictionary<string, object?>[])submitRegion["topStacks"]!;
             Check(symbolizedStacks.Any(stack =>
-                      ((string)stack["stack"]!).Contains("d3d11.dll [edvr]!EdvrPresentHook")),
+                      ((string)stack["stack"]!).Contains("d3d11.dll [edup]!EdvrPresentHook")),
                   "a resolved EDVR frame is rendered as module!function in the collapsed stack");
             // The uncapped export must equal its own totals, which is what makes
             // it safe to sum where report.json's capped copy is not.

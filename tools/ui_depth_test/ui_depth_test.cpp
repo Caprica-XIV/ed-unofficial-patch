@@ -704,11 +704,25 @@ o.pos=float4((p*float2(2,-2)+float2(-1,1))*v.x,abs(v.x),v.x);o.tc0=p;return o;}
         // could only have missed two empty maps.
         g_holoMotion[1]=HoloMotion{};detail::g_holoGeometryTracked.store(true);uiDepthFrameBoundary(ctx.Get());
         check(!detail::g_holoGeometryTracked.load(),"write guard stands down with no corona geometry tracked");
+
+        // Direct call to uiDepthMotionResourceWrittenImpl respects g_holoGeometryTracked for non-null resource
+        // while keeping nullptr invalidation functional when g_uiDepthOn is true.
+        {
+            const bool prevOn = detail::g_uiDepthOn;
+            detail::g_uiDepthOn = true;
+            detail::g_holoGeometryTracked.store(false, std::memory_order_relaxed);
+            static char dummyRes[4]{};
+            uiDepthMotionResourceWrittenImpl(reinterpret_cast<ID3D11Resource*>(dummyRes), 0, 1);
+            uiDepthMotionResourceWrittenImpl(nullptr, 0, 1);
+            detail::g_uiDepthOn = prevOn;
+            check(!detail::g_holoGeometryTracked.load(std::memory_order_relaxed),
+                  "uiDepthMotionResourceWrittenImpl: non-null guard leaves untracked state clean");
+        }
         auto code=compile(kOrbitalCoverageVs,"vs_5_0");hr(dev->CreateVertexShader(code->GetBufferPointer(),code->GetBufferSize(),nullptr,&g_orbitalVs));
         D3D11_INPUT_ELEMENT_DESC elements[]={{"POSTANGENT",0,DXGI_FORMAT_R32G32B32A32_FLOAT,0,0,D3D11_INPUT_PER_VERTEX_DATA,0},{"OSTOWST",0,DXGI_FORMAT_R32G32B32A32_FLOAT,1,0,D3D11_INPUT_PER_INSTANCE_DATA,1},{"OSTOWSR",0,DXGI_FORMAT_R32G32B32A32_FLOAT,1,16,D3D11_INPUT_PER_INSTANCE_DATA,1},{"OSTOWSS",0,DXGI_FORMAT_R32G32B32_FLOAT,1,32,D3D11_INPUT_PER_INSTANCE_DATA,1},{"COLOUR",0,DXGI_FORMAT_R32G32B32A32_FLOAT,1,44,D3D11_INPUT_PER_INSTANCE_DATA,1}};
         ComPtr<ID3D11InputLayout> layout;hr(dev->CreateInputLayout(elements,5,code->GetBufferPointer(),code->GetBufferSize(),&layout));
         auto make=[&](UINT bytes,UINT bind,const void* data){D3D11_BUFFER_DESC desc{};desc.ByteWidth=bytes;desc.BindFlags=bind;D3D11_SUBRESOURCE_DATA init{data,0,0};ComPtr<ID3D11Buffer> b;hr(dev->CreateBuffer(&desc,&init,&b));return b;};
-        float sc[333*4]{};sc[270*4]=sc[271*4+1]=sc[272*4+3]=sc[277*4]=sc[278*4+1]=sc[279*4+2]=1;sc[273*4+2]=.025f;sc[332*4+2]=sc[332*4+3]=.125f;
+        float sc[332*4]{};sc[269*4]=sc[270*4+1]=sc[271*4+3]=sc[276*4]=sc[277*4+1]=sc[278*4+2]=1;sc[272*4+2]=.025f;sc[331*4+2]=sc[331*4+3]=.125f;
         float material[8]{};material[6]=1;UINT orbitalSentinel[4]={91,0,0,0};auto sceneCb=make(sizeof(sc),D3D11_BIND_CONSTANT_BUFFER,sc),materialCb=make(sizeof(material),D3D11_BIND_CONSTANT_BUFFER,material),savedCb=make(sizeof(orbitalSentinel),D3D11_BIND_CONSTANT_BUFFER,orbitalSentinel);
         float vertices[16]={-.5f,0,1,0,-.5f,0,1,0,.5f,0,1,0,.5f,0,1,0},instances[30]{};
         for(int i=0;i<2;++i){float* p=instances+i*15;p[1]=i?.5f:-.5f;p[2]=1;p[3]=1;p[7]=1;p[8]=p[9]=p[10]=p[11]=p[12]=p[13]=p[14]=1;}
@@ -940,20 +954,38 @@ UN[id.xy]=uiEvidence(id.xy);Result[id.xy]=adaptiveUiReactive(id.xy,float2(id.xy)
             bytes[4*55+3]=123;ctx->UpdateSubresource(t.Get(),0,nullptr,bytes.data(),13*4,0);
             check(valuesOf(tracker.prepare(ctx.Get(),v.Get(),135))[4]==1,"later change rearms edit history");
             GpuTimer outer;
+            const auto timerStartedAt=GetTickCount64();
             check(outer.begin(dev.Get(),ctx.Get()),"outer interval surrounds production UI sample");
             auto* resetFrame=tracker.prepare(ctx.Get(),v.Get(),137,true);
             check(outer.end(ctx.Get()),"outer interval ends after UI sample");
             check(tracker.lastDecision==UiContent::Decision::kReset&&tracker.lastAge==2,"census: a frame gap on an existing entry is a reset at its real age");
             for(float a:valuesOf(resetFrame))check(a==0,"skipped surface frame resets history");
             double outerMs=0;GpuTimerPoll outerStatus=GpuTimerPoll::Pending;
-            const auto deadline=GetTickCount64()+1500;
+            ctx->Flush();
+            const auto pollStartedAt=GetTickCount64();
+            const auto deadline=pollStartedAt+5000;
+            unsigned polls=0;
             do {
+                ++polls;
                 tracker.gpu.poll(ctx.Get());
                 if(outerStatus==GpuTimerPoll::Pending)outerStatus=outer.poll(ctx.Get(),outerMs);
                 if(tracker.gpu.totals.samples && outerStatus!=GpuTimerPoll::Pending)break;
                 Sleep(1);
             } while(GetTickCount64()<deadline);
-            check(tracker.gpu.totals.samples==1 && !tracker.gpu.totals.invalid && outerStatus==GpuTimerPoll::Ready,
+            const bool timersReady=tracker.gpu.totals.samples==1 && !tracker.gpu.totals.invalid && outerStatus==GpuTimerPoll::Ready;
+            if(!timersReady) {
+                const auto pollEndedAt=GetTickCount64();
+                const char* outerState=outerStatus==GpuTimerPoll::Ready?"ready":
+                    outerStatus==GpuTimerPoll::Invalid?"invalid":"pending";
+                std::printf("UI timer state: format=%u samples=%u skipped=%u invalid=%u outer=%s "
+                            "pre_poll_ms=%llu poll_ms=%llu polls=%u outer_ms=%.6f ui_ms=%.6f device_removed=0x%08lX\n",
+                    static_cast<unsigned>(format),tracker.gpu.totals.samples,tracker.gpu.totals.skipped,
+                    tracker.gpu.totals.invalid,outerState,
+                    static_cast<unsigned long long>(pollStartedAt-timerStartedAt),
+                    static_cast<unsigned long long>(pollEndedAt-pollStartedAt),polls,outerMs,tracker.gpu.totals.ms,
+                    static_cast<unsigned long>(dev->GetDeviceRemovedReason()));
+            }
+            check(timersReady,
                   "production UI timer drains under an outer shared interval");
             check(outerMs>=tracker.gpu.totals.ms,"UI timestamp pair stays inside parent interval");
             outer.reset(ctx.Get());

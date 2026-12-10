@@ -1,5 +1,7 @@
 #include "vscreen.h"
+#include "normal_space_dust_appearance.h"
 #include "gpu_timing.h"
+#include "gpu_query_count.h"
 #include "optimized_station.h"   // the station's sun skip while sealed (optimized_station.cpp)
 #include "desktop_window.h"      // visual.desktop_window: Elite's draws into the swap chain's buffer are skipped while the eye image is drawn there
 #include "station_draw_mask.h"   // the flat sun draw issued with every write masked (built 2026-10-21)
@@ -35,6 +37,7 @@
 #include "billboard_fix.h"
 #include "binding_shadow.h"
 #include "flat_issue_epoch.h"
+#include "flat_query_cut.h"
 #include "panel_curve.h"
 #include "screen_motion.h"
 #include "weapon_motion.h"
@@ -501,13 +504,8 @@ struct State : DrawHot {
     uint64_t auditNoted = 0, auditNoteMs = 0;
     uint64_t auditLastShadow = 0, auditLastGet = 0;
     uint64_t vsSets = 0, vsSetsNoHash = 0, psSets = 0, psSetsNoHash = 0;
-    // The Map hook's memo of a resource's kind and size by address (hookedMap
-    // says why), 64 slots direct-mapped.
-    struct MapMemo {
-        void*    res = nullptr;
-        uint32_t byteWidth = 0;
-    };
-    MapMemo mapMemo[64];
+    // The Map hook's memo of a resource's kind, size and structured stride by address is g_mapMemo, outside State:
+    // device_hook.cpp's create hooks forget addresses in it from any thread, whether or not State exists yet.
     PFN_Draw                 realDraw = nullptr;
     PFN_DrawAuto             realDrawAuto = nullptr;
     PFN_DrawIndexed          realDrawIndexed = nullptr;
@@ -624,7 +622,7 @@ struct State : DrawHot {
         SrvFilter srv[4];
         // The VERTEX SHADER's content hash, as the census logs it in vh=.
         // 0 = any shader; otherwise only draws running exactly that code
-        // are skipped. Written "vs:4435F2E50020E7F3", alone or after a
+        // are skipped. Written "vs:07A6C49334B64D81", alone or after a
         // kind:count ("X:1-99999 vs:..." is not needed -- the hash alone
         // is the strongest term there is).
         //
@@ -1045,6 +1043,11 @@ struct State : DrawHot {
 
 State* g_state = nullptr;
 bool g_vScreenInstallAttempted = false;
+// hookedMap's memo of a resource's kind, size and structured stride by address (hookedMap says why), 1024 slots
+// Fibonacci-hashed, and forgotten at every create of a mappable resource (draw_fast_path.h, MapMemoEntry, says why
+// and on which threads). Static storage, zeroed before any code runs, so a create on a streaming thread never waits
+// on, or reads, the install's State.
+MapMemoEntry g_mapMemo[kMapMemoSlots];
 bool g_transportSelected = false;
 
 // One budget per thing that can fail, not one for the file.
@@ -1074,7 +1077,7 @@ FaultBudget g_panelCbBudget("vScreen.panelBuffer", 5);  // reading the panel's t
 FaultBudget g_glitchCameraBudget("vScreen.glitchCamera", 5);          // the transition-flash engine fix's camera tap
 FaultBudget g_sunglareRowsBudget("vScreen.sunglareRows", 5);          // ...and its live true-camera feed
 FaultBudget g_temporalCameraBudget("vScreen.temporalCamera", 5);      // the temporal pass's camera rows
-FaultBudget g_srvTurretCameraBudget("vScreen.srvTurretCamera", 5);    // issue 140: the SRV radar anchor's camera rows 277..279
+FaultBudget g_srvTurretCameraBudget("vScreen.srvTurretCamera", 5);    // issue 140: the SRV radar anchor's camera rows 276..278
 FaultBudget g_uiLayerSceneBudget("vScreen.uiLayerScene", 5);          // fix.ui_quality: the hologram programs' relief radius (cb1[120].z)
 FaultBudget g_particleCaptureBudget("vScreen.particleCapture", 5);    // the particle billboards' constants
 FaultBudget g_billboardCaptureBudget("vScreen.billboardCapture", 5);  // the glare billboards' constants
@@ -1864,9 +1867,19 @@ uint32_t drawGateHolders(State* s) {
     return m;
 }
 
+// Read the bounded copy count and offset at the same boundary as the draw gate.
+NormalSpaceDustAppearance g_normalSpaceDust;
+void sampleNormalSpaceDustAppearance() {
+    Config& cfg = Config::get();
+    g_normalSpaceDust = normalSpaceDustAppearance(
+        cfg.getFloat("fix.normal_space_dust_gain", 1.0f),
+        cfg.getFloat("fix.normal_space_dust_offset_copy", 0.0f));
+}
+
 // The gate's sample, at the two places it is taken: the gate is open while any term holds it, and the set that holds it is logged when it changes
 // (draw_gate_holders.h). The first sample logs too.
 void drawGateSample(State* s) {
+    sampleNormalSpaceDustAppearance();
     static uint32_t last = 0;
     static bool logged = false;
     const uint32_t m = drawGateHolders(s);
@@ -2047,7 +2060,7 @@ DrawVerdict beginPanelOverride(ID3D11DeviceContext* self, char kind, UINT count,
         // The hash test is a pure shadow read, so it goes before the guard: a draw that is not one of the two pipelines never sets it up
         // (a spent budget skips the lambda either way).
         const uint64_t fssVs = bindingShaderHash(BindSlot::Vs);   // the shadow's, set with the shader
-        if (fssVs == 0xA888D51024D9798Eull || fssVs == 0xB018D143700AB803ull) guardedBudget(g_panelCbBudget, [&] {
+        if (fssVs == 0xF8B8F9BD03EE64A5ull || fssVs == 0x96E5335E27592314ull) guardedBudget(g_panelCbBudget, [&] {
             const uint64_t h = fssVs;
             // The hash names the engine's GENERAL world-quad pipeline --
             // the round-9 lesson, relearned in the field when the first
@@ -2993,7 +3006,7 @@ inline void noteStaleForward(size_t slot, const void* frozen, const char* what) 
                 "this context, so there is no lower hook to ask. That table is "
                 "the context's own only while nothing moved the object's vptr "
                 "before vScreen attached; if something did, this check is "
-                "comparing EDVR's own buffer against itself and cannot fire. "
+                "comparing ED-UP's own buffer against itself and cannot fire. "
                 "Said once.");
         }
     }
@@ -3025,7 +3038,7 @@ __declspec(noinline) void noteStaleForwardOnce(State* s, size_t slot, const void
         char modBuf[MAX_PATH];
         Log::get().note(
             "vScreen: STALE FORWARD. %s (slot %zu) is about to be called "
-            "through EDVR's frozen copy, which holds %p -- but the context's "
+            "through ED-UP's frozen copy, which holds %p -- but the context's "
             "own table now holds %p (%s). The two have diverged, so the game is "
             "calling an implementation the runtime has moved on from. THIS is "
             "the private-copy mode's failure case and it has never been "
@@ -3142,8 +3155,8 @@ void STDMETHODCALLTYPE hookedGenerateMips(ID3D11DeviceContext* self,
 void STDMETHODCALLTYPE hookedOMSetRenderTargets(ID3D11DeviceContext* self, UINT n,
                                                 ID3D11RenderTargetView* const* rtvs,
                                                 ID3D11DepthStencilView* dsv) {
-    if (!foreignContext(self)) { flatIssueEpochBumpRtDsv(dsv); flatOmNoteUavBound(false); }
     if (g_flatComputeInternal) { g_state->realOMSetRenderTargets(self, n, rtvs, dsv); return; }
+    if (!foreignContext(self)) { flatIssueEpochBumpRtDsv(dsv); flatOmNoteUavBound(false); }
     ++g_state->thunkHits[kHitOmSet];
     if (foreignContext(self)) {
         g_state->realOMSetRenderTargets(self, n, rtvs, dsv);
@@ -3192,14 +3205,25 @@ void STDMETHODCALLTYPE hookedOMSetRtvAndUav(ID3D11DeviceContext* self, UINT n,
                                             UINT uavCount,
                                             ID3D11UnorderedAccessView* const* uavs,
                                             const UINT* counts) {
-    // 0xFFFFFFFF keeps the current targets. Anything else can replace the depth view.
+    if (g_flatComputeInternal) { g_state->realOMSetRtvAndUav(self, n, rtvs, dsv, uavStart, uavCount, uavs, counts); return; }
+    // 0xFFFFFFFF keeps the current targets or UAVs. Anything else replaces the whole array.
     if (!foreignContext(self)) {
         if (n != 0xFFFFFFFFu) flatIssueEpochBumpRtDsv(dsv);
         else flatIssueEpochBumpOutput();
-        if (uavCount > 0) flatOmNoteUavBound(true);
-        else if (n != 0xFFFFFFFFu) flatOmNoteUavBound(false);
+        constexpr UINT kKeepUnorderedAccessViews = 0xFFFFFFFFu;
+        constexpr UINT kMaxUavSlots = 64u;   // D3D11_1_UAV_SLOT_COUNT
+        if (uavCount != kKeepUnorderedAccessViews) {
+            bool anyUav = false;
+            if (uavCount > kMaxUavSlots) {
+                anyUav = true;
+            } else if (uavs) {
+                for (UINT i = 0; i < uavCount; ++i) {
+                    if (uavs[i]) { anyUav = true; break; }
+                }
+            }
+            flatOmNoteUavBound(anyUav);
+        }
     }
-    if (g_flatComputeInternal) { g_state->realOMSetRtvAndUav(self, n, rtvs, dsv, uavStart, uavCount, uavs, counts); return; }
     // A foreign deferred context cannot write the immediate target yet, but
     // an eventual command list or undocumented cross-context path must not
     // silently preserve the protected suffix.
@@ -3262,6 +3286,7 @@ void STDMETHODCALLTYPE hookedPSSetShaderResources(ID3D11DeviceContext* self, UIN
         g_state->realPSSetShaderResources(self, start, n, srvs);
         return;
     }
+    if (cockpitGlassLegacyLive()) cockpitGlassNotePsSrvWrite(start, n);
     // Slots 0..3, not just 0: the census fingerprints a draw by everything it
     // samples, and a mask or gradient in a later slot is often what tells one
     // overlay from another. Recording a slot the call did not cover would
@@ -3281,10 +3306,10 @@ void STDMETHODCALLTYPE hookedPSSetShaderResources(ID3D11DeviceContext* self, UIN
 
 void STDMETHODCALLTYPE hookedVSSetConstantBuffers(ID3D11DeviceContext* self, UINT start,
                                                   UINT n, ID3D11Buffer* const* bufs) {
+    if (g_flatComputeInternal) { g_state->realVSSetConstantBuffers(self, start, n, bufs); return; }
     if (!foreignContext(self) && start <= 1u && 1u - start < n) {
         if (flatIssueEpochNoteCb1(bufs ? bufs[1u - start] : nullptr, 0u, 0u)) flatIssueEpochBumpCb();
     }
-    if (g_flatComputeInternal) { g_state->realVSSetConstantBuffers(self, start, n, bufs); return; }
     ++g_state->thunkHits[kHitVsCb];
     if (foreignContext(self)) {
         g_state->realVSSetConstantBuffers(self, start, n, bufs);
@@ -3303,16 +3328,18 @@ void STDMETHODCALLTYPE hookedPSSetConstantBuffers(ID3D11DeviceContext* self, UIN
                                                   UINT n, ID3D11Buffer* const* bufs) {
     // Hot: every PS constant-buffer bind. Installed for the flat scope, so a VR launch passes through here.
     if (!runtimeFlatProfile()) {
-        // Inactive while VR runs: timed from here to the forward call (cross_profile_cost.h).
-        cross_profile::enterSitePlainCount(cross_profile::Site::FlatPsConstantBuffers, true).stop();
+        // Inactive while VR runs: counted without QPC timing; forwards immediately (cross_profile_cost.h).
+        cross_profile::countSitePlain(cross_profile::Site::FlatPsConstantBuffers, true);
         g_state->realPSSetConstantBuffers(self, start, n, bufs);
         return;
     }
     if (g_flatComputeInternal) { g_state->realPSSetConstantBuffers(self, start, n, bufs); return; }
     // Installed only for flat discovery. Forward exactly once, including
     // foreign contexts and every call outside the bounded capture window.
-    if (!foreignContext(self) && flatTemporalCapturing())
-        flatTemporalConstantBuffers(true, start, n, bufs);
+    if (!foreignContext(self)) {
+        if (cockpitGlassLegacyLive()) cockpitGlassNotePsCbWrite(start, n);
+        if (flatTemporalCapturing()) flatTemporalConstantBuffers(true, start, n, bufs);
+    }
     g_state->realPSSetConstantBuffers(self, start, n, bufs);
 }
 
@@ -3336,32 +3363,47 @@ void STDMETHODCALLTYPE hookedVSSetShaderResources(ID3D11DeviceContext* self, UIN
 // only forward: a missed call is a frozen certificate, not a guessed binding.
 void STDMETHODCALLTYPE hookedGSSetShader(ID3D11DeviceContext* self, ID3D11GeometryShader* shader,
                                          ID3D11ClassInstance* const* classes, UINT n) {
+    if (g_flatComputeInternal) { g_state->realGSSetShader(self, shader, classes, n); return; }
     if (!foreignContext(self) && flatIssueEpochNoteAux(0u, shader)) flatIssueEpochBumpStage();
     g_state->realGSSetShader(self, shader, classes, n);
 }
 void STDMETHODCALLTYPE hookedHSSetShader(ID3D11DeviceContext* self, ID3D11HullShader* shader,
                                          ID3D11ClassInstance* const* classes, UINT n) {
+    if (g_flatComputeInternal) { g_state->realHSSetShader(self, shader, classes, n); return; }
     if (!foreignContext(self) && flatIssueEpochNoteAux(1u, shader)) flatIssueEpochBumpStage();
     g_state->realHSSetShader(self, shader, classes, n);
 }
 void STDMETHODCALLTYPE hookedDSSetShader(ID3D11DeviceContext* self, ID3D11DomainShader* shader,
                                          ID3D11ClassInstance* const* classes, UINT n) {
+    if (g_flatComputeInternal) { g_state->realDSSetShader(self, shader, classes, n); return; }
     if (!foreignContext(self) && flatIssueEpochNoteAux(2u, shader)) flatIssueEpochBumpStage();
     g_state->realDSSetShader(self, shader, classes, n);
 }
 void STDMETHODCALLTYPE hookedSetPredication(ID3D11DeviceContext* self, ID3D11Predicate* predicate, BOOL value) {
+    if (g_flatComputeInternal) { g_state->realSetPredication(self, predicate, value); return; }
     if (!foreignContext(self) && flatIssueEpochNoteAux(3u, predicate)) flatIssueEpochBumpStage();
     g_state->realSetPredication(self, predicate, value);
 }
 void STDMETHODCALLTYPE hookedOMSetDepthStencilState(ID3D11DeviceContext* self, ID3D11DepthStencilState* state, UINT ref) {
+    if (g_flatComputeInternal) {
+        g_state->realOMSetDepthStencilState(self, state, ref);
+        // The shadow does not move during internal work; forget the cached depth state rather than stamping the game's generation.
+        if (!foreignContext(self)) flatOmForgetDepthState();
+        return;
+    }
     if (!foreignContext(self)) {
         if (flatIssueEpochNoteDepthState(state)) flatIssueEpochBumpDepth();
+        if (bindShadowsSkipped(g_aaOffDraw.load(std::memory_order_relaxed), engineVelocityLiveNow()))
+            g_shadowsSkipped.store(true, std::memory_order_relaxed);
+        else
+            bindingSet(BindSlot::DepthStencil, state);
         flatOmNoteDepthState(state);
     }
     g_state->realOMSetDepthStencilState(self, state, ref);
 }
 void STDMETHODCALLTYPE hookedVSSetConstantBuffers1(ID3D11DeviceContext* self, UINT start, UINT n,
                                                    ID3D11Buffer* const* bufs, const UINT* first, const UINT* counts) {
+    if (g_flatComputeInternal) { g_state->realVSSetConstantBuffers1(self, start, n, bufs, first, counts); return; }
     if (!foreignContext(self) && start <= 1u && 1u - start < n) {
         const UINT idx = 1u - start;
         if (flatIssueEpochNoteCb1(bufs ? bufs[idx] : nullptr, first ? first[idx] : 0u, counts ? counts[idx] : 0u))
@@ -3401,13 +3443,13 @@ void STDMETHODCALLTYPE hookedSwapDeviceContextState(ID3D11DeviceContext* self, I
 // for a substituted pool draw is then known to be replaced (engine_velocity).
 void STDMETHODCALLTYPE hookedOMSetBlendState(ID3D11DeviceContext* self, ID3D11BlendState* state,
                                              const FLOAT factor[4], UINT sampleMask) {
-    if (!foreignContext(self)) flatIssueEpochBumpOutput();
     if (g_flatComputeInternal) {
         g_state->realOMSetBlendState(self, state, factor, sampleMask);
         // The shadow does not move, but the device blend did. The foreground record has to follow or its check disagrees.
         if (!foreignContext(self)) flatOmNoteBlend(state, factor, sampleMask);
         return;
     }
+    if (!foreignContext(self)) flatIssueEpochBumpOutput();
     if (!foreignContext(self)) {
         // The shadow stays put while AA is off, but the blend memo must follow the device or the generation lies.
         if (bindShadowsSkipped(g_aaOffDraw.load(std::memory_order_relaxed), engineVelocityLiveNow()))
@@ -3465,8 +3507,8 @@ uint64_t shaderHashMemo(State::ShaderMemo& m, void* shader, uint8_t* mayWant = n
 
 void STDMETHODCALLTYPE hookedVSSetShader(ID3D11DeviceContext* self, ID3D11VertexShader* vs,
                                          ID3D11ClassInstance* const* ci, UINT n) {
-    if (!foreignContext(self)) flatIssueEpochBumpStage();
     if (g_flatComputeInternal) { g_state->realVSSetShader(self, vs, ci, n); return; }
+    if (!foreignContext(self)) flatIssueEpochBumpStage();
     if (!foreignContext(self)) {
         uint8_t mayWant = kVsMayWantAll;
         const uint64_t h = shaderHashMemo(g_state->vsMemo, vs, &mayWant);
@@ -3480,8 +3522,8 @@ void STDMETHODCALLTYPE hookedVSSetShader(ID3D11DeviceContext* self, ID3D11Vertex
 
 void STDMETHODCALLTYPE hookedPSSetShader(ID3D11DeviceContext* self, ID3D11PixelShader* ps,
                                          ID3D11ClassInstance* const* ci, UINT n) {
-    if (!foreignContext(self)) flatIssueEpochBumpStage();
     if (g_flatComputeInternal) { g_state->realPSSetShader(self, ps, ci, n); return; }
+    if (!foreignContext(self)) flatIssueEpochBumpStage();
     if (!foreignContext(self)) {
         const uint64_t h = shaderHashMemo(g_state->psMemo, ps);
         bindingSetShader(BindSlot::Ps, ps, h);
@@ -3710,6 +3752,8 @@ HRESULT STDMETHODCALLTYPE hookedMap(ID3D11DeviceContext* self, ID3D11Resource* r
                 s->mappedBytes = byteWidth;
             }
         } else {
+            // Not a buffer now: the memo forgets the address too (draw_fast_path.h owns the slot).
+            mapMemoForget(g_mapMemo, res);
             // The address is no longer our buffer. Forget it so the next
             // composite draw can learn the real one.
             s->compositeCb = nullptr;
@@ -3726,17 +3770,14 @@ HRESULT STDMETHODCALLTYPE hookedMap(ID3D11DeviceContext* self, ID3D11Resource* r
         // buffer description (mapBufferDesc's, which asks GetType first). That
         // is a stack smash, and it brought the whole process down on the
         // first frame.
-        // The kind and size, memoised by address: a Map a draw at three
-        // thousand draws paid the two COM calls each for a detector that
-        // wants one buffer (the review of 2026-09-09: up to 0.4 ms a frame).
-        // A recycled address gives the detector one wrong size for one
-        // observe, which it survives.
-        State::MapMemo& mm = s->mapMemo[(reinterpret_cast<uintptr_t>(res) >> 6) & 63];
-        if (mm.res != res) {
-            mm.res = res;
-            mm.byteWidth = 0;
-            mapBufferDesc(res, &mm.byteWidth);   // stays 0 for a texture
-        }
+        // The kind, size and structured stride, memoised by address in 1024
+        // Fibonacci-hashed slots (draw_fast_path.h): avoids repeated COM calls
+        // and 64-slot thrash when frames map hundreds of buffers. A create at
+        // a memoised address forgets it (vScreenMapMemoForget), so a buffer
+        // re-created where a destroyed one lived is asked again.
+        const MapMemoEntry& mm = mapMemoLookup(g_mapMemo, res, [](void* r, uint32_t* bytes, uint32_t* stride) {
+            mapBufferDesc(static_cast<ID3D11Resource*>(r), bytes, stride);   // stays 0 for a texture
+        });
         if (!runtimeVrProfile()) flatRuntimeMapBounceNoteKind(res,mm.byteWidth != 0);
         if (mm.byteWidth && glitchFrameWantsBuffer(mm.byteWidth)) {
             s->camResource = res;
@@ -3747,12 +3788,13 @@ HRESULT STDMETHODCALLTYPE hookedMap(ID3D11DeviceContext* self, ID3D11Resource* r
     }
     // Engine-record velocity's watch on an open eye-frame's pool and scene
     // constants: the mapped pointer and the map type, so the Unmap tee can
-    // tell a re-map that keeps registers 270..275 (and a NO_OVERWRITE
+    // tell a re-map that keeps registers 269..274 (and a NO_OVERWRITE
     // append) from a write that changes what the snapshot holds. Four
     // pointer compares while live, one relaxed load while not.
     if (mapData0 && type != D3D11_MAP_READ) engineVelocityResourceMapped(res, mapped->pData, static_cast<int>(type));
     // F44 (TEMPORARY instrument, fix.native_on_foot_marker_probe): a watched t33 pool's mapped pointer and map type (two loads while off).
-    if (mapData0 && type != D3D11_MAP_READ && nativeOnFootMarkerProbeLive()) nativeOnFootMarkerProbeMap(res, mapped->pData, static_cast<int>(type));
+    if (mapData0 && type != D3D11_MAP_READ && nativeOnFootMarkerProbeLive())
+        nativeOnFootMarkerProbeMap(res, mapped->pData, static_cast<int>(type));
     // The billboard loan's target, independent of the chain above on
     // purpose: the buffer the glare train reads may BE the composite's or
     // the camera's, and must not steal either shadow's slot. Pointer compare
@@ -3845,7 +3887,7 @@ void STDMETHODCALLTYPE hookedUnmap(ID3D11DeviceContext* self, ID3D11Resource* re
         // Each is counted and timed by unmap_read_probe.h only on a call that will read the mapped block
         // (the reader's own first early-outs, asked here), so "not exercised" means it never read.
         camBlockReadThisUnmap = true;
-        const bool camHasRows = s->camBytes >= 944 * 4;
+        const bool camHasRows = s->camBytes >= 940 * 4;
         guardedBudget(g_glitchCameraBudget, [&] {
             unmapprobe::g_probe.timedIf(glitchFrameWindowOpen(), unmapprobe::kCamGlitch,
                                         [&]() -> uint64_t {
@@ -3854,7 +3896,7 @@ void STDMETHODCALLTYPE hookedUnmap(ID3D11DeviceContext* self, ID3D11Resource* re
             });
         });
         guardedBudget(g_sunglareRowsBudget, [&] {
-            // And the live feed: the true view matrix at offset 932 of
+            // And the live feed: the true view matrix at offset 928 (932 on build 334925) of
             // the same block, named by the two-shot dump.
             unmapprobe::g_probe.timedIf(sunglareWorldActive() && camHasRows, unmapprobe::kCamSunglare,
                                         [&]() -> uint64_t {
@@ -3873,7 +3915,7 @@ void STDMETHODCALLTYPE hookedUnmap(ID3D11DeviceContext* self, ID3D11Resource* re
         });
         // fix.ui_quality: cb1[120].z, kept by buffer for the hologram programs' relief radius in the layer (ui_holo_remap.h THE RELIEF; one load otherwise).
         if (uiLayerLive()) guardedBudget(g_uiLayerSceneBudget, [&] { uiLayerNoteSceneWrite(s->camResource, s->camData, s->camBytes); });
-        // Issue 140 (experimental.srv_turret_radar_anchor): the live camera's right, up and forward (rows 277..279), kept by buffer for the SRV radar anchor's turret direction
+        // Issue 140 (experimental.srv_turret_radar_anchor): the live camera's right, up and forward (rows 276..278), kept by buffer for the SRV radar anchor's turret direction
         // while the Scorpion's turret view wants them (srv_turret.h srvTurretNoteCameraWrite; one relaxed load otherwise).
         if (srvTurretWantsCameraRows()) guardedBudget(g_srvTurretCameraBudget, [&] { srvTurretNoteCameraWrite(s->camResource, s->camData, s->camBytes); });
         s->camResource = nullptr;
@@ -3882,7 +3924,7 @@ void STDMETHODCALLTYPE hookedUnmap(ID3D11DeviceContext* self, ID3D11Resource* re
     }
     if (res == s->sceneCbResource && s->sceneCbData) {
         guardedBudget(g_sunglareRowsBudget, [&] {
-            unmapprobe::g_probe.timedIf(sunglareWorldActive() && s->sceneCbBytes >= 944 * 4, unmapprobe::kSceneCb,
+            unmapprobe::g_probe.timedIf(sunglareWorldActive() && s->sceneCbBytes >= 940 * 4, unmapprobe::kSceneCb,
                                         [&]() -> uint64_t {
                 sunglareSceneRows(s->sceneCbData, s->sceneCbBytes);
                 return 48;
@@ -4209,6 +4251,20 @@ __declspec(noinline) void blendProbeOfferDraw(ID3D11DeviceContext* self, DrawVer
     BlendReplayArgs a{self, kind, count, instances, &args};
     blendProbeDraw(self, info, &blendReplay, &a);
 }
+// The blend probe in the flat profile (blend_probe.h; TEMPORARY): one owner-context draw of a collecting flat capture, from the flat
+// branch of a direct thunk, before the flat runtime's scope binds anything, so in every anti-aliasing mode. The re-issue is the VR
+// probe's (blendReplay). ED-UP's own draws (g_flatComputeInternal) are not the game's and are not offered. NOINLINE: the flat branch
+// pays only its one relaxed load for it.
+__declspec(noinline) void flatBlendProbeOffer(ID3D11DeviceContext* self, char kind, UINT count, UINT instances, const DrawArgs& args) {
+    if (g_flatComputeInternal) return;
+    BlendDrawInfo info;
+    info.kind = kind;
+    info.count = count;
+    info.instances = instances;
+    info.gameFrame = g_state->frameNo;
+    BlendReplayArgs a{self, kind, count, instances, &args};
+    blendProbeFlatDraw(self, info, &blendReplay, &a);
+}
 
 // the crisp-HUD half of fix.ui_quality's tonemap re-issue (ui_layer.h): the game's admitted tonemap
 // draw once more through pureDrawReissue, between uiLayerCrispToneBegin's
@@ -4239,12 +4295,12 @@ __declspec(noinline) void crispHudTonemapReissue(ID3D11DeviceContext* self, char
 // (VrWorldInternalScope). NOINLINE for the reason pureDrawReissue is: two draws a frame, and only while the route
 // owns the world.
 // The VR camera census (vr_camera_census.h; the key is read only there): at the 2D screen's composite draw, which is one
-// an eye, tell the census the eye, so it can read that eye's view constants (b1 rows 270..273) back and log what EDVR
+// an eye, tell the census the eye, so it can read that eye's view constants (b1 rows 269..272) back and log what EDVR
 // advertised for it. Observes only: the census copies and maps under the flat compute scope and never writes a binding.
 // NOINLINE and reached only with the census key on (the caller tests the flag); two draws a frame, and only the first
 // few on-foot frames spend anything (the census's own budget).
 __declspec(noinline) void cameraCensusEyeDraw(ID3D11DeviceContext* self) {
-    if (bindingShaderHash(BindSlot::Vs) != 0x5C36AF051B98B9F1ull || bindingShaderHash(BindSlot::Ps) != 0xCFE84157BC76E921ull) return;
+    if (bindingShaderHash(BindSlot::Vs) != 0x354FFA688F456FB6ull || bindingShaderHash(BindSlot::Ps) != 0xCFE84157BC76E921ull) return;
     ResourceInfo info{};
     if (!bindingResolve(bindingGet(BindSlot::Rtv0), &info) || !info.isTexture2D) return;
     const int eye = uiDepthEyeOfTarget(info.resource, info.a, info.b, info.fmt);
@@ -4258,7 +4314,7 @@ __declspec(noinline) void cameraCensusEyeDraw(ID3D11DeviceContext* self) {
 // caller tests the flag, and only for an eye-target draw); the instrument itself spends one tick count and a compare on every
 // composite it does not sample.
 __declspec(noinline) void footprintEyeDraw(ID3D11DeviceContext* self, float applied, INT baseVertex, UINT startInstance) {
-    if (bindingShaderHash(BindSlot::Vs) != 0x5C36AF051B98B9F1ull || bindingShaderHash(BindSlot::Ps) != 0xCFE84157BC76E921ull) return;
+    if (bindingShaderHash(BindSlot::Vs) != 0x354FFA688F456FB6ull || bindingShaderHash(BindSlot::Ps) != 0xCFE84157BC76E921ull) return;
     vscreenFootprintCompositeDraw(self, applied, static_cast<int>(baseVertex), static_cast<unsigned>(startInstance));
 }
 
@@ -4334,7 +4390,7 @@ __declspec(noinline) UiLayerFamily uiLayerFamilyOf(State* s, char kind, UINT cou
     // The target sphere needs exact PS admission for its depth-address remap, and the supercruise draws and the normal-space dust
     // are named by their shader PAIR (ui_layer_math.h: the bars' and the supercruise dust's vertex shaders are also seen with another
     // pixel shader). Ordinary HDR draws need no extra hash read.
-    if (f.targetKind == 1 && (f.vs == kHoloTargetSphere || f.vs == kUiVsOrbitLines || f.vs == kUiVsSupercruiseBars || f.vs == kUiVsSpaceDust || f.vs == kVsNormalSpaceDust))
+    if (f.targetKind == 1 && (f.vs == kHoloTargetSphere || f.vs == kUiVsOrbitLines || f.vs == kUiVsSupercruiseBars || f.vs == kUiVsSpaceDust || f.vs == kVsNormalSpaceDust || f.vs == kVsNormalSpaceDustEdhm))
         f.ps = bindingShaderHash(BindSlot::Ps);
     // F26: the on-foot HUD's two vertex shaders are named by their pixel shader too (uiOnFootHudMatch), only while native stereo is on foot.
     else if (f.targetKind == 1 && f.nativeOnFoot && uiOnFootHudVs(f.vs))
@@ -4363,7 +4419,7 @@ __declspec(noinline) UiLayerFamily uiLayerFamilyOf(State* s, char kind, UINT cou
         if (uiVsIsMapOverlay(f.vs) || (f.mapSystem && uiVsIsSystemMapOnly(f.vs))) f.ps = bindingShaderHash(BindSlot::Ps);
     }
     if (f.targetKind == 2) {
-        // ui_depth's exclude list (the null-output mesh B018D143700AB803,
+        // ui_depth's exclude list (the null-output mesh 96E5335E27592314,
         // which samples a stale surface and draws nothing, and the ini's
         // additions): not UI to the layer either. The 2026-09-23 flight took
         // the mesh as an interface composite.
@@ -4502,12 +4558,12 @@ void uiLayerSecondIssues(ID3D11DeviceContext* self, char kind, UINT count, UINT 
 }
 
 // Issue 140 (experimental.srv_turret_hud_forward, experimental.srv_turret_radar_forward, experimental.srv_turret_panels_back, experimental.srv_turret_radar_back and experimental.srv_turret_hud_gap; srv_turret.h): in the Scorpion's turret view the HUD is drawn by eleven shader
-// pairs (srv_turret_math.h kFamilies): the four hologram families (vs 1989E6D3B405FDE0 with ps EAB8A1C95A13FFBE, vs 2CECEC3065EF0D4A with ps A4D03619D631B186, and vs 81216C77F90DEDD6 with ps A2965EC2931A39C8 or B4786E0A0B199285) that draw the weapon
+// pairs (srv_turret_math.h kFamilies): the four hologram families (vs 1989E6D3B405FDE0 with ps EAB8A1C95A13FFBE, vs 0465548F9DE478A3 with ps 59A23EE4E4F29063, and vs 9A80F437CC6C9D3C with ps A2965EC2931A39C8 or B4786E0A0B199285) that draw the weapon
 // panels, from records 0.27 to 0.70 m out, and the larger panels from records 1.3 m and deeper, and the radar-named billboard families and the target hologram sphere, which draw the
 // radar from 0.11 to 0.44 m. Their draws are issued through the signature's private geometry shader, which moves every vertex forward by its group's forward key (HUD forward for the panels, radar forward for the radar) and then, in 3D about a fixed
-// anchor, pushes a vertex within 1 m of it deeper by its group's key (or, with no push, brings a vertex in the deep band forward by the gap). (The targeting sprite, vs E508648660A352B2 with ps 63ABD86359B57D01, is the reticle's three layers at about 500 m, not the
-// panels: an earlier build targeted it and moved nothing. With "Disable GUI effects" OFF the holo panels are vs 81216C77F90DEDD6, whose output has SV_Position at o5; the dump
-// vs_81216C77F90DEDD6.dxbc gave its signature, and its two pixel-shader pairs are families like the others, issue 179.) Asked per draw while the pass is wanted (the gate's term, srvTurretHudWantsDraws): a
+// anchor, pushes a vertex within 1 m of it deeper by its group's key (or, with no push, brings a vertex in the deep band forward by the gap). (The targeting sprite, vs 1A6EE8FA9FE4F7B6 with ps 63ABD86359B57D01, is the reticle's three layers at about 500 m, not the
+// panels: an earlier build targeted it and moved nothing. With "Disable GUI effects" OFF the holo panels are vs 9A80F437CC6C9D3C, whose output has SV_Position at o5; the dump
+// vs_9A80F437CC6C9D3C.dxbc gave its signature, and its two pixel-shader pairs are families like the others, issue 179.) Asked per draw while the pass is wanted (the gate's term, srvTurretHudWantsDraws): a
 // compare of the vertex shader's hash with the families' rejects every other draw, the pixel shader's is read only on a vertex shader of a family. The draw's eye is the UI layer's
 // own mapping of the bound target, else ui depth's frame table, read only, and last the table's registering form (what the layer's decision and the pixel probe make at the same
 // draw; the first interface draw of a frame registers its target, the left eye's first). Refused when the eye is unknown. NOINLINE: the draw path pays this call only while the
@@ -4666,6 +4722,7 @@ void forwardWithVerdict(ID3D11DeviceContext* self, DrawVerdict v, const DrawCall
     // Set below, before the game's own issue, when the surface strip drew the intro movie's or the splash's composite in the place of the game's
     // flat quad (intro_curve.h, panel_curve.h panelCurveSurfaceDraw): the game's own draw is then not issued a second time.
     bool stripIssued = false;
+    bool normalDustFamily = false;
     // The game's own draw, and only it: the class says which kind of altered draw it is
     // (gpu_census.h), so the thunk's real-draw call can be timed as that section. Every
     // other issue through `draw` below passes None and is timed by its own section.
@@ -4698,6 +4755,7 @@ void forwardWithVerdict(ID3D11DeviceContext* self, DrawVerdict v, const DrawCall
         if (uiFamily != UiLayerFamily::kNone) {
             uiLayer = uiLayerDecide(self, static_cast<int>(uiFamily), uiLayerVerdictForwards(v),
                                     g_state->curveThisDraw);
+            normalDustFamily = uiFamily == UiLayerFamily::kNormalSpaceDust;
             // The VR world route does not TAKE the 2D screen's composite: the game's draw is issued as it always
             // was and re-issued into the layer right after it (worldScreenReissue below).
             worldReissue.on = uiLayerWorldReissuePending();
@@ -4915,6 +4973,8 @@ void forwardWithVerdict(ID3D11DeviceContext* self, DrawVerdict v, const DrawCall
     const bool barsBound = layered && barsDecided && supercruiseBarsBegin(self, count);
     const bool originalIssued=observedDraw(alteredClass == AlteredDrawClass::Verdict
                                                ? AlteredDraw(alteredClass, alteredFixOf(v)) : AlteredDraw(alteredClass));
+    if (layered && originalIssued && normalDustFamily && kind == 'N')
+        vScreenReissueNormalSpaceDust(self, count, instances, static_cast<uint32_t>(args.base), args.startInstance);
     if (orbitScaled) orbitalWidthEnd(self);   // the game's vertex shader and its slot 13 back, before anything else looks
     if (barsBound) supercruiseBarsEnd(self);  // the game's geometry stage, its constant slot and its rasterizer state back, before the layer's restore
     if (layered) {
@@ -5106,7 +5166,8 @@ void STDMETHODCALLTYPE hookedClearDsv(ID3D11DeviceContext* self,
 void STDMETHODCALLTYPE hookedBegin(ID3D11DeviceContext* self,
                                    ID3D11Asynchronous* async) {
     if (g_flatComputeInternal) { g_state->realBegin(self, async); return; }
-    if(runtimeFlatProfile())flatRuntimeReplayQueryBegin(self, async);
+    flatRuntimeObserveReplayQuery([&] { return foreignContext(self); },
+                                  [&] { flatRuntimeReplayQueryBegin(self, async); });
     gpuFrameCommandIfLive(self);
     if (gpuFrameInternal()) { g_state->realBegin(self, async); return; }
     if (drawCensusArmed()) {
@@ -5121,14 +5182,16 @@ void STDMETHODCALLTYPE hookedEnd(ID3D11DeviceContext* self,
     gpuFrameCommandIfLive(self);
     if (gpuFrameInternal()) {
         g_state->realEnd(self, async);
-        if(runtimeFlatProfile())flatRuntimeReplayQueryEnd(self, async);
+        flatRuntimeObserveReplayQuery([&] { return foreignContext(self); },
+                                      [&] { flatRuntimeReplayQueryEnd(self, async); });
         return;
     }
     if (drawCensusArmed()) {
         drawCensusQuery('E', async, foreignContext(self));
     }
     g_state->realEnd(self, async);
-    if(runtimeFlatProfile())flatRuntimeReplayQueryEnd(self, async);
+    flatRuntimeObserveReplayQuery([&] { return foreignContext(self); },
+                                  [&] { flatRuntimeReplayQueryEnd(self, async); });
 }
 
 // F100: native on foot's marker tee, called by every draw thunk below while the probe's machinery is live (owner context, the game's bindings).
@@ -5187,6 +5250,7 @@ void STDMETHODCALLTYPE hookedDrawIndexedInstancedIndirect(
     ID3D11DeviceContext* self, ID3D11Buffer* args, UINT off) {
     mapRunBeforeIndirectDraw(self);
     if (runtimeFlatProfile()) {
+        if (self == g_state->ownerCtx && !g_flatComputeInternal && blendProbeWantsDraws()) blendProbeNoteIndirect();   // TEMPORARY (blend_probe.h): the game's, counted, not re-issuable
         if (self == g_state->ownerCtx && flatTemporalCapturing()) flatTemporalDraw(self, 0, 0);
         FlatRuntimeDrawScope flatDraw(self, 0, 'Z');
         if (flatDraw.needsActualDraw()) flatDraw.beginActualDraw(args, off);
@@ -5229,6 +5293,7 @@ void STDMETHODCALLTYPE hookedDrawInstancedIndirect(ID3D11DeviceContext* self,
                                                    ID3D11Buffer* args, UINT off) {
     mapRunBeforeIndirectDraw(self);
     if (runtimeFlatProfile()) {
+        if (self == g_state->ownerCtx && !g_flatComputeInternal && blendProbeWantsDraws()) blendProbeNoteIndirect();   // TEMPORARY (blend_probe.h): the game's, counted, not re-issuable
         if (self == g_state->ownerCtx && flatTemporalCapturing()) flatTemporalDraw(self, 0, 0);
         FlatRuntimeDrawScope flatDraw(self, 0, 'Y');
         if (flatDraw.needsActualDraw()) flatDraw.beginActualDraw(args, off);
@@ -5640,6 +5705,7 @@ void STDMETHODCALLTYPE hookedDraw(ID3D11DeviceContext* self, UINT count, UINT st
     if (runtimeFlatProfile()) {
         const bool stationSkip = flatStationSkipsDraw(self);
         bool hideSkip = false;
+        const bool blendProbing = self == g_state->ownerCtx && blendProbeWantsDraws();   // TEMPORARY (blend_probe.h): one relaxed load per draw
         // Planet patch motion (celestial_motion.h): the flat profile's capture of a colour-pass patch draw, before the game's own issue.
         if (self == g_state->ownerCtx && celestialMotionLive() && bindingShaderHash(BindSlot::Vs) == kCelestialPatchVs) celestialMotionNoteDraw(self);
         // TEMPORARY (cockpit_glass_probe.h): the canopy draw's state, before anything substitutes a binding; one load while off.
@@ -5653,19 +5719,26 @@ void STDMETHODCALLTYPE hookedDraw(ID3D11DeviceContext* self, UINT count, UINT st
             args.base = static_cast<int32_t>(start);
             flatCensusDraw(self, 'D', count, 1, args);
             hideSkip = flatCensusSkipsDraw(self, 'D', count);
+            if (blendProbing) flatBlendProbeOffer(self, 'D', count, 1, args);   // TEMPORARY: before the flat runtime's scope, every AA mode
         }
         FlatRuntimeDrawScope flatDraw(self, 1, 'D', count, 0, static_cast<int32_t>(start));
+        flatDraw.fgHudlessDraw = g_state->realDraw;   // XeSS-FG's HUD-less picture is issued through the real Draw (flat_runtime.h)
         if (flatDraw.needsActualDraw()) flatDraw.beginActualDraw();
         FlatStationSunGate sun(self, flatDraw, stationSkip, hideSkip);   // built 2026-10-21: only a skipped sun draw is changed (no real call, or a masked one)
+        bool drew = false;
         {
             FlatParticleScope particle(self, 'D', count, 1);
             ConcoursePaneScope pane(self, count, start, 0, 'D', kConcoursePaneCalls);   // TEMPORARY (concourse_pane.h): the outside's non-indexed draws (beams, flares, the scatter) are withheld here; no mirror, the glass is indexed
-            if (sun.issues() && !pane.withheld()) g_state->realDraw(self, count, start);
+            if (sun.issues() && !pane.withheld()) {
+                g_state->realDraw(self, count, start);
+                drew = true;
+            }
         }
+        if (blendProbing) blendProbeFlatAfterDraw(self);   // TEMPORARY (blend_probe.h): the centre pixel after the game's issue
         sun.restore();
         if (flatDraw.needsActualDraw()) flatDraw.endActualDraw();
         // visual.cockpit_glass = legacy (cockpit_glass.h): over the game's ice or condensation canopy draw, the legacy dirt, drawn again with EDVR's overlay; one relaxed load otherwise
-        if (cockpitGlassLegacyLive() && self == g_state->ownerCtx && cockpitGlassOverlayBegin(self)) { g_state->realDraw(self, count, start); cockpitGlassOverlayEnd(self); }
+        if (!stationSkip && !hideSkip && cockpitGlassLegacyLive() && self == g_state->ownerCtx && cockpitGlassOverlayBegin(self, drew)) { g_state->realDraw(self, count, start); cockpitGlassOverlayEnd(self); }
         if (!stationSkip && !hideSkip) flatDraw.uiReissue([&] { ReissueClock flatClock(ReissueCaller::FlatUi); g_state->realDraw(self, count, start); });
         return;
     }
@@ -5690,6 +5763,7 @@ void STDMETHODCALLTYPE hookedDraw(ID3D11DeviceContext* self, UINT count, UINT st
     if (g_vrWorldWants && self == g_state->ownerCtx) vrWorldRouteDraw(self);   // the VR world route's detector; at the tone, its resolve
     const bool starGlow = vrStarGlowWanted() && self == g_state->ownerCtx;   // visual.star_glow (vr_star_glow.h): one relaxed load while off
     if (starGlow) vrStarGlowBeforeDraw(self);
+    bool drew = false;
     if (fast) {
         uiLayerMapRunEnd(self);   // the fast path skips forwardWithVerdict's brackets: the draw is the game's, into the game's targets
         // forwardWithVerdict's own return for the owner's blocked UI layer is kept; the game's draw otherwise as it is issued there.
@@ -5697,7 +5771,10 @@ void STDMETHODCALLTYPE hookedDraw(ID3D11DeviceContext* self, UINT count, UINT st
             const int64_t r0 = clock.on ? qpcNow() : 0;
             {
                 ConcoursePaneScope pane(self, count, start, 0, 'D', kConcoursePaneCalls);   // TEMPORARY (concourse_pane.h): the outside's non-indexed draws (beams, flares, the scatter) are withheld here; no mirror, the glass is indexed
-                if (!pane.withheld()) g_state->realDraw(self, count, start);
+                if (!pane.withheld()) {
+                    g_state->realDraw(self, count, start);
+                    drew = true;
+                }
             }
             if (clock.on) clock.realCall(r0);
         }
@@ -5706,13 +5783,16 @@ void STDMETHODCALLTYPE hookedDraw(ID3D11DeviceContext* self, UINT count, UINT st
         {
             GpuCensusAlteredScope timed(self, altered);   // the game's own draw, and only it (gpu_census.h)
             ConcoursePaneScope pane(self, count, start, 0, 'D', kConcoursePaneCalls);   // TEMPORARY (concourse_pane.h): the outside's non-indexed draws (beams, flares, the scatter) are withheld here; no mirror, the glass is indexed
-            if (!pane.withheld()) g_state->realDraw(self, count, start);
+            if (!pane.withheld()) {
+                g_state->realDraw(self, count, start);
+                drew = true;
+            }
         }
         srvTurretHudCountIssue(self);   // issue 140: the game's own issue; a family's first scope says its state (one relaxed load otherwise)
         if (clock.on) clock.realCall(r0);
         return true;
     });
-    if (cockpitGlassLegacyLive() && self == g_state->ownerCtx && cockpitGlassOverlayBegin(self)) { g_state->realDraw(self, count, start); cockpitGlassOverlayEnd(self); }
+    if (cockpitGlassLegacyLive() && self == g_state->ownerCtx && cockpitGlassOverlayBegin(self, drew)) { g_state->realDraw(self, count, start); cockpitGlassOverlayEnd(self); }
     if (v == DrawVerdict::kPanel) endPanelOverride(self);
     if (starGlow && vrStarGlowAfterMayAct()) starGlowAfterDraw(self, 'D', count, 1, args, v);
     if (self == g_state->ownerCtx && pixelProbeLive(g_state)) pixelProbeAfterEye(g_state, self, count, 1, false);
@@ -5751,6 +5831,7 @@ void STDMETHODCALLTYPE hookedDrawIndexed(ID3D11DeviceContext* self, UINT count,
     if (runtimeFlatProfile()) {
         const bool stationSkip = flatStationSkipsDraw(self);
         bool hideSkip = false;
+        const bool blendProbing = self == g_state->ownerCtx && blendProbeWantsDraws();   // TEMPORARY (blend_probe.h): one relaxed load per draw
         if (self == g_state->ownerCtx && celestialMotionLive() && bindingShaderHash(BindSlot::Vs) == kCelestialPatchVs) celestialMotionNoteDraw(self);
         if (cockpitGlassLegacyLive() && self == g_state->ownerCtx) cockpitGlassBeforeDraw(self); if (cockpitGlassProbeLive() && self == g_state->ownerCtx) cockpitGlassProbeDraw(self, 'I', count, 1);   // TEMPORARY (cockpit_glass_probe.h)
         ++g_state->thunkHits[kHitDrawIndexed];
@@ -5761,21 +5842,25 @@ void STDMETHODCALLTYPE hookedDrawIndexed(ID3D11DeviceContext* self, UINT count,
             args.base = baseVertex;
             flatCensusDraw(self, 'I', count, 1, args);
             hideSkip = flatCensusSkipsDraw(self, 'I', count);
+            if (blendProbing) flatBlendProbeOffer(self, 'I', count, 1, args);   // TEMPORARY: before the flat runtime's scope, every AA mode
         }
         FlatRuntimeDrawScope flatDraw(self, 1, 'I', count, startIndex, baseVertex);
         if (flatDraw.needsActualDraw()) flatDraw.beginActualDraw();
         FlatStationSunGate sun(self, flatDraw, stationSkip, hideSkip);
+        bool drew = false;
         {
             FlatParticleScope particle(self, 'I', count, 1);
             ConcoursePaneScope pane(self, count, startIndex, baseVertex, 'I', kConcoursePaneCalls);
             if (sun.issues() && !pane.withheld()) {
                 g_state->realDrawIndexed(self, count, startIndex, baseVertex);
                 while (pane.nextMirrorPass()) g_state->realDrawIndexed(self, count, startIndex, baseVertex);   // the mirror: the same draw again (concourse_pane.h)
+                drew = true;
             }
         }
+        if (blendProbing) blendProbeFlatAfterDraw(self);   // TEMPORARY (blend_probe.h): the centre pixel after the game's issue
         sun.restore();
         if (flatDraw.needsActualDraw()) flatDraw.endActualDraw();
-        if (cockpitGlassLegacyLive() && self == g_state->ownerCtx && cockpitGlassOverlayBegin(self)) { g_state->realDrawIndexed(self, count, startIndex, baseVertex); cockpitGlassOverlayEnd(self); }
+        if (!stationSkip && !hideSkip && cockpitGlassLegacyLive() && self == g_state->ownerCtx && cockpitGlassOverlayBegin(self, drew)) { g_state->realDrawIndexed(self, count, startIndex, baseVertex); cockpitGlassOverlayEnd(self); }
         if (!stationSkip && !hideSkip) flatDraw.uiReissue([&] { ReissueClock flatClock(ReissueCaller::FlatUi); g_state->realDrawIndexed(self, count, startIndex, baseVertex); });
         return;
     }
@@ -5801,6 +5886,7 @@ void STDMETHODCALLTYPE hookedDrawIndexed(ID3D11DeviceContext* self, UINT count,
     if (g_vrWorldWants && self == g_state->ownerCtx) vrWorldRouteDraw(self);
     const bool starGlow = vrStarGlowWanted() && self == g_state->ownerCtx;   // visual.star_glow (vr_star_glow.h): one relaxed load while off
     if (starGlow) vrStarGlowBeforeDraw(self);
+    bool drew = false;
     if (fast) {
         uiLayerMapRunEnd(self);   // as in hookedDraw
         if (!(self == g_state->ownerCtx && uiLayerIssueBlocked())) {
@@ -5810,6 +5896,7 @@ void STDMETHODCALLTYPE hookedDrawIndexed(ID3D11DeviceContext* self, UINT count,
                 if (!pane.withheld()) {
                     g_state->realDrawIndexed(self, count, startIndex, baseVertex);
                     while (pane.nextMirrorPass()) g_state->realDrawIndexed(self, count, startIndex, baseVertex);
+                    drew = true;
                 }
             }
             if (clock.on) clock.realCall(r0);
@@ -5822,13 +5909,14 @@ void STDMETHODCALLTYPE hookedDrawIndexed(ID3D11DeviceContext* self, UINT count,
             if (!pane.withheld()) {
                 g_state->realDrawIndexed(self, count, startIndex, baseVertex);
                 while (pane.nextMirrorPass()) g_state->realDrawIndexed(self, count, startIndex, baseVertex);
+                drew = true;
             }
         }
         srvTurretHudCountIssue(self);   // issue 140: the game's own issue; a family's first scope says its state (one relaxed load otherwise)
         if (clock.on) clock.realCall(r0);
         return true;
     });
-    if (cockpitGlassLegacyLive() && self == g_state->ownerCtx && cockpitGlassOverlayBegin(self)) { g_state->realDrawIndexed(self, count, startIndex, baseVertex); cockpitGlassOverlayEnd(self); }
+    if (cockpitGlassLegacyLive() && self == g_state->ownerCtx && cockpitGlassOverlayBegin(self, drew)) { g_state->realDrawIndexed(self, count, startIndex, baseVertex); cockpitGlassOverlayEnd(self); }
     if (v == DrawVerdict::kPanel) endPanelOverride(self);
     if (starGlow && vrStarGlowAfterMayAct()) starGlowAfterDraw(self, 'I', count, 1, args, v);
     if (self == g_state->ownerCtx && pixelProbeLive(g_state)) pixelProbeAfterEye(g_state, self, count, 1, false);
@@ -5857,6 +5945,7 @@ void STDMETHODCALLTYPE hookedDrawInstanced(ID3D11DeviceContext* self, UINT perIn
     if (runtimeFlatProfile()) {
         const bool stationSkip = flatStationSkipsDraw(self);
         bool hideSkip = false;
+        const bool blendProbing = self == g_state->ownerCtx && blendProbeWantsDraws();   // TEMPORARY (blend_probe.h): one relaxed load per draw
         if (self == g_state->ownerCtx && celestialMotionLive() && bindingShaderHash(BindSlot::Vs) == kCelestialPatchVs) celestialMotionNoteDraw(self);
         if (cockpitGlassLegacyLive() && self == g_state->ownerCtx) cockpitGlassBeforeDraw(self); if (cockpitGlassProbeLive() && self == g_state->ownerCtx) cockpitGlassProbeDraw(self, 'N', perInstance, instances);   // TEMPORARY (cockpit_glass_probe.h)
         if (self == g_state->ownerCtx && flatTemporalCapturing())
@@ -5867,19 +5956,26 @@ void STDMETHODCALLTYPE hookedDrawInstanced(ID3D11DeviceContext* self, UINT perIn
             args.startInstance = startInstance;
             flatCensusDraw(self, 'N', perInstance, instances, args);
             hideSkip = flatCensusSkipsDraw(self, 'N', perInstance);
+            if (blendProbing) flatBlendProbeOffer(self, 'N', perInstance, instances, args);   // TEMPORARY: before the flat runtime's scope, every AA mode
         }
         FlatRuntimeDrawScope flatDraw(self, instances, 'N', perInstance, 0,
                                       static_cast<int32_t>(startVertex), startInstance);
+        flatDraw.fgHudlessDraw = g_state->realDraw;   // as in hookedDraw: for one instance from instance 0, a Draw is the same draw
         if (flatDraw.needsActualDraw()) flatDraw.beginActualDraw();
         FlatStationSunGate sun(self, flatDraw, stationSkip, hideSkip);
+        bool drew = false;
         {
             FlatParticleScope particle(self, 'N', perInstance, instances);
             ConcoursePaneScope pane(self, perInstance, startVertex, 0, 'N', kConcoursePaneCalls);   // TEMPORARY (concourse_pane.h): the outside's non-indexed draws (beams, flares, the scatter) are withheld here; no mirror, the glass is indexed
-            if (sun.issues() && !pane.withheld()) g_state->realDrawInstanced(self, perInstance, instances, startVertex, startInstance);
+            if (sun.issues() && !pane.withheld()) {
+                g_state->realDrawInstanced(self, perInstance, instances, startVertex, startInstance);
+                drew = true;
+            }
         }
+        if (blendProbing) blendProbeFlatAfterDraw(self);   // TEMPORARY (blend_probe.h): the centre pixel after the game's issue
         sun.restore();
-        if (flatDraw.needsActualDraw()) flatDraw.endActualDraw();
-        if (cockpitGlassLegacyLive() && self == g_state->ownerCtx && cockpitGlassOverlayBegin(self)) { g_state->realDrawInstanced(self, perInstance, instances, startVertex, startInstance); cockpitGlassOverlayEnd(self); }
+        if (flatDraw.needsActualDraw()) flatDraw.endActualDraw(drew && !stationSkip && !hideSkip);
+        if (!stationSkip && !hideSkip && cockpitGlassLegacyLive() && self == g_state->ownerCtx && cockpitGlassOverlayBegin(self, drew)) { g_state->realDrawInstanced(self, perInstance, instances, startVertex, startInstance); cockpitGlassOverlayEnd(self); }
         if (!stationSkip && !hideSkip) flatDraw.uiReissue([&] { ReissueClock flatClock(ReissueCaller::FlatUi); g_state->realDrawInstanced(self, perInstance, instances, startVertex, startInstance); });
         return;
     }
@@ -5914,13 +6010,17 @@ void STDMETHODCALLTYPE hookedDrawInstanced(ID3D11DeviceContext* self, UINT perIn
                            : instances;
     const bool starGlow = vrStarGlowWanted() && self == g_state->ownerCtx;   // visual.star_glow (vr_star_glow.h): one relaxed load while off
     if (starGlow) vrStarGlowBeforeDraw(self);
+    bool drew = false;
     if (fast) {
         uiLayerMapRunEnd(self);   // as in hookedDraw
         if (!(self == g_state->ownerCtx && uiLayerIssueBlocked())) {
             const int64_t r0 = clock.on ? qpcNow() : 0;
             {
                 ConcoursePaneScope pane(self, perInstance, startVertex, 0, 'N', kConcoursePaneCalls);   // TEMPORARY (concourse_pane.h): the outside's non-indexed draws (beams, flares, the scatter) are withheld here; no mirror, the glass is indexed
-                if (!pane.withheld()) g_state->realDrawInstanced(self, perInstance, drawn, startVertex, startInstance);
+                if (!pane.withheld()) {
+                    g_state->realDrawInstanced(self, perInstance, drawn, startVertex, startInstance);
+                    drew = true;
+                }
             }
             if (clock.on) clock.realCall(r0);
         }
@@ -5929,15 +6029,16 @@ void STDMETHODCALLTYPE hookedDrawInstanced(ID3D11DeviceContext* self, UINT perIn
         {
             GpuCensusAlteredScope timed(self, altered);   // the game's own draw, and only it (gpu_census.h)
             ConcoursePaneScope pane(self, perInstance, startVertex, 0, 'N', kConcoursePaneCalls);   // TEMPORARY (concourse_pane.h): the outside's non-indexed draws (beams, flares, the scatter) are withheld here; no mirror, the glass is indexed
-            if (!pane.withheld())
-                g_state->realDrawInstanced(self, perInstance, drawn, startVertex,
-                                           startInstance);
+            if (!pane.withheld()) {
+                g_state->realDrawInstanced(self, perInstance, drawn, startVertex, startInstance);
+                drew = true;
+            }
         }
         srvTurretHudCountIssue(self);   // issue 140: the game's own issue; a family's first scope says its state (one relaxed load otherwise)
         if (clock.on) clock.realCall(r0);
         return true;
     });
-    if (cockpitGlassLegacyLive() && self == g_state->ownerCtx && cockpitGlassOverlayBegin(self)) { g_state->realDrawInstanced(self, perInstance, drawn, startVertex, startInstance); cockpitGlassOverlayEnd(self); }
+    if (cockpitGlassLegacyLive() && self == g_state->ownerCtx && cockpitGlassOverlayBegin(self, drew)) { g_state->realDrawInstanced(self, perInstance, drawn, startVertex, startInstance); cockpitGlassOverlayEnd(self); }
     if (v == DrawVerdict::kPanel) endPanelOverride(self);
     if (starGlow && vrStarGlowAfterMayAct()) starGlowAfterDraw(self, 'N', perInstance, drawn, args, v);
     if (self == g_state->ownerCtx && pixelProbeLive(g_state)) pixelProbeAfterEye(g_state, self, perInstance, drawn, false);
@@ -5951,6 +6052,7 @@ void STDMETHODCALLTYPE hookedDrawIndexedInstanced(ID3D11DeviceContext* self,
     if (runtimeFlatProfile()) {
         const bool stationSkip = flatStationSkipsDraw(self);
         bool hideSkip = false;
+        const bool blendProbing = self == g_state->ownerCtx && blendProbeWantsDraws();   // TEMPORARY (blend_probe.h): one relaxed load per draw
         if (self == g_state->ownerCtx && celestialMotionLive() && bindingShaderHash(BindSlot::Vs) == kCelestialPatchVs) celestialMotionNoteDraw(self);
         if (cockpitGlassLegacyLive() && self == g_state->ownerCtx) cockpitGlassBeforeDraw(self); if (cockpitGlassProbeLive() && self == g_state->ownerCtx) cockpitGlassProbeDraw(self, 'X', perInstance, instances);   // TEMPORARY (cockpit_glass_probe.h)
         if (self == g_state->ownerCtx && flatTemporalCapturing())
@@ -5962,25 +6064,26 @@ void STDMETHODCALLTYPE hookedDrawIndexedInstanced(ID3D11DeviceContext* self,
             args.startInstance = startInstance;
             flatCensusDraw(self, 'X', perInstance, instances, args);
             hideSkip = flatCensusSkipsDraw(self, 'X', perInstance);
+            if (blendProbing) flatBlendProbeOffer(self, 'X', perInstance, instances, args);   // TEMPORARY: before the flat runtime's scope, every AA mode
         }
         FlatRuntimeDrawScope flatDraw(self, instances, 'X', perInstance, startIndex,
                                       baseVertex, startInstance);
+        bool drew = false;
         if (flatDraw.needsActualDraw()) flatDraw.beginActualDraw();
         FlatStationSunGate sun(self, flatDraw, stationSkip, hideSkip);
         {
             FlatParticleScope particle(self, 'X', perInstance, instances);
             ConcoursePaneScope pane(self, perInstance, startIndex, baseVertex, 'X', kConcoursePaneCalls);
             if (sun.issues() && !pane.withheld()) {
-                g_state->realDrawIndexedInstanced(self, perInstance, instances, startIndex,
-                                                  baseVertex, startInstance);
-                while (pane.nextMirrorPass())
-                    g_state->realDrawIndexedInstanced(self, perInstance, instances, startIndex,
-                                                      baseVertex, startInstance);
+                g_state->realDrawIndexedInstanced(self, perInstance, instances, startIndex, baseVertex, startInstance);
+                while (pane.nextMirrorPass()) g_state->realDrawIndexedInstanced(self, perInstance, instances, startIndex, baseVertex, startInstance);
+                drew = true;
             }
         }
+        if (blendProbing) blendProbeFlatAfterDraw(self);   // TEMPORARY (blend_probe.h): the centre pixel after the game's issue
         sun.restore();
         if (flatDraw.needsActualDraw()) flatDraw.endActualDraw();
-        if (cockpitGlassLegacyLive() && self == g_state->ownerCtx && cockpitGlassOverlayBegin(self)) { g_state->realDrawIndexedInstanced(self, perInstance, instances, startIndex, baseVertex, startInstance); cockpitGlassOverlayEnd(self); }
+        if (!stationSkip && !hideSkip && cockpitGlassLegacyLive() && self == g_state->ownerCtx && cockpitGlassOverlayBegin(self, drew)) { g_state->realDrawIndexedInstanced(self, perInstance, instances, startIndex, baseVertex, startInstance); cockpitGlassOverlayEnd(self); }
         if (!stationSkip && !hideSkip) flatDraw.uiReissue([&] { ReissueClock flatClock(ReissueCaller::FlatUi); g_state->realDrawIndexedInstanced(self, perInstance, instances, startIndex, baseVertex, startInstance); });
         return;
     }
@@ -6028,6 +6131,7 @@ void STDMETHODCALLTYPE hookedDrawIndexedInstanced(ID3D11DeviceContext* self,
     if (g_vrWorldWants && self == g_state->ownerCtx) vrWorldRouteDraw(self);
     const bool starGlow = vrStarGlowWanted() && self == g_state->ownerCtx;   // visual.star_glow (vr_star_glow.h): one relaxed load while off
     if (starGlow) vrStarGlowBeforeDraw(self);
+    bool drew = false;
     forwardWithVerdict(self, v, flags, 'X', perInstance, instances, args, [&](AlteredDraw altered) {
         const int64_t r0 = clock.on ? qpcNow() : 0;
         {
@@ -6036,11 +6140,11 @@ void STDMETHODCALLTYPE hookedDrawIndexedInstanced(ID3D11DeviceContext* self,
             GpuCensusAlteredScope timed(self, altered);
             ConcoursePaneScope pane(self, perInstance, startIndex, baseVertex, 'X', kConcoursePaneCalls);   // TEMPORARY (concourse_pane.h)
             if (!pane.withheld()) {
-                g_state->realDrawIndexedInstanced(self, perInstance, instances, startIndex,
-                                                  baseVertex, startInstance);
+                g_state->realDrawIndexedInstanced(self, perInstance, instances, startIndex, baseVertex, startInstance);
                 while (pane.nextMirrorPass())
                     g_state->realDrawIndexedInstanced(self, perInstance, instances, startIndex,
                                                       baseVertex, startInstance);
+                drew = true;
             }
         }
         // Stop the draw-hook clock here: the weapon-motion re-issue below is EDVR's own work, counted under "draw reissue CPU:" and not inside "draw hook CPU:".
@@ -6089,7 +6193,7 @@ void STDMETHODCALLTYPE hookedDrawIndexedInstanced(ID3D11DeviceContext* self,
                 temporalPassNoteRigidDraw(temporalEye, scene, sceneVs);
                 if(scene)scene->Release();
             }
-            // TEMPORARY (the concourse cull's VR bake, concourse_pane.h): while a bake runs, each eye's camera rows (VS b1 270..279) are copied on the GPU at its first
+            // TEMPORARY (the concourse cull's VR bake, concourse_pane.h): while a bake runs, each eye's camera rows (VS b1 269..278) are copied on the GPU at its first
             // recognised scene draw of the frame. One relaxed load otherwise.
             if (recognisedScene && concourseVrBakeSnapArmed()) concoursePaneVrBakeSnapDraw(self);
             // The VR camera census (vr_camera_census.h): at the 2D screen's composite, once an eye. g_vrWorldWants is true
@@ -6123,10 +6227,10 @@ void STDMETHODCALLTYPE hookedDrawIndexedInstanced(ID3D11DeviceContext* self,
                 else screenMotionDraw(self,reissueDrawIndexedInstanced<ReissueCaller::ScreenMotion>,perInstance,instances,startIndex,baseVertex,startInstance);
             }
         }
-        return true;  // the original draw was issued
+        return true;  // preserve the existing VR UI re-issue contract
     });
     if (bodyCull) nativeOnFootBodyCullEnd(self);   // F18 (TEMPORARY): the game's rasterizer state back
-    if (cockpitGlassLegacyLive() && self == g_state->ownerCtx && cockpitGlassOverlayBegin(self)) { g_state->realDrawIndexedInstanced(self, perInstance, instances, startIndex, baseVertex, startInstance); cockpitGlassOverlayEnd(self); }
+    if (cockpitGlassLegacyLive() && self == g_state->ownerCtx && cockpitGlassOverlayBegin(self, drew)) { g_state->realDrawIndexedInstanced(self, perInstance, instances, startIndex, baseVertex, startInstance); cockpitGlassOverlayEnd(self); }
     if (v == DrawVerdict::kPanel) endPanelOverride(self);
     if (v == DrawVerdict::kIntroPanel) introPanelEndDraw(self);
     // The splash's numbers are put away after the draw and the dim have used them (forwardWithVerdict), and the flag with them, on every way out of
@@ -6160,6 +6264,23 @@ uint32_t readDistanceIndex(Config& cfg) {
 }
 
 }  // namespace
+
+// Out of line so the viewport arrays stay off the draw hooks' usual path.
+__declspec(noinline) void vScreenReissueNormalSpaceDust(ID3D11DeviceContext* ctx,
+                                                       uint32_t count, uint32_t instances,
+                                                       uint32_t startVertex, uint32_t startInstance) {
+    reissueNormalSpaceDustCopies<D3D11_VIEWPORT, D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE>(
+        g_normalSpaceDust, static_cast<float>(D3D11_VIEWPORT_BOUNDS_MAX),
+        [&] { reissueDrawInstanced<ReissueCaller::DustGain>(ctx, count, instances, startVertex, startInstance); },
+        [&](UINT capacity, D3D11_VIEWPORT* viewports) {
+            UINT bound = capacity;
+            ctx->RSGetViewports(&bound, viewports);
+            return bound;
+        },
+        [&](UINT bound, const D3D11_VIEWPORT* viewports) {
+            vScreenRSSetViewportsRaw(ctx, bound, viewports);
+        });
+}
 
 bool vScreenPanelSize(uint32_t* width, uint32_t* height) {
     const State* s = g_state;
@@ -6991,6 +7112,8 @@ void introCurveNoteRetired() {
 }
 }  // namespace
 
+void vScreenMapMemoForget(const void* res) { mapMemoForget(g_mapMemo, res); }
+
 void vScreenFrameBoundary() {
     // The AA-off path's skipped shadows (2026-10-13): once engine velocity is read again, VsSrv33 and Blend hold
     // no binding EDVR knows, so both are invalidated before any draw of this frame can compare against them.
@@ -6998,6 +7121,7 @@ void vScreenFrameBoundary() {
         !bindShadowsSkipped(g_aaOffDraw.load(std::memory_order_relaxed), engineVelocityLiveNow())) {
         bindingInvalidate(BindSlot::VsSrv33);
         bindingInvalidate(BindSlot::Blend);
+        bindingInvalidate(BindSlot::DepthStencil);
         g_shadowsSkipped.store(false, std::memory_order_relaxed);
     }
     // The quad probe's readback: a capture taken a few frames ago is decoded
@@ -7042,7 +7166,9 @@ void vScreenFrameBoundary() {
             vscreenFootprintFrameBoundary(g_state->ownerCtx, onFoot);
         });
         tkScreenMotion.run([&] { screenMotionFrameBoundary(g_state->ownerCtx); });
-        tkEngineVelocity.run([&] { engineVelocityFrameBoundary(g_state->ownerCtx); });
+        // presentFrameBoundary() already called engineVelocityNotePresentFrame() with the upcoming frame, so pass
+        // clockAlreadyAdvanced=true so flat marker-plane eviction evaluates against the frame whose draws just ran.
+        tkEngineVelocity.run([&] { engineVelocityFrameBoundary(g_state->ownerCtx, /*clockAlreadyAdvanced=*/true); });
         // Planet patch motion's stamp and 5 s census line (celestial_motion.h): the stamp pairs each eye's frames, and the pass's
         // consumer for a frame has run by the time this does, as every consumer of the frame's draws has.
         tkCelestialMotion.run([&] { celestialMotionFrameBoundary(); });
@@ -7270,8 +7396,8 @@ void vScreenFrameBoundary() {
                 "The recogniser was never even ASKED -- with fixes enabled "
                 "that ask on every draw, that means the draw and bind hooks "
                 "themselves are not running: another tool has re-pointed the "
-                "vtable entries EDVR patched (OpenXR Toolkit under "
-                "OpenComposite is a known one). EDVR checks once a second and "
+                "vtable entries ED-UP patched (OpenXR Toolkit under "
+                "OpenComposite is a known one). ED-UP checks once a second and "
                 "re-patches -- look for VTableHook lines near this one saying "
                 "so. If there are none, report this log.";
         } else if (!s->eyeW) {
@@ -7460,7 +7586,7 @@ void vScreenFrameBoundary() {
                         "The busiest of them is %ux%u, with %u draws in one frame, so that "
                         "is probably where the world is drawn -- but it is not your eye "
                         "textures' shape at any render scale, so it was not adopted. A "
-                        "layout EDVR should learn to name.",
+                        "layout ED-UP should learn to name.",
                         s->cands[anyIdx].w, s->cands[anyIdx].h, anyBest);
         } else if (haveShaped) {
             _snprintf_s(why, sizeof(why), _TRUNCATE,
@@ -7541,6 +7667,7 @@ void vScreenFrameBoundary() {
             s->voidFrameMin == 0xFFFFFFFFu ? 0u : s->voidFrameMin, s->voidFrameMax,
             windowFrames, s->eyeDrawsWindowMax, s->eyeDrawsMax,
             windowFrames, static_cast<uint32_t>(windowMs), windowFps);
+        if (runtimeScopeIncludesFlat()) flatRuntimeLogReplayQueryStats("window", windowFrames, true);
 
         // A LINE OF ITS OWN, not a tail on the one above.
         //
@@ -7560,7 +7687,7 @@ void vScreenFrameBoundary() {
         if (s->staleForwards) {
             Log::get().note(
                 "vScreen: %llu draw(s) so far have been forwarded through an "
-                "entry EDVR's frozen copy holds and the context's own table no "
+                "entry ED-UP's frozen copy holds and the context's own table no "
                 "longer does. See the STALE FORWARD line above for the first "
                 "one; this is the running total.",
                 static_cast<unsigned long long>(s->staleForwards));
@@ -7569,13 +7696,13 @@ void vScreenFrameBoundary() {
             const unsigned held =
                 static_cast<unsigned>((s->hookFramesHeld * 100ull) / s->hookFrames);
             Log::get().note(
-                "vScreen hooks: EDVR's draw and bind hooks were in the context's "
+                "vScreen hooks: ED-UP's draw and bind hooks were in the context's "
                 "table on %u%% of %u checked frames this window, and %u slot(s) "
                 "are conceded for good. On the frames they were not, something "
-                "had re-pointed slots EDVR patched and the fixes reading those "
+                "had re-pointed slots ED-UP patched and the fixes reading those "
                 "calls did nothing for part of the frame -- which looks like "
                 "flicker rather than like a fix that is off. The VTableHook "
-                "lines name who. A tool that CHAINS through EDVR counts here "
+                "lines name who. A tool that CHAINS through ED-UP counts here "
                 "too and is harmless, so read this with them, not alone.",
                 held, s->hookFrames, s->hookConceded);
         }
@@ -7714,7 +7841,7 @@ void vScreenFrameBoundary() {
             }
             Log::get().note(
                 "vScreen declined: %llu draw(s) on %u context(s) that are not the one "
-                "the fixes installed on -- %s. EDVR hooks the FIRST D3D11 device only, "
+                "the fixes installed on -- %s. ED-UP hooks the FIRST D3D11 device only, "
                 "so a busy IMMEDIATE context here is a second device or a second "
                 "renderer, and every fix in this file is blind to it. A deferred one is "
                 "ordinary: its work is seen when the command list is replayed.",
@@ -7851,7 +7978,31 @@ void installVScreenFixes(ID3D11Device* device, HookMode mode) {
 
     // The measured owner path supplies the canonical context and actual OS
     // thread. Timing failure never prevents installing the rendering fixes.
-    gpuTimingBind(device, ctx);
+    // Bypass hookedBegin/hookedEnd for ED-UP's own timing queries so they do not pay flat replay
+    // query observation overhead in Both-scope VR installs (issue #285), while keeping gpuQueryNoteEnd().
+    GpuSpanD3D11Ops timingOps{};
+    timingOps.user = ctx;
+    timingOps.createQuery = [](void*, ID3D11Device* d, const D3D11_QUERY_DESC* desc, ID3D11Query** out) -> HRESULT {
+        return d->CreateQuery(desc, out);
+    };
+    timingOps.begin = [](void* u, ID3D11DeviceContext* c, ID3D11Asynchronous* q) -> HRESULT {
+        State* st = g_state;
+        if (st && st->realBegin && c == u) st->realBegin(c, q);
+        else c->Begin(q);
+        return S_OK;
+    };
+    timingOps.end = [](void* u, ID3D11DeviceContext* c, ID3D11Asynchronous* q) -> HRESULT {
+        gpuQueryNoteEnd();
+        State* st = g_state;
+        if (st && st->realEnd && c == u) st->realEnd(c, q);
+        else c->End(q);
+        return S_OK;
+    };
+    timingOps.getData = [](void*, ID3D11DeviceContext* c, ID3D11Asynchronous* q, void* p, UINT n, UINT flags) -> HRESULT {
+        return c->GetData(q, p, n, flags);
+    };
+    timingOps.releaseQuery = [](void*, ID3D11Query* q) noexcept { q->Release(); };
+    gpuTimingBind(device, ctx, timingOps);
     gpuFrameBind(device, ctx, cfg.getBool("advanced.app_gpu_timing", false));
 
     g_state = new State();
@@ -8047,6 +8198,7 @@ void installVScreenFixes(ID3D11Device* device, HookMode mode) {
     const bool issueHooks = depthHook && gsHook && hsHook && dsHook && predicateHook && cb1Hook &&
         copy1Hook && update1Hook && discardResourceHook && discardViewHook && swapHook;
     if (!issueHooks) flatIssueEpochFreeze();
+    if (!depthHook) flatQueryCut().fallBack(FlatQuery::DepthState);
     Log::get().note("flat geometry issue reuse hooks: prefix=%zu depth=%u gs=%u hs=%u ds=%u predicate=%u vs-cb1=%u copy1=%u update1=%u discard-resource=%u discard-view=%u swap=%u frozen=%u",
                     s.hook.executablePrefix(), depthHook ? 1u : 0u, gsHook ? 1u : 0u, hsHook ? 1u : 0u, dsHook ? 1u : 0u,
                     predicateHook ? 1u : 0u, cb1Hook ? 1u : 0u, copy1Hook ? 1u : 0u, update1Hook ? 1u : 0u,
@@ -8081,20 +8233,20 @@ void installVScreenFixes(ID3D11Device* device, HookMode mode) {
                     // contextHookModeFor already prints it, twice when forced.
                     s.hook.mode() == HookMode::CopyVptr
                         ? "by private vtable copy (this object dispatches through "
-                          "a table of EDVR's own, so a tool writing the shared "
+                          "a table of ED-UP's own, so a tool writing the shared "
                           "one cannot bypass the fixes -- but one that writes "
                           "through the OBJECT still reaches the copy, and the "
                           "copy does not follow the table it was taken from)"
                     : s.hook.mode() == HookMode::LiveCopy
                         ? "by LIVE private vtable (this object dispatches through "
-                          "a table of EDVR's own in which every entry is a stub "
+                          "a table of ED-UP's own in which every entry is a stub "
                           "that reads the context's own slot at the moment of the "
                           "call, so a tool writing the shared table cannot bypass "
                           "the fixes AND nothing is ever frozen -- the runtime may "
                           "re-select its variants as often as it likes and the "
                           "next call follows it)"
                         : "in place (the shared table is patched, so anything else "
-                          "that writes those slots composes with EDVR; reclaim "
+                          "that writes those slots composes with ED-UP; reclaim "
                           "watches for our entries being re-pointed)");
     // The write watch, if somebody has asked for it. AFTER commit, so what it
     // catches is whoever puts the ORIGINAL back rather than EDVR putting its
@@ -8268,6 +8420,7 @@ void shutdownVScreenFixes() {
     schedulerStackProbeShutdown();
     depthProbeShutdown();
     sharpenPassShutdown();
+    if (runtimeScopeIncludesFlat()) flatRuntimeLogReplayQueryStats("shutdown", 0, false);
     g_state->hook.uninstall();
     // After the hooks come off. This one is reached only through the draw
     // thunks (its WantsDraws/OnEyeDraw and verdict Begin/End) and the two

@@ -3,7 +3,7 @@
 The full build is allowed to run on a dirty tree so the test suite can check
 an uncommitted change.  After that change is committed, the DLL-only
 promotion build uses this receipt to prove that the compiled inputs are the
-same while allowing the git commit metadata, and therefore EDVR's displayed
+same while allowing the git commit metadata, and therefore ED-UP's displayed
 version, to change.
 
 Documentation under docs/ is not a compiled input: the receipt's only
@@ -48,7 +48,7 @@ EXCLUDED_PARTS = {"__pycache__", ".pytest_cache"}
 # Git-ignored folders that are compiled inputs and so stay in the fingerprint
 # (see THE INPUT RULE above).  Relative to the repository root, forward slashes.
 DEPENDENCY_ROOTS = ("third_party/ngx", "third_party/ffx-dx11", "third_party/openxr/loader", "third_party/xess",
-                    "third_party/fsr4")
+                    "third_party/fsr4", "third_party/edhm_2dmigoto")
 
 
 def _excluded(relative):
@@ -200,7 +200,7 @@ def write_receipt(path, root, context):
         if temporary.exists():
             temporary.unlink()
         raise
-    print("[edvr] full-build receipt: %s (%s)" % (path, receipt["inputs_sha256"]))
+    print("[edup] full-build receipt: %s (%s)" % (path, receipt["inputs_sha256"]))
     return 0
 
 
@@ -231,10 +231,10 @@ def verify_receipt(path, root, context, clean, tree_only=False):
         require_clean(root)
     state = git_state(root)
     if tree_only:
-        print("[edvr] full-build receipt matches the tree: %s" % path)
+        print("[edup] full-build receipt matches the tree: %s" % path)
     else:
-        print("[edvr] full-build receipt verified: %s" % path)
-    print("[edvr] validated inputs from %s; promotion version is %s" %
+        print("[edup] full-build receipt verified: %s" % path)
+    print("[edup] validated inputs from %s; promotion version is %s" %
           (receipt.get("describe", "unknown"), state["describe"]))
     return 0
 
@@ -340,7 +340,7 @@ def _self_test_in_git_tree(root):
     git("init", "-q")
     _write(root / ".gitignore", "build/\ndist/\n__pycache__/\n*.pyc\nreviews/\nscratch.log\n"
            "third_party/ngx/\nthird_party/ffx-dx11/\nthird_party/openxr/loader/\nthird_party/xess/\n"
-           "third_party/fsr4/\n")
+           "third_party/fsr4/\nthird_party/edhm_2dmigoto/\n")
     _write(root / "source.txt", "one")
     _write(root / "tools" / "tool.py", "one")
     git("add", ".gitignore", "source.txt", "tools/tool.py")
@@ -359,6 +359,7 @@ def _self_test_in_git_tree(root):
     _write(root / "third_party" / "xess" / "include" / "xess" / "xess.h", "one")
     _write(root / "third_party" / "fsr4" / "include" / "FidelityFX" / "upscalers" / "include" / "ffx_upscale.h", "one")
     _write(root / "third_party" / "openxr" / "loader" / "openxr_loader.dll", "one")
+    _write(root / "third_party" / "edhm_2dmigoto" / "bin" / "d3d11_edhm.dll", "one")
     first = input_fingerprint(root)
 
     # Changes that must not matter.
@@ -379,6 +380,8 @@ def _self_test_in_git_tree(root):
              "a change under third_party/fsr4 does not affect the input fingerprint"),
             ("third_party/openxr/loader/openxr_loader.dll",
              "a change under third_party/openxr/loader does not affect the input fingerprint"),
+            ("third_party/edhm_2dmigoto/bin/d3d11_edhm.dll",
+             "a change under third_party/edhm_2dmigoto does not affect the input fingerprint"),
             ("source.txt", "a tracked source change does not affect the input fingerprint"),
             ("tools/tool.py", "a tracked tool change does not affect the input fingerprint"),
             ("src/new_file.cpp", "an untracked, not-ignored file's change does not affect the input fingerprint")):

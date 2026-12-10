@@ -59,8 +59,29 @@ inline constexpr const char* kDirectLaunchQuestionFrontier =
     "is yours. Untick this at any time to go back to Frontier's launcher; unticking also deletes the stored login.\n\n"
     "Turn it on?";
 
+// Asked the first time the user turns on the optional tailored 2DMigoto runtime for EDHM.
+// No is the default button, and a No leaves it off.
+inline constexpr const char* kEdhm2dMigotoQuestion =
+    "Use the experimental tailored 2DMigoto d3d11_edhm.dll for EDHM?\n\n"
+    "When turned on, ED-UP backs up your current standard d3d11_edhm.dll and installs the "
+    "signed tailored 2DMigoto compatibility build from Fenris159/EDHM_2DMigoto (derived from "
+    "3Dmigoto / XXMI, licensed under GNU GPLv3, with PCRE2 BSD and DirectXTK MIT notices "
+    "shipped beside the game and listed under --licenses).\n\n"
+    "If d3dx.ini is present and disables [System] allow_platform_update or enables [Device] "
+    "upscaling, ED-UP backs up those original values and sets them to 1 and 0 for compatibility.\n\n"
+    "Turning this off restores your backed-up original d3d11_edhm.dll and d3dx.ini settings. "
+    "If you later update EDHM yourself, ED-UP will not silently overwrite your newer DLL.\n\n"
+    "Turn it on?";
+
+// Shown below the Settings option when the tailored 2DMigoto DLL goes missing (e.g. antivirus
+// quarantine) and the launcher automatically unchecks the option and restores the original.
+inline constexpr const char* kEdhmInterferenceWarning =
+    "Something has interfered with the download, please check your antivirus and try again.";
+
 enum class PayloadState { Loading, Ready, None };
 enum class CheckState { NotYet, Checking, UpToDate, Available, Refused, Skipped };
+
+using PreparePlaySettings = std::function<bool(std::string*, std::function<void(bool)>*)>;
 
 struct SessionEnv {
     LauncherRoots roots;
@@ -69,6 +90,8 @@ struct SessionEnv {
     bool         closeAfterStartArg = false;  // --close-after-start for this run; the saved setting is read too
     bool         frontierLoginArg = false;    // --frontier-login for this run; uses Frontier account on Steam direct launch
     bool         updatedFlag = false;  // started by a self-update: carry on into the update
+    bool         managedLinuxLauncher = false;
+    std::function<std::wstring()> selectedGameDir;
     std::wstring selfExe;          // the running exe: hashed for the check, replaced by self-update
     const char* const* keys = nullptr;  // null means the release keys
     std::string  apiBase;          // empty means GitHub
@@ -76,12 +99,17 @@ struct SessionEnv {
     // Test seams. Empty means the real one.
     std::function<std::unique_ptr<HttpClient>()> makeHttp;
     FileMover move;
-    std::function<bool(const std::wstring& exe)> startNewLauncher;
+    // Starts the replacement on a worker while the window keeps the instance.
+    std::function<bool(const std::wstring& exe, const std::atomic<bool>& cancel)> startNewLauncher;
+    // Watches the started game and EDLaunch processes on a worker; empty means watchLaunch.
+    std::function<WatchOutcome(const WatchNames&, const WatchTiming&, const std::atomic<bool>*,
+                               const std::function<void(WatchEvent)>&)> watchGame;
 
     // The window's side. `post` runs a job on the window's thread.
     std::function<void(std::function<void()>)> post;
     std::function<void()> changed;          // state moved: repaint, re-enable
-    std::function<void()> payloadSwitched;  // an update was adopted and the payload is now it: carry on to the install
+    std::function<bool()> canBeginUpdate;    // allow the window to protect an open settings draft
+    std::function<bool()> payloadSwitched;  // true when install succeeded, was already current, or was declined
     std::function<void()> closeWindow;      // the new launcher is running: this one is done
     // The game started (true) or is over (false), on every route. The window is minimised while the game
     // runs and comes back when it exits, and stays open for another Play.
@@ -144,6 +172,7 @@ public:
     // The Update button. Self-update first if the manifest wants a newer launcher (and this is
     // the canonical copy), restarting; then the cache, the manifest and the payload.
     void beginUpdate();
+    void selectedGameChanged();
 
     // Starts the game and watches until it is over. `elevated` refuses, before anything is contacted.
     // A Steam or Frontier-store install ("Frontier launcher") with direct launch on signs in to Frontier and
@@ -153,7 +182,9 @@ public:
     // `on` false puts the original back. The mode file is written only when turning it on.
     bool standInForEdLaunch(const std::wstring& gameDir, bool on, bool vr, std::string* error);
     void beginPlay(const std::wstring& source, const std::wstring& gameDir, bool vr, bool elevated,
-                   const RouteOps& ops, const WatchNames& names, const WatchTiming& timing);
+                   const RouteOps& ops, const WatchNames& names, const WatchTiming& timing,
+                   const std::function<bool()>& confirmPlay = {},
+                   const PreparePlaySettings& prepareSettings = {});
     bool playing() const { return playing_; }
     const std::string& playLine() const { return playLine_; }
 
@@ -178,6 +209,9 @@ public:
     // The saved language code, or empty when the file names none (the window then uses Windows).
     const std::string& language() const { return language_; }
     void setLanguage(const std::string& code);
+    // The saved theme ("dark", "light", or empty for system default).
+    const std::string& theme() const { return theme_; }
+    void setTheme(const std::string& mode);
     // Preferred VR headset mode, or VrHeadsetMode::NotSet when unset.
     edvr::VrHeadsetMode vrStereoMode() const { return vrStereoMode_; }
     void setVrStereoMode(edvr::VrHeadsetMode mode);
@@ -186,6 +220,19 @@ public:
     edvr::VrHeadsetMode seedVrStereoModeFromSettings(const std::wstring& gameDir);
     // Saves the setting to launcher.ini. The window's checkbox; --close-after-start does not write it.
     void setCloseAfterStart(bool on);
+    // Optional tailored 2DMigoto runtime for EDHM (launcher.ini edhm_2dmigoto).
+    // Turning it on calls `confirm` first; a false leaves it off. Turning it off never asks.
+    bool edhm2dMigoto() const { return edhm2dMigoto_; }
+    bool setEdhm2dMigoto(bool on, const std::function<bool()>& confirm);
+    // Transient warning displayed under the EDHM 2DMigoto setting (e.g. antivirus interference).
+    const std::string& edhmWarning() const { return edhmWarning_; }
+    void setEdhmWarning(const std::string& warning);
+    // True when the currently adopted release failed to download the opt-in EDHM 2DMigoto asset
+    // (persisted via launcher.ini edhm_optin_failed_manifest).
+    bool edhmOptInDownloadFailed() const { return edhmOptInDownloadFailed_; }
+    // Explicit user retry after a failed opt-in EDHM 2DMigoto download: clears
+    // edhm_optin_failed_manifest, checks for the release, and starts downloading once available.
+    void retryEdhmOptInDownload();
     // True once the game has been seen running (or the direct start gave a process), for the run's exit code.
     bool gameStarted() const { return gameStarted_; }
 
@@ -196,10 +243,16 @@ public:
 
 private:
     void beginCheck();
-    void checkDone(const UpdateCheck& result);
+    void checkDone(const UpdateCheck& result, const std::string& launcherSha, const std::string& channel);
     void updateFailed(const std::string& why);
     void finishSelfUpdate();
-    void payloadLoaded(const PayloadLoad& load);
+    void finishManagedSelfUpdate(const std::string& updateScope);
+    std::string managedUpdateScope() const;
+    std::string pendingManagedManifest() const;
+    void resumeManagedUpdate();
+    void confirmSwitchedPayload(const std::string& pending);
+    void finishManagedUpdate(const std::string& pending);
+    void payloadLoaded(const PayloadLoad& load, unsigned long long gen, bool notify = true);
     UpdaterSettings updaterSettings() const;
     std::unique_ptr<HttpClient> makeHttp() const;
     void post(std::function<void()> job) { env_.post(std::move(job)); }
@@ -217,9 +270,10 @@ private:
     // while direct launch is on, so an unset mode skips the Settings.xml write rather than failing.
     void startRouteAndWatch(const std::wstring& source, const std::wstring& gameDir, bool vr, bool elevated,
                             const RouteOps& ops, const WatchNames& names, const WatchTiming& timing,
-                            const std::string& startLine, bool direct = false, bool allowUnsetVrMode = false);
+                            const std::string& startLine, bool direct = false, bool allowUnsetVrMode = false,
+                            const PreparePlaySettings& prepareSettings = {});
     void beginDirectPlay(const std::wstring& source, const std::wstring& gameDir, bool vr, const RouteOps& ops,
-                         const WatchNames& names, const WatchTiming& timing);
+                         const WatchNames& names, const WatchTiming& timing, const PreparePlaySettings& prepareSettings);
     // Posts `ask` to the window's thread and waits for it from the worker. False when it was cancelled or
     // the session is closing. The answers travel in shared state, so a worker that gives up leaves nothing dangling.
     struct Asked;
@@ -231,19 +285,29 @@ private:
 
     PayloadState payloadState_ = PayloadState::Loading;
     PayloadLoad payload_;
+    unsigned long long payloadGen_ = 0;  // monotonic counter so stale startup loads cannot overwrite newer updates
     CheckState checkState_ = CheckState::NotYet;
     UpdateCheck check_;
     std::string updateLine_;
     std::string channel_ = "stable";
+    std::string checkChannel_;
+    std::string launcherSha_;
     bool updating_ = false;
-    bool autoResumed_ = false;  // the update that followed a self-update's restart was started
+    bool recheckNeeded_ = false;  // queued re-check when opt-in state changes during an in-flight check/update
+    bool autoUpdateAfterCheck_ = false;  // explicit user retry: start beginUpdate() once check reports Available
+    bool autoResumed_ = false;  // handled continuation after a native launcher restart
+    bool managedConfirmation_ = false;  // a pending managed update's install prompt is open
     bool playing_ = false;
     bool directLaunch_ = false;
     bool closeAfterStart_ = false;
     bool steamFrontierLogin_ = false;
+    bool edhm2dMigoto_ = false;
+    bool edhmOptInDownloadFailed_ = false;
+    std::string edhmWarning_;
     bool gameStarted_ = false;
     edvr::VrHeadsetMode vrStereoMode_ = edvr::VrHeadsetMode::NotSet;
     std::string language_;
+    std::string theme_;
     bool applying_ = false;
     std::string playLine_;
 };

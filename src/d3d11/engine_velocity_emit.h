@@ -3,18 +3,18 @@
 // logic with no D3D in it, so tools/engine_velocity_test drives it with a
 // fake owner, dictionary and node lists laid out as the engine lays them.
 //
-// The existing SECONDARY producer (build 334925; docs/kinematic-motion-injection-2026-09-19.md,
+// The existing SECONDARY producer (build 337337; docs/kinematic-motion-injection-2026-09-19.md,
 // 2026-09-23 "Phase 1 built", and the decompiles it cites):
-//   FUN_144315A20(rig record, owner, masks, tail) builds the record's
+//   FUN_1443A0620(rig record, owner, masks, tail) builds the record's
 //   0x150-byte pool record on its stack -- byte-for-byte the t33 record --
 //   copying rig+0x170/+0x178 (position) and +0x17C/+0x180 (packed
 //   quaternion) into BOTH pose blocks (+0x08/+0x10 and +0x124/+0x138), then
 //   for each LOD with a view mask (k <= 7) appends the whole record to the
-//   tail node of the list FUN_143699C00(owner+0x260, rig+0x250) returns and
-//   increments owner+0x2A4 (0x144315DB1/0x144315DB5). Nodes hold 8 records:
+//   tail node of the list FUN_143707960(owner+0x260, rig+0x250) returns and
+//   increments owner+0x2A4 (0x1443A09B1/0x1443A09B5). Nodes hold 8 records:
 //   [0] next, [1] prev (the first/last link to entry+0x28), count at +0x18,
 //   records at +0x20+i*0x150. The owner is per collection and has one
-//   writer, the job running the call; the copier 0x4C846A0 later copies
+//   writer, the job running the call; the copier 0x4D31DC0 later copies
 //   whole records into the mapped pool. Nothing on the CPU reads record
 //   bytes +0x120..+0x13F except those whole-record copies, and nothing
 //   writes +0x120 at all (it is uninitialised stack in every producer).
@@ -31,9 +31,9 @@
 // not re-evaluate keeps its last pair and marker, and without the stamp the
 // compose replays that stale delta indefinitely.
 //
-// PRIMARY 42B6D50 shares these canonical collection-record history rules,
+// PRIMARY 4341940 shares these canonical collection-record history rules,
 // but uses its exact owned model-key append and an emission sink. It never
-// writes native records. Verified 3684630 clear, 43513A0 relocation and 4C846A0 upload
+// writes native records. Verified 3684630 clear, 43DC000 relocation and 4D31DC0 upload
 // boundaries carry address ownership into engine_velocity_primary_copy;
 // full native-record guards permit previous-pose writes only in EDVR's
 // private clone. Unproved identity, deformation or ownership stays native.
@@ -54,6 +54,7 @@
 //     the record's history is uncertified the same way. Mixed calls never
 //     commit a joined history.
 #include <windows.h>
+#include <intrin.h>
 
 #include <atomic>
 #include <cstdint>
@@ -70,7 +71,7 @@ constexpr uint32_t kMasked = 0x7FC0ED02u;
 constexpr uintptr_t kRecordNode = 0x18;     // the reuse discriminator
 constexpr uintptr_t kRecordPos = 0x170;     // f32 x3
 constexpr uintptr_t kRecordQuat = 0x17C;    // u16 x4
-constexpr uintptr_t kRecordKey = 0x250;     // FUN_143699C00's key argument
+constexpr uintptr_t kRecordKey = 0x250;     // FUN_143707960's key argument
 constexpr uintptr_t kOwnerDictionary = 0x260;
 constexpr uintptr_t kOwnerCount = 0x2A4;
 constexpr uintptr_t kEntryAnchor = 0x28;    // the list's sentinel (first node at +0x28, tail at +0x30)
@@ -114,13 +115,46 @@ inline uint64_t mixBits(uint64_t x) {
     return x;
 }
 
+inline uint32_t currentThreadShard() noexcept {
+#if defined(_M_X64)
+    const uint32_t tid = static_cast<uint32_t>(__readgsdword(0x48));
+#else
+    const uint32_t tid = static_cast<uint32_t>(GetCurrentThreadId());
+#endif
+    return ((tid >> 2) ^ (tid >> 6)) & 15u;
+}
+
+// 16 cache-line-padded slots indexed by thread shard to eliminate cross-core
+// cache-line bouncing on high-frequency worker counters.
+struct ShardedCounter {
+    static constexpr size_t kShards = 16;
+    struct alignas(64) Slot { std::atomic<uint64_t> value{0}; };
+    Slot slots[kShards];
+    uint64_t fetch_add(uint64_t n, std::memory_order order = std::memory_order_relaxed) noexcept {
+        return slots[currentThreadShard()].value.fetch_add(n, order);
+    }
+    uint64_t load(std::memory_order order = std::memory_order_relaxed) const noexcept {
+        uint64_t sum = 0;
+        for (const auto& s : slots) sum += s.value.load(order);
+        return sum;
+    }
+    void store(uint64_t v, std::memory_order order = std::memory_order_relaxed) noexcept {
+        slots[0].value.store(v, order);
+        for (size_t i = 1; i < kShards; ++i) slots[i].value.store(0, order);
+    }
+    operator uint64_t() const noexcept { return load(std::memory_order_relaxed); }
+};
+
 // Counters. Relaxed atomics: several job threads emit at once.
 struct Stats {
-    std::atomic<uint64_t> calls{0}, callsWithItems{0}, itemsAppended{0}, drained{0}, tooMany{0};
+    ShardedCounter calls, callsWithItems, itemsAppended;
+    std::atomic<uint64_t> drained{0}, tooMany{0};
     std::atomic<uint64_t> readFaults{0}, locateFailures{0}, disagreements{0}, writeFaults{0};
-    std::atomic<uint64_t> itemsJoined{0}, itemsMoving{0}, itemsMasked{0};
-    std::atomic<uint64_t> recordsMoving{0}, firstSeen{0}, gaps{0}, identityResets{0};
-    std::atomic<uint64_t> repeats{0}, sameFrameChanges{0}, overflow{0};
+    ShardedCounter itemsJoined, itemsMoving, itemsMasked;
+    ShardedCounter recordsMoving, firstSeen, gaps;
+    std::atomic<uint64_t> identityResets{0};
+    ShardedCounter repeats;
+    std::atomic<uint64_t> sameFrameChanges{0}, overflow{0};
     // Why a call was masked beyond the three baseline cases above: the
     // previous frame's pose was not certified (a same-tick change or a
     // failed call then), or this call itself failed provenance.
@@ -131,20 +165,22 @@ struct Stats {
     // evaluated, of those moving since their previous evaluated frame, split
     // by whether any call that frame appended items; gaps of census records,
     // split by whether the record was evaluated (without items) in between.
-    std::atomic<uint64_t> censusFrames{0}, censusMovingDrawn{0}, censusMovingUndrawn{0};
+    ShardedCounter censusFrames, censusMovingDrawn, censusMovingUndrawn;
     std::atomic<uint64_t> gapsEvaluatedBetween{0}, gapsUnevaluated{0};
     void clear() {
-        for (auto* c : {&calls, &callsWithItems, &itemsAppended, &drained, &tooMany, &readFaults,
-                        &locateFailures, &disagreements, &writeFaults, &itemsJoined, &itemsMoving,
-                        &itemsMasked, &recordsMoving, &firstSeen, &gaps, &identityResets, &repeats,
-                        &sameFrameChanges, &overflow, &uncertifiedHistory, &callsUnproven, &taints,
-                        &censusFrames, &censusMovingDrawn, &censusMovingUndrawn, &gapsEvaluatedBetween,
-                        &gapsUnevaluated})
+        for (auto* c : {&calls, &callsWithItems, &itemsAppended, &itemsJoined, &itemsMoving, &itemsMasked,
+                        &recordsMoving, &firstSeen, &gaps, &repeats, &censusFrames, &censusMovingDrawn,
+                        &censusMovingUndrawn})
+            c->store(0, std::memory_order_relaxed);
+        for (auto* c : {&drained, &tooMany, &readFaults, &locateFailures, &disagreements, &writeFaults,
+                        &identityResets, &sameFrameChanges, &overflow, &uncertifiedHistory, &callsUnproven,
+                        &taints, &gapsEvaluatedBetween, &gapsUnevaluated})
             c->store(0, std::memory_order_relaxed);
         for (auto& c : gapAge) c.store(0, std::memory_order_relaxed);
     }
 };
-inline void bump(std::atomic<uint64_t>& c, uint64_t n = 1) { c.fetch_add(n, std::memory_order_relaxed); }
+inline void bump(std::atomic<uint64_t>& c, uint64_t n = 1) noexcept { c.fetch_add(n, std::memory_order_relaxed); }
+inline void bump(ShardedCounter& c, uint64_t n = 1) noexcept { c.fetch_add(n, std::memory_order_relaxed); }
 inline unsigned gapBucket(uint32_t age) { return age <= 2 ? 0u : age <= 4 ? 1u : age <= 8 ? 2u : age <= 64 ? 3u : 4u; }
 
 // The previous-pose table: per engine record (pointer, with record+0x18 as
@@ -285,7 +321,7 @@ private:
 };
 
 // The evaluation census: for one engine record in eight (by address, so the
-// same records every frame), every FUN_144315A20 call -- with items or
+// same records every frame), every FUN_1443A0620 call -- with items or
 // without -- notes the record's pose, so the log can say how many moving
 // records are evaluated here but not drawn, and
 // whether a history gap is a record evaluated without items (culled, not
@@ -364,7 +400,7 @@ inline uint64_t read64(uintptr_t address, bool& ok) noexcept {
     return v;
 }
 
-// FUN_143699C00: (owner+0x260, rig+0x250) -> the dictionary entry.
+// FUN_143707960: (owner+0x260, rig+0x250) -> the dictionary entry.
 using LookupFn = uintptr_t (__fastcall*)(uintptr_t dictionary, uintptr_t key);
 inline uintptr_t guardedLookup(LookupFn lookup, uintptr_t dictionary, uintptr_t key) noexcept {
     __try { return lookup(dictionary, key); }
@@ -406,7 +442,7 @@ inline bool readItemPose(uintptr_t item, Pose& pose) noexcept {
 
 // The primary builder is called for a collection record, not for a model
 // identity: different objects share its owner and dictionary key. Its outer
-// 42B7040 call supplies record+0x210 and *(record+0x290), respectively.
+// 4341C20 call supplies record+0x210 and *(record+0x290), respectively.
 struct PrimaryIdentity { uintptr_t record = 0, node = 0, context = 0; };
 using EmissionSink = bool (*)(uintptr_t item, const Pose& now, const Pose& previous,
                              uint32_t marker, uint32_t frame) noexcept;
@@ -472,8 +508,8 @@ inline void observe(uintptr_t record, uintptr_t owner, int32_t before, int32_t a
                 !read(items[j] + kItemPrevQuat, &copied.w[3], 8)) {
                 bump(s.readFaults); continue;
             }
-            // The secondary 4315A20 initializer also fixes both scale words
-            // to verified DAT_4DE165C=1.0; shared canonical history has the
+            // The secondary 43A0620 initializer also fixes both scale words
+            // to verified DAT_4E8FB1C=1.0; shared canonical history has the
             // same unit-scale domain. Only rigid primary records qualify. Bones
             // or variable scale need their own previous deformation source.
             if (header[0] != 0 || header[1] != 0x3F800000u || copiedScale != 0x3F800000u) {

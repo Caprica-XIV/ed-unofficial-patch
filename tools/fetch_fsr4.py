@@ -1,4 +1,4 @@
-"""Fetch and verify EDVR's pinned AMD FidelityFX (FSR 4.1) SDK subset.
+"""Fetch and verify EDVR's pinned AMD FidelityFX (FSR 4.1.2) SDK subset.
 
     python tools/fetch_fsr4.py [--dest DIR] [--dry-run]
     python tools/fetch_fsr4.py --verify DIR
@@ -6,9 +6,9 @@
 
 Downloads the ffx-api headers (loader, types, DX12, upscale), AMD's two signed
 D3D12 runtime DLLs (amd_fidelityfx_loader_dx12.dll, the one the app calls, and
-amd_fidelityfx_upscaler_dx12.dll, the FSR 4.1.1 provider beside it) and the
+amd_fidelityfx_upscaler_dx12.dll, the FSR 4.1.2 provider beside it) and the
 SDK licence from AMD's official FidelityFX-SDK repository at one pinned commit
-(tag v2.3.0). Every file is checked against its pinned SHA-256 before it is
+(tag v2.4.0). Every file is checked against its pinned SHA-256 before it is
 installed. No import library is staged: EDVR loads the loader dynamically.
 
 The repository stores the DLLs as ordinary git blobs (no Git LFS), so
@@ -24,11 +24,12 @@ relative structure under include\\FidelityFX is kept exactly):
     bin\\amd_fidelityfx_loader_dx12.dll, bin\\amd_fidelityfx_upscaler_dx12.dll
     LICENSE.txt                      (the SDK's docs/license.md)
 
-Default destination is %LOCALAPPDATA%\\EDVR\\fsr4-sdk, shared by checkouts;
-pass --dest third_party\\fsr4 for a self-contained checkout. --dry-run is
-strictly read-only. The SDK licence is included in the staged payload; this
-tool does not request or record licence acceptance. The licence opens with a
-binary-only redistribution grant and then lists the signed DLLs under MIT; it
+Default destination is %LOCALAPPDATA%\\EDUP\\fsr4-sdk, shared by checkouts;
+pass --dest third_party\\fsr4 for a self-contained checkout. If neither has a
+copy, build.bat reads one from the folder from before the rename,
+%LOCALAPPDATA%\\EDVR\\fsr4-sdk. --dry-run is strictly read-only. The SDK licence
+is included in the staged payload; this tool does not request or record licence
+acceptance. The licence opens with a binary-only redistribution grant and then lists the signed DLLs under MIT; it
 is ambiguous, so nothing here ships the DLLs in an installer or release
 package (design doc fsr-upscaler-design-2026-09-16.md, decision D8).
 """
@@ -42,18 +43,21 @@ import tempfile
 import urllib.request
 from pathlib import Path
 
+sys.dont_write_bytecode = True    # a dry run must not write an import cache for the helper
+import sdk_paths  # noqa: E402
+
 URL = "https://raw.githubusercontent.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK"
-COMMIT = "60f4ea81909200d8542eca14dccb2628b763a9a3"  # FidelityFX SDK v2.3.0 (tag v2.3.0, 2026-06-24)
-SDK_VERSION = "2.3.0"
-RUNTIME_VERSION = "FSR 4.1.1"  # amd_fidelityfx_upscaler_dx12.dll FileVersion 4.1.1.2740; the loader is 2.3.0.2740
+COMMIT = "7539ae8b6568ad29ed78a753404351daf3b5cca7"  # FidelityFX SDK v2.4.0 (tag v2.4.0, 2026-10-28)
+SDK_VERSION = "2.4.0"
+RUNTIME_VERSION = "FSR 4.1.2"  # amd_fidelityfx_upscaler_dx12.dll FileVersion 4.1.2.4555; the loader is 2.3.0.4555
 DLLS = ("bin/amd_fidelityfx_loader_dx12.dll", "bin/amd_fidelityfx_upscaler_dx12.dll")
 FILES = {
     "include/FidelityFX/api/include/ffx_api.h": (
         "Kits/FidelityFX/api/include/ffx_api.h",
-        "e1a9d1b559eaf75f4cb401f1c43a66e2f3dc9621abfeb58b9c6fac56443177fd"),
+        "4d9dcf243ef5efbf03340a02f16b51a22053243a22e8a9a0b3ce91c26982b4bf"),
     "include/FidelityFX/api/include/ffx_api_types.h": (
         "Kits/FidelityFX/api/include/ffx_api_types.h",
-        "cc0adc0ffc804dd7cd03c39c15581b575e416383177ffe95060201d52cc0fc49"),
+        "53f07c113a9ba493f297656e4481b6539aed0afc9f3cc8da682aa477d270c46c"),
     "include/FidelityFX/api/include/ffx_api_loader.h": (
         "Kits/FidelityFX/api/include/ffx_api_loader.h",
         "18d1901dbbc881e8131b91c65ad44bb3b4a1de6c31435d5b75236f16727ba80e"),
@@ -62,22 +66,21 @@ FILES = {
         "c9afbc3c4c673723e9e5369a666f0ff54560543b5a93537f8ff453bf1c3bf530"),
     "include/FidelityFX/upscalers/include/ffx_upscale.h": (
         "Kits/FidelityFX/upscalers/include/ffx_upscale.h",
-        "65be36d5653eb71c10379e0204f7bb7cd6a8aeec96e6f8cffc5f59ffeb1f89bf"),
+        "13091e7fe5fd9c82b1fb7c044b9f08f664d9653f599d2ea500738709236fca4d"),
     "bin/amd_fidelityfx_loader_dx12.dll": (
         "Kits/FidelityFX/signedbin/amd_fidelityfx_loader_dx12.dll",
-        "e2d85aa05a9bd9ed8b38935fdf5199372cca6f74c12015143bb6f945ee1608aa"),
+        "e2191d3c0828be45eb8affd4e3ec0378f2293adc345b772a7170edcf3b021ecb"),
     "bin/amd_fidelityfx_upscaler_dx12.dll": (
         "Kits/FidelityFX/signedbin/amd_fidelityfx_upscaler_dx12.dll",
-        "d0dcccc74a43c44ba435b7a369b456e0970d8a4464e4bd683119b374f2c9fb46"),
+        "aad4fccccb29084a655f9a4f9f613bd22c8c03fb4a0f8840148cc6543b4ccace"),
     "LICENSE.txt": (
         "docs/license.md",
-        "6757f2fec461238da6f84f83536ec195e8c036b1773a06f6f34301b9ed8c0963"),
+        "410f9c138e766e846acf2dc93db768198def0293a017d7e3296815b451688dbe"),
 }
 
 
 def default_dest():
-    base = os.environ.get("LOCALAPPDATA") or os.path.join(os.path.expanduser("~"), "AppData", "Local")
-    return os.path.join(base, "EDVR", "fsr4-sdk")
+    return sdk_paths.default_dest("fsr4-sdk")
 
 
 def sha256_bytes(data):
@@ -193,7 +196,7 @@ def fetch(dest, dry_run=False, downloader=download_file):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--dest", default=None, help="SDK destination (default: %%LOCALAPPDATA%%\\EDVR\\fsr4-sdk)")
+    ap.add_argument("--dest", default=None, help="SDK destination (default: %%LOCALAPPDATA%%\\EDUP\\fsr4-sdk)")
     ap.add_argument("--verify", default=None, metavar="DIR", help="verify an existing SDK copy and exit")
     ap.add_argument("--dry-run", action="store_true", help="show the pinned files without network or writes")
     ap.add_argument("--self-test", action="store_true", help="run offline fixture checks and exit")
@@ -314,6 +317,7 @@ def self_test():
             code = fetch(dest, downloader=lambda source: by_source[source])
             expect("replacement", code == 0 and not verify(dest, quiet=True) and
                    not os.path.exists(dest + ".fsr4-old"), "a good replacement did not land cleanly")
+            sdk_paths.check_fetch_default(default_dest, "fsr4-sdk", expect, main)
             dry_parent = os.path.join(base, "dry-parent")
             dry_dest = os.path.join(dry_parent, "dry")
             output = io.StringIO()

@@ -6,7 +6,7 @@
 //   * vscreen.cpp: the family flag is set from the family rule; Prepare (the game's own viewport) comes BEFORE the layer's bracket and only for a
 //     draw the layer decided to take; Begin comes after the bracket (the layer's remapped viewport is what the tent is made for) and before the
 //     game's own issue, for a draw the layer actually bracketed; End follows the issue and comes BEFORE the layer's own restore; the family rule's
-//     gatherer reads the pixel shader for the two line vertex shaders (the pair is the key); the boundary tick and the shutdown are there.
+//     gatherer reads the pixel shader for the line and dust vertex shaders (the pair is the key); the boundary tick and the shutdown are there.
 //   * ui_layer.cpp: the bars' 30 s line follows the orbit lines'.
 //   * object_probe.cpp: the aux vertex capture watches the bars' draw whatever its instance count, with a copy cap that holds the 140 vertices and a
 //     line that names the offset.
@@ -56,7 +56,7 @@ static bool wiredFlatBars(const std::string& t) {
     const size_t prepare = found(begin) ? t.find("if(uiBars)flatUiLayerBarsPrepare(ctx);", begin) : std::string::npos;
     const size_t layerBegin = found(prepare) ? t.find("uiTaken=flatUiLayerBegin(ctx);", prepare) : std::string::npos;
     const size_t barsBegin = found(layerBegin) ? t.find("if(uiTaken&&uiBars)uiBarsBound=flatUiLayerBarsBegin(ctx,uiBarsVertices);", layerBegin) : std::string::npos;
-    const size_t end = t.find("void FlatRuntimeDrawScope::endActualDraw()");
+    const size_t end = t.find("void FlatRuntimeDrawScope::endActualDraw(", begin);
     const size_t barsEnd = found(end) ? t.find("if(uiBarsBound&&ctx){flatUiLayerBarsEnd(ctx);uiBarsBound=false;}", end) : std::string::npos;
     const size_t layerEnd = found(end) ? t.find("if(uiTaken&&!uiEnded&&ctx){flatUiLayerEnd(ctx);uiEnded=true;}", end) : std::string::npos;
     const size_t dtor = t.find("FlatRuntimeDrawScope::~FlatRuntimeDrawScope()");
@@ -68,10 +68,31 @@ static bool wiredFlatBars(const std::string& t) {
     // the decision is before the issue's Begin; Prepare (the game's viewport) before the layer's Begin, the strip's Begin after it; End before the layer's End in both places
     return decide < begin && prepare < layerBegin && layerBegin < barsBegin && barsEnd < layerEnd && dBarsEnd < dLayerEnd && end < dtor;
 }
+static bool wiredVrNormalDust(const std::string& t) {
+    const size_t fn = t.find("void forwardWithVerdict(");
+    if (!found(fn)) return false;
+    const size_t issue = t.find("const bool originalIssued=observedDraw(", fn);
+    if (!found(issue)) return false;
+    const size_t bind = t.rfind("const bool layered = uiLayer && uiLayerBegin(self);", issue);
+    const size_t replay = t.find("if (layered && originalIssued && normalDustFamily && kind == 'N')\n"
+                                 "        vScreenReissueNormalSpaceDust(self,", issue);
+    const size_t restore = t.find("uiLayerEnd(self);", issue);
+    return found(restore) && found(bind) && found(replay) && fn < bind && bind < issue && replay < restore;
+}
+
+static bool wiredFlatNormalDust(const std::string& t) {
+    const size_t end = t.find("void FlatRuntimeDrawScope::endActualDraw(");
+    if (!found(end)) return false;
+    const size_t replay = t.find("if (ctx && visibleOriginalIssued && uiTaken && uiNormalDust && weaponDrawKind == 'N')\n"
+                                 "        vScreenReissueNormalSpaceDust(ctx,", end);
+    const size_t restore = t.find("flatUiLayerEnd(ctx);", end);
+    return found(replay) && found(restore) && replay < restore;
+}
+
 static bool wiredGatherer(const std::string& t) {
     const size_t fn = t.find("UiLayerFamily uiLayerFamilyOf(State* s, char kind, UINT count, UINT instances) {");
     if (!found(fn)) return false;
-    const size_t read = t.find("if (f.targetKind == 1 && (f.vs == kHoloTargetSphere || f.vs == kUiVsOrbitLines || f.vs == kUiVsSupercruiseBars || f.vs == kUiVsSpaceDust || f.vs == kVsNormalSpaceDust))", fn);
+    const size_t read = t.find("if (f.targetKind == 1 && (f.vs == kHoloTargetSphere || f.vs == kUiVsOrbitLines || f.vs == kUiVsSupercruiseBars || f.vs == kUiVsSpaceDust || f.vs == kVsNormalSpaceDust || f.vs == kVsNormalSpaceDustEdhm))", fn);
     const size_t ps = t.find("f.ps = bindingShaderHash(BindSlot::Ps);", fn);
     return found(read) && found(ps) && ps > read && ps - read < 300;
 }
@@ -106,7 +127,7 @@ static bool wiredWatch(const std::string& t) {
     const size_t fn = t.find("static bool watches(uint64_t vs) {");
     if (!found(fn)) return false;
     const size_t bars = t.find("case 0xA47A3315FFF5E2E4ull:", fn);
-    const size_t dust = t.find("case 0x9BFC7FD232328391ull:", fn);
+    const size_t dust = t.find("case 0x72A645B0F8726E57ull:", fn);
     // the cases fall through to the list's one `return true;` (the first one in the function is the solar draws' early answer)
     const size_t ret = found(dust) ? t.find("return true;", dust) : std::string::npos;
     const size_t end = t.find("default: return false;", fn);
@@ -169,13 +190,26 @@ static void wiringCases() {
           "control: a strip End after the layer's own End trips the pin");
     check(!wiredFlatBars(replaced(flatRuntime, "uiBars = flatUiLayerDecidedBars(); uiBarsVertices = count;", "")), "control: a decision that never remembers the bars trips the pin");
 
-    check(wiredGatherer(vscreen), "vscreen.cpp: the family rule's gatherer reads the pixel shader for the two line vertex shaders (the pair is the key)");
-    check(!wiredGatherer(replaced(vscreen, "f.vs == kHoloTargetSphere || f.vs == kUiVsOrbitLines || f.vs == kUiVsSupercruiseBars || f.vs == kUiVsSpaceDust || f.vs == kVsNormalSpaceDust", "f.vs == kHoloTargetSphere || f.vs == kUiVsOrbitLines || f.vs == kUiVsSpaceDust || f.vs == kVsNormalSpaceDust")),
-          "control: a gatherer that never reads the bars' pixel shader trips the pin");
-    check(!wiredGatherer(replaced(vscreen, "f.vs == kHoloTargetSphere || f.vs == kUiVsOrbitLines || f.vs == kUiVsSupercruiseBars || f.vs == kUiVsSpaceDust || f.vs == kVsNormalSpaceDust", "f.vs == kHoloTargetSphere || f.vs == kUiVsOrbitLines || f.vs == kUiVsSupercruiseBars || f.vs == kVsNormalSpaceDust")),
-          "control: ...nor the space dust's");
-    check(!wiredGatherer(replaced(vscreen, "f.vs == kHoloTargetSphere || f.vs == kUiVsOrbitLines || f.vs == kUiVsSupercruiseBars || f.vs == kUiVsSpaceDust || f.vs == kVsNormalSpaceDust", "f.vs == kHoloTargetSphere || f.vs == kUiVsOrbitLines || f.vs == kUiVsSupercruiseBars || f.vs == kUiVsSpaceDust")),
-          "control: ...nor the normal-space dust's (2026-11-03: without its pixel shader the pair never names the family and the dust stays in the scene)");
+    check(wiredVrNormalDust(vscreen), "VR issues dust copies after an issued draw into the bound layer and before restore");
+    check(!wiredVrNormalDust(replaced(vscreen, "layered && originalIssued && normalDustFamily", "originalIssued && normalDustFamily")),
+          "control: VR dust replay must refuse a failed layer bind");
+    check(!wiredVrNormalDust(replaced(vscreen, "layered && originalIssued && normalDustFamily", "layered && normalDustFamily")),
+          "control: VR dust replay must refuse a withheld draw");
+    check(wiredFlatNormalDust(flatRuntime), "flat issues dust copies only after a visible original into the bound layer and before restore");
+    check(!wiredFlatNormalDust(replaced(flatRuntime, "visibleOriginalIssued && uiTaken && uiNormalDust", "uiTaken && uiNormalDust")),
+          "control: flat dust replay must refuse a withheld draw");
+    check(!wiredFlatNormalDust(replaced(flatRuntime, "visibleOriginalIssued && uiTaken && uiNormalDust", "visibleOriginalIssued && uiNormalDust")),
+          "control: flat dust replay must refuse a failed layer bind");
+
+    check(wiredGatherer(vscreen), "vscreen.cpp: the family rule's gatherer reads the pixel shader for the line and dust vertex shaders");
+    check(!wiredGatherer(replaced(vscreen, " || f.vs == kUiVsSupercruiseBars || f.vs == kUiVsSpaceDust", " || f.vs == kUiVsSpaceDust")),
+          "control: a gatherer without the bars' pixel shader trips the pin");
+    check(!wiredGatherer(replaced(vscreen, " || f.vs == kUiVsSpaceDust || f.vs == kVsNormalSpaceDust", " || f.vs == kVsNormalSpaceDust")),
+          "control: a gatherer without the supercruise dust's pixel shader trips the pin");
+    check(!wiredGatherer(replaced(vscreen, " || f.vs == kVsNormalSpaceDust || f.vs == kVsNormalSpaceDustEdhm", " || f.vs == kVsNormalSpaceDustEdhm")),
+          "control: a gatherer without the stock normal-space dust's pixel shader trips the pin");
+    check(!wiredGatherer(replaced(vscreen, " || f.vs == kVsNormalSpaceDustEdhm))", "))")),
+          "control: a gatherer without the EDHM normal-space dust's pixel shader trips the pin");
     check(wiredBoundary(vscreen), "vscreen.cpp: the boundary tick follows the layer's, and the shutdown follows the layer's");
     check(!wiredBoundary(without(vscreen, "tkSupercruiseBars.run([&] { supercruiseBarsFrameBoundary(g_state->ownerCtx); });")), "control: no boundary tick trips the pin");
     check(!wiredBoundary(without(vscreen, "    supercruiseBarsShutdown();\n")), "control: no shutdown trips the pin");
@@ -195,9 +229,9 @@ static void wiringCases() {
 
     const std::string snapshot = readText("src/d3d11/eye_draw_snapshot.h");
     check(snapshot.size() > 50000, "eye_draw_snapshot.h is read from the repo root");
-    check(wiredWatch(snapshot), "eye_draw_snapshot.h: the drawstate watch list names the bars' (A47A3315FFF5E2E4) and the space dust's (9BFC7FD232328391) vertex shaders");
+    check(wiredWatch(snapshot), "eye_draw_snapshot.h: the drawstate watch list names the bars' (A47A3315FFF5E2E4) and the space dust's (72A645B0F8726E57) vertex shaders");
     check(!wiredWatch(without(snapshot, "case 0xA47A3315FFF5E2E4ull:")), "control: a watch list without the bars trips the pin");
-    check(!wiredWatch(without(snapshot, "case 0x9BFC7FD232328391ull:")), "control: a watch list without the space dust trips the pin");
+    check(!wiredWatch(without(snapshot, "case 0x72A645B0F8726E57ull:")), "control: a watch list without the space dust trips the pin");
 
     check(wiredModule(module), "supercruise_bars.cpp: the shader from the build's bytecode, the binding's Begin and End, and no state set but through the binding class");
     check(!wiredModule(replaced(module, "g_gs = shaderSwapCreateGs(ctx, kSupercruiseBarsGsBytecode", "g_gs = shaderSwapCreateVs(ctx, kSupercruiseBarsGsBytecode")), "control: a shader made another way trips the pin");

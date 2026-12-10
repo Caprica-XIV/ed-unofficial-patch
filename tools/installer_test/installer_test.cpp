@@ -33,6 +33,7 @@
 #include "../../src/common/iniedit.h"
 #include "../../src/installer/app.h"
 #include "../../src/installer/apply.h"
+#include "../../src/installer/edhm_d3dx.h"
 #include "../../src/installer/plan.h"
 #include "../../src/installer/probe.h"
 #include "../../src/installer/logbundle.h"
@@ -194,26 +195,30 @@ struct TestTableRow {
     const char* path;
     unsigned profiles;     // when.profile bits, 0 for none
     bool nvidia;           // when.adapter = nvidia
+    const char* option;    // when.option, nullptr for none
     ExistingMode existing;
 };
 static const TestTableRow kTestTable[] = {
-    {"graphics", TargetRoot::Game, "d3d11.dll", kProfileAll, false, ExistingMode::Chain},
-    {"runtime", TargetRoot::Openvr, "openvr_api.dll", kProfileVr, false, ExistingMode::Runtime},
-    {"openxr_loader", TargetRoot::Openvr, "openxr_loader.dll", kProfileVr, false, ExistingMode::Replace},
-    {"openxr_license", TargetRoot::Openvr, "OPENXR-LOADER-LICENSE.txt", kProfileVr, false, ExistingMode::Replace},
-    {"settings_vr", TargetRoot::Game, "edvr.ini", kProfileVr, false, ExistingMode::Settings},
-    {"settings_flat", TargetRoot::Game, "edvr-flat.ini", kProfileFlat, false, ExistingMode::Settings},
-    {"dittosr_license", TargetRoot::Game, "DITTOSR-LICENSE.txt", kProfileAll, false, ExistingMode::Owned},
-    {"dittosr_gsr_license", TargetRoot::Game, "DITTOSR-GSR-LICENSE.txt", kProfileAll, false, ExistingMode::Owned},
-    {"dlss", TargetRoot::Game, "nvngx_dlss.dll", 0, true, ExistingMode::Owned},
-    {"xess", TargetRoot::Game, "libxess.dll", 0, false, ExistingMode::Owned},
-    {"xess_license", TargetRoot::Game, "INTEL-XESS-LICENSE.txt", 0, false, ExistingMode::Owned},
-    {"xess_third_party", TargetRoot::Game, "INTEL-XESS-THIRD-PARTY.txt", 0, false, ExistingMode::Owned},
-    {"xess_fg", TargetRoot::Game, "libxess_fg.dll", kProfileFlat, false, ExistingMode::Owned},
-    {"xess_ll", TargetRoot::Game, "libxell.dll", kProfileFlat, false, ExistingMode::Owned},
-    {"fsr4_loader", TargetRoot::Game, "amd_fidelityfx_loader_dx12.dll", 0, false, ExistingMode::Owned},
-    {"fsr4_upscaler", TargetRoot::Game, "amd_fidelityfx_upscaler_dx12.dll", 0, false, ExistingMode::Owned},
-    {"fsr4_license", TargetRoot::Game, "AMD-FIDELITYFX-LICENSE.txt", 0, false, ExistingMode::Owned},
+    {"graphics", TargetRoot::Game, "d3d11.dll", kProfileAll, false, nullptr, ExistingMode::Chain},
+    {"runtime", TargetRoot::Openvr, "openvr_api.dll", kProfileVr, false, nullptr, ExistingMode::Runtime},
+    {"openxr_loader", TargetRoot::Openvr, "openxr_loader.dll", kProfileVr, false, nullptr, ExistingMode::Replace},
+    {"openxr_license", TargetRoot::Openvr, "OPENXR-LOADER-LICENSE.txt", kProfileVr, false, nullptr, ExistingMode::Replace},
+    {"settings_vr", TargetRoot::Game, "edvr.ini", kProfileVr, false, nullptr, ExistingMode::Settings},
+    {"settings_flat", TargetRoot::Game, "edvr-flat.ini", kProfileFlat, false, nullptr, ExistingMode::Settings},
+    {"dittosr_license", TargetRoot::Game, "DITTOSR-LICENSE.txt", kProfileAll, false, nullptr, ExistingMode::Owned},
+    {"dittosr_gsr_license", TargetRoot::Game, "DITTOSR-GSR-LICENSE.txt", kProfileAll, false, nullptr, ExistingMode::Owned},
+    {"dlss", TargetRoot::Game, "nvngx_dlss.dll", 0, true, nullptr, ExistingMode::Owned},
+    {"xess", TargetRoot::Game, "libxess.dll", 0, false, nullptr, ExistingMode::Owned},
+    {"xess_license", TargetRoot::Game, "INTEL-XESS-LICENSE.txt", 0, false, nullptr, ExistingMode::Owned},
+    {"xess_third_party", TargetRoot::Game, "INTEL-XESS-THIRD-PARTY.txt", 0, false, nullptr, ExistingMode::Owned},
+    {"xess_fg", TargetRoot::Game, "libxess_fg.dll", kProfileFlat, false, nullptr, ExistingMode::Owned},
+    {"xess_ll", TargetRoot::Game, "libxell.dll", kProfileFlat, false, nullptr, ExistingMode::Owned},
+    {"fsr4_loader", TargetRoot::Game, "amd_fidelityfx_loader_dx12.dll", 0, false, nullptr, ExistingMode::Owned},
+    {"fsr4_upscaler", TargetRoot::Game, "amd_fidelityfx_upscaler_dx12.dll", 0, false, nullptr, ExistingMode::Owned},
+    {"fsr4_license", TargetRoot::Game, "AMD-FIDELITYFX-LICENSE.txt", 0, false, nullptr, ExistingMode::Owned},
+    {"edhm_2dmigoto", TargetRoot::Game, "d3d11_edhm.dll", 0, false, "edhm_2dmigoto", ExistingMode::OptIn},
+    {"edhm_2dmigoto_license", TargetRoot::Game, "EDHM-2DMIGOTO-LICENSE.txt", 0, false, "edhm_2dmigoto", ExistingMode::Owned},
+    {"edhm_2dmigoto_third_party", TargetRoot::Game, "EDHM-2DMIGOTO-THIRD-PARTY.txt", 0, false, "edhm_2dmigoto", ExistingMode::Owned},
 };
 
 static PayloadFileEntry* tfind(PayloadInfo& p, const std::string& id) {
@@ -236,7 +241,8 @@ static PayloadFileEntry& tfile(PayloadInfo& p, const std::string& id, const std:
         fresh.file.target.path = row->path;
         fresh.file.when.profiles = row->profiles;
         fresh.file.when.adapterNvidia = row->nvidia;
-        fresh.file.when.present = row->profiles != 0 || row->nvidia;
+        if (row->option) fresh.file.when.option = row->option;
+        fresh.file.when.present = row->profiles != 0 || row->nvidia || row->option != nullptr;
         fresh.file.existing = row->existing;
         p.files.push_back(std::move(fresh));
         e = &p.files.back();
@@ -1686,7 +1692,7 @@ static void testPlanner() {
         const Plan plan = planInstall(s, options, payload);
         check(hasStep(plan, Action::Rename, L"d3d11.dll", L"d3d11_reshade.dll"),
               "the intruder is kept, under its own name");
-        check(hasStep(plan, Action::WritePayload, nullptr, L"d3d11.dll"), "and EDVR goes back");
+        check(hasStep(plan, Action::WritePayload, nullptr, L"d3d11.dll"), "and ED-UP goes back");
         expectEq(iniValue(plannedIni(plan), "advanced.real_dll"), "d3d11_reshade.dll",
                  "with the chain pointed at it");
         check(notesMention(plan, "replaced ED-UP"), "the report says what happened");
@@ -1849,7 +1855,7 @@ static void testPlanner() {
         check(!hasStep(plan, Action::Backup, L"openvr_api.dll", L"openvr_api_orig.dll"),
               "native startup does not copy a legacy runtime back into use");
         check(hasStep(plan, Action::WritePayload, nullptr, L"openvr_api.dll"),
-              "and EDVR is reinstalled in front of it");
+              "and ED-UP is reinstalled in front of it");
     }
 
     {   // No Openvr folder: create it and install the complete native package.
@@ -2414,7 +2420,7 @@ static void testUnifiedDescriptor() {
         after.nativeConfig = fakeDll(DllKind::Edvr, joinPath(after.game.openvrDir, L"edup_openxr.ini"), update.nextState.nativeConfigSha);
         const Plan conversion = planInstall(after, convert, flat);
         check(!conversion.blocked, "a recorded both install converts to flat through the runtime proofs", unifiedProblems(conversion));
-        check(hasStep(conversion, Action::Delete, L"openvr_api.dll", nullptr), "the conversion retires EDVR's runtime");
+        check(hasStep(conversion, Action::Delete, L"openvr_api.dll", nullptr), "the conversion retires ED-UP's runtime");
         check(hasStep(conversion, Action::Backup, L"openvr_api_stock.dll", L"openvr_api.dll"),
               "the conversion restores the game's original runtime");
         check(conversion.nextState.profile == "flat", "the conversion records the flat edition");
@@ -2759,7 +2765,7 @@ static void testContentOwnership(const std::wstring& scratch) {
               "a startup config naming another loader is kept, with a note");
         check(!hasStep(plan, Action::Delete, L"edup_profile.ini", nullptr) &&
               notesMention(plan, "Keeping an unverified edup_profile.ini"),
-              "a descriptor that is not one of EDVR's texts is kept, with a note");
+              "a descriptor that is not one of ED-UP's texts is kept, with a note");
     }
     {   // Planning writes nothing: the cases above are planned over real files, and the folder is listed before and after.
         const std::wstring cdir = joinPath(scratch, L"content-ownership");
@@ -2798,7 +2804,7 @@ static void testSharedFilesKept() {
         check(!hasStep(plan, Action::Delete, L"openxr_loader.dll", nullptr) &&
               !hasStep(plan, Action::Backup, L"openxr_loader.dll", nullptr),
               "the matching loader is neither backed up nor removed");
-        check(notesMention(plan, kept), "and the report says nothing shows EDVR placed it");
+        check(notesMention(plan, kept), "and the report says nothing shows ED-UP placed it");
     }
     {   // The same bytes with the record listing them: the file is EDVR's, and goes.
         Survey s = baseSurvey(dir);
@@ -2862,6 +2868,19 @@ static std::string receiptText(const std::wstring& target, const char* state, co
            ", \"backup\": null, \"before_sha256\": null, \"installed_sha256\": \"" + loaderSha + "\"}]}";
 }
 
+// A plain receipt's last write, as a local time: install_edup.py ranks the plain receipt by its last write against the stamps in its
+// siblings' names (local), and stamps a rotated receipt with that write.
+static void receiptWrittenAt(const std::wstring& path, WORD year, WORD month, WORD day, WORD hour) {
+    SYSTEMTIME local{}, utc{};
+    local.wYear = year; local.wMonth = month; local.wDay = day; local.wHour = hour;
+    FILETIME ft{};
+    HANDLE h = CreateFileW(path.c_str(), FILE_WRITE_ATTRIBUTES, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
+    const bool ok = h != INVALID_HANDLE_VALUE && TzSpecificLocalTimeToSystemTime(nullptr, &local, &utc) &&
+                    SystemTimeToFileTime(&utc, &ft) && SetFileTime(h, nullptr, nullptr, &ft);
+    if (h != INVALID_HANDLE_VALUE) CloseHandle(h);
+    check(ok, "the receipt fixture's write time is set");
+}
+
 static void testToolReceipts(const std::wstring& scratch) {
     printf("\nthe tool's receipts: which one is read, and what it proves\n");
     const std::wstring root = joinPath(scratch, L"tool-receipts");
@@ -2879,15 +2898,31 @@ static void testToolReceipts(const std::wstring& scratch) {
               got[0].files[0].installedSha == "now" && got[0].files[0].backup.empty(),
               "the installed native receipt is read, its \\u-escaped key decoded");
     }
-    {   // Of the backup-named siblings the newest stamp wins, then the highest counter, as install_edup.py picks its current receipt.
+    const auto writtenAt = receiptWrittenAt;
+    {   // Named before the rotation: the plain receipt is the FIRST install's and the oldest. Of the backup-named siblings the newest
+        // stamp wins, then the highest counter, as install_edup.py picks its current receipt.
         const std::wstring dir = fresh(L"siblings");
         writeAll(joinPath(dir, L"edvr_native_receipt.json"), receiptText(dir, "installed", "base"));
+        writtenAt(joinPath(dir, L"edvr_native_receipt.json"), 2026, 10, 1, 8);
         writeAll(joinPath(dir, L"edvr_native_receipt.json.pre-a-20261012-090000.bak"), receiptText(dir, "installed", "older"));
         writeAll(joinPath(dir, L"edvr_native_receipt.json.pre-a-20261013-120000.bak"), receiptText(dir, "installed", "same-stamp-0"));
         writeAll(joinPath(dir, L"edvr_native_receipt.json.pre-a-20261013-120000.bak.2"), receiptText(dir, "installed", "newest"));
         const std::vector<ToolReceipt> got = readToolReceipts(dir);
         check(got.size() == 1 && got[0].files.size() == 1 && got[0].files[0].installedSha == "newest",
               "the newest backup-named sibling is the current receipt, the highest counter breaking the tie");
+    }
+    {   // Named by the rotation: the plain receipt is the newest, its predecessors carry stamps of their own last writes.
+        const std::wstring dir = fresh(L"rotated");
+        writeAll(joinPath(dir, L"edvr_native_receipt.json.pre-b-20261012-090000.bak"), receiptText(dir, "installed", "older"));
+        writeAll(joinPath(dir, L"edvr_native_receipt.json.pre-b-20261013-120000.bak"), receiptText(dir, "installed", "previous"));
+        writeAll(joinPath(dir, L"edvr_native_receipt.json"), receiptText(dir, "installed", "plain"));
+        writtenAt(joinPath(dir, L"edvr_native_receipt.json"), 2026, 10, 14, 9);
+        const std::vector<ToolReceipt> got = readToolReceipts(dir);
+        check(got.size() == 1 && got[0].files.size() == 1 && got[0].files[0].installedSha == "plain",
+              "a plain receipt written after its rotated predecessors is the current receipt");
+        const std::vector<ToolReceipt> history = readNativeReceiptHistory(dir);
+        check(history.size() == 2 && history[0].files[0].installedSha == "previous" && history[1].files[0].installedSha == "older",
+              "the rotated receipts are the history, newest first");
     }
     {   // A receipt for another folder, one still staging, and one that does not parse prove nothing and are not read.
         const std::wstring dir = fresh(L"refused");
@@ -2909,6 +2944,42 @@ static void testToolReceipts(const std::wstring& scratch) {
         const std::vector<ToolReceipt> got = readToolReceipts(dir);
         check(got.size() == 2 && got[0].native && !got[1].native && got[1].files[0].key == "graphics",
               "the native and the flat receipt are both read");
+    }
+    {   // The current (edup_) plain receipt, written after the legacy backup-named siblings, is the current receipt; they are history.
+        const std::wstring dir = fresh(L"edup-plain");
+        writeAll(joinPath(dir, L"edvr_native_receipt.json.pre-c-20261012-090000.bak"), receiptText(dir, "installed", "legacy-older"));
+        writeAll(joinPath(dir, L"edvr_native_receipt.json.pre-c-20261013-120000.bak"), receiptText(dir, "installed", "legacy-previous"));
+        writeAll(joinPath(dir, L"edup_native_receipt.json"), receiptText(dir, "installed", "edup-plain"));
+        receiptWrittenAt(joinPath(dir, L"edup_native_receipt.json"), 2026, 10, 14, 9);
+        const std::vector<ToolReceipt> got = readToolReceipts(dir);
+        check(got.size() == 1 && got[0].files.size() == 1 && got[0].files[0].installedSha == "edup-plain",
+              "an edup plain receipt written after its legacy siblings is the current receipt");
+        const std::vector<ToolReceipt> history = readNativeReceiptHistory(dir);
+        check(history.size() == 2 && history[0].files[0].installedSha == "legacy-previous" && history[1].files[0].installedSha == "legacy-older",
+              "the legacy receipts are the history, newest first");
+    }
+    {   // A folder mixing the spellings: a legacy sibling newer than the edup plain receipt is the current one; with equal stamps
+        // the edup spelling wins the tie.
+        const std::wstring dir = fresh(L"mixed");
+        writeAll(joinPath(dir, L"edup_native_receipt.json"), receiptText(dir, "installed", "edup-plain"));
+        receiptWrittenAt(joinPath(dir, L"edup_native_receipt.json"), 2026, 10, 1, 8);
+        writeAll(joinPath(dir, L"edvr_native_receipt.json.pre-d-20261013-120000.bak"), receiptText(dir, "installed", "legacy-sibling"));
+        const std::vector<ToolReceipt> got = readToolReceipts(dir);
+        check(got.size() == 1 && got[0].files[0].installedSha == "legacy-sibling",
+              "a legacy sibling newer than the edup plain receipt is the current receipt");
+        writeAll(joinPath(dir, L"edup_native_receipt.json.pre-d-20261013-120000.bak"), receiptText(dir, "installed", "edup-sibling"));
+        const std::vector<ToolReceipt> tied = readToolReceipts(dir);
+        check(tied.size() == 1 && tied[0].files[0].installedSha == "edup-sibling",
+              "with equal stamps the edup spelling wins the tie over the legacy one");
+    }
+    {   // Only legacy names, the plain one oldest by its write time: the newest legacy sibling is read.
+        const std::wstring dir = fresh(L"legacy-only");
+        writeAll(joinPath(dir, L"edvr_native_receipt.json"), receiptText(dir, "installed", "plain-old"));
+        receiptWrittenAt(joinPath(dir, L"edvr_native_receipt.json"), 2026, 10, 1, 8);
+        writeAll(joinPath(dir, L"edvr_native_receipt.json.pre-e-20261013-120000.bak"), receiptText(dir, "installed", "newest-sibling"));
+        const std::vector<ToolReceipt> got = readToolReceipts(dir);
+        check(got.size() == 1 && got[0].files[0].installedSha == "newest-sibling",
+              "a folder with only legacy receipts still reads its newest sibling");
     }
 }
 
@@ -3082,8 +3153,9 @@ static void testToolAdoption(const std::wstring& scratch) {
         check(planUninstall(s, testOptions(), vr).blocked, "and uninstall is still blocked");
     }
 
-    // Two tool installs, as install_edup.py leaves them: the first receipt (plain name) backs up the game's runtime, the second (a
-    // backup-named sibling, the current one) backs up the first EDVR runtime. The stock runtime is in the older receipt's backup only.
+    // Two tool installs, as install_edup.py left them before it rotated receipts: the first receipt (plain name, written at the first
+    // install) backs up the game's runtime, the second (a backup-named sibling, the current one) backs up the first EDVR runtime. The
+    // stock runtime is in the older receipt's backup only.
     const std::wstring firstBackup = joinPath(openvr, L"openvr_api.dll.pre-first-20261012-101500.bak");
     const std::wstring secondBackup = joinPath(openvr, L"openvr_api.dll.pre-second-20261013-101500.bak");
     const std::string firstEdvr = syntheticPe({"VR_InitInternal", "edvrFirstVersion"});
@@ -3101,6 +3173,7 @@ static void testToolAdoption(const std::wstring& scratch) {
                    ", \"before_sha256\": \"" + before + "\", \"installed_sha256\": \"" + installed + "\"}]}";
         };
         writeAll(joinPath(gameDir, L"edvr_native_receipt.json"), receipt(firstBackup, olderBeforeSha, shaOfText(firstEdvr)));
+        receiptWrittenAt(joinPath(gameDir, L"edvr_native_receipt.json"), 2026, 10, 12, 10);
         writeAll(joinPath(gameDir, L"edvr_native_receipt.json.pre-second-20261013-101500.bak"),
                  receipt(secondBackup, shaOfText(firstEdvr), shaOfText(edvr)));
     };
@@ -3113,6 +3186,18 @@ static void testToolAdoption(const std::wstring& scratch) {
               s.toolOriginal.path == firstBackup,
               "the original is recovered from the older receipt's backup, not the current one's");
         check(s.toolReceiptHistory.size() == 1, "and the older receipt is kept apart as history, not as ownership evidence");
+    }
+    {   // After the rename the plain receipt has the edup name. Written after the rotated legacy sibling, it is the current receipt.
+        layTwo(shaOfText(stock));
+        check(MoveFileExW(joinPath(gameDir, L"edvr_native_receipt.json").c_str(), joinPath(gameDir, L"edup_native_receipt.json").c_str(), 0) != 0,
+              "the legacy plain receipt is renamed to the edup name for the fixture");
+        receiptWrittenAt(joinPath(gameDir, L"edup_native_receipt.json"), 2026, 10, 14, 9);
+        const Survey s = survey();
+        check(s.toolReceipts.size() == 1 && s.toolReceipts[0].path == joinPath(gameDir, L"edup_native_receipt.json"),
+              "an edup plain receipt written after its legacy sibling is the current receipt");
+        check(s.toolReceiptHistory.size() == 1 && s.toolReceiptHistory[0].path.find(L"edvr_native_receipt.json.pre-second-") != std::wstring::npos,
+              "the legacy sibling is kept as history");
+        layTwo(shaOfText(stock));
     }
     update();
     {
@@ -3196,12 +3281,58 @@ static void testFlatSettingsPlanner() {
         s.iniText = kSharedIni;
         Options fresh = options;
         fresh.keepSettings = false;
+        const std::wstring saved = joinPath(dir, L"presets\\flat\\default.ini");
+        const std::wstring activeName = activePresetNamePath(dir, "flat");
+        const std::wstring activeApplied = activePresetAppliedPath(dir, "flat");
+        makeTree(joinPath(dir, L"presets\\flat"));
+        check(writeAll(saved, "[fix]\ntemporal_aa = dlaa\n") &&
+                  writeAll(activeName, "FlatPreset") &&
+                  writeAll(activeApplied, kFlatOwnIni),
+              "save a Flat Default and active preset markers from before the reset");
         const Plan plan = planInstall(s, fresh, flatNew);
         const std::string written = plannedText(plan, L"edup-flat.ini");
         expectEq(iniValue(written, "fix.temporal_aa"), "off",
                  "--replace-settings gives the flat file the shipped defaults, not edup.ini's");
         check(!touchesLive(plan, dir, L"edup.ini"), "and still leaves edup.ini alone");
         check(notesMention(plan, "every setting at its default"), "and says so");
+        auto deletes = [&](const std::wstring& path) {
+            return std::any_of(plan.steps.begin(), plan.steps.end(), [&](const Step& step) {
+                return step.action == Action::Delete && step.from == path;
+            });
+        };
+        check(deletes(saved) && deletes(activeName) && deletes(activeApplied),
+              "replacing settings also retires the superseded Flat Default and active preset markers");
+        DeleteFileW(saved.c_str());
+        DeleteFileW(activeName.c_str());
+        DeleteFileW(activeApplied.c_str());
+    }
+
+    {   // Upgrading settings while a named preset is active refreshes active.ini when live still
+        // matches the applied preset (no false F8 prompt), and leaves active.ini untouched when
+        // live already carries an F8 edit (preserving the prompt).
+        Survey s = installedFlatSurvey(dir, flatOld);
+        s.iniPresent = true;
+        s.iniText = kSharedIni;
+        s.flatIniPresent = true;
+        s.flatIniText = kFlatOwnIni;
+        const std::wstring activeApplied = activePresetAppliedPath(dir, "flat");
+        makeTree(joinPath(dir, L"presets\\flat"));
+        check(writeAll(activeApplied, kFlatOwnIni), "write matching active.ini before upgrade");
+        const Plan cleanPlan = planInstall(s, options, flatNew);
+        const auto cleanWrite = std::find_if(cleanPlan.steps.begin(), cleanPlan.steps.end(), [&](const Step& step) {
+            return step.action == Action::WriteText && step.to == activeApplied;
+        });
+        check(cleanWrite != cleanPlan.steps.end() &&
+                  cleanWrite->text == plannedText(cleanPlan, L"edup-flat.ini"),
+              "a clean upgrade keeps active.ini aligned with the migrated live file");
+
+        check(writeAll(activeApplied, "[fix]\ntemporal_aa = dlss\n"), "write diverged active.ini (pre-upgrade F8 edit)");
+        const Plan editedPlan = planInstall(s, options, flatNew);
+        const bool touchesActive = std::any_of(editedPlan.steps.begin(), editedPlan.steps.end(), [&](const Step& step) {
+            return step.action == Action::WriteText && step.to == activeApplied;
+        });
+        check(!touchesActive, "an upgrade after an F8 edit leaves active.ini diverged so Play still prompts");
+        DeleteFileW(activeApplied.c_str());
     }
 
     {   // Two deliberately different files. The flat update merges the FLAT one
@@ -3939,6 +4070,7 @@ static std::wstring firstSubdirLike(const std::wstring& dir, const std::wstring&
 }
 
 #include "epic_detection_cases.h"
+#include "product_detection_cases.h"
 
 static void testMirror(const std::wstring& scratch) {
     printf("\nthe mirror kept outside the game folder\n");
@@ -6045,6 +6177,302 @@ static void testRunState() {
 // the settings window's write path
 // ---------------------------------------------------------------------------
 
+static bool makeJunction(const std::wstring& link, const std::wstring& target);
+
+static void testSettingsPresets(const std::wstring& scratch) {
+    printf("\nsettings presets\n");
+    const std::wstring dir = joinPath(scratch, L"settings-presets");
+    const std::wstring game = joinPath(dir, L"game");
+    const std::wstring mirror = joinPath(dir, L"mirror");
+    // Start empty: an earlier run's presets would refuse this run's saves as duplicates. The one junction the test makes
+    // (linked-presets\presets\vr) points at outside-presets, inside this folder, so the removal stays here.
+    removeTree(dir);
+    makeTree(game);
+    makeTree(mirror);
+    const std::wstring vr = settingsPathFor(mirror, "vr");
+    const std::wstring flat = settingsPathFor(mirror, "flat");
+    const char* vrDefault = "[fix]\nsun_glare = stock\n[advanced]\nreal_dll = chain-old.dll\n";
+    check(writeAll(vr, vrDefault), "write a VR settings fixture");
+
+    SettingsModel model;
+    check(model.load(game, "vr", mirror) && model.savePreset(L"Low glare"), "save VR settings as a preset", model.lastError());
+    check(!model.savePreset(L"low glare") && !model.savePreset(L"Default") && !model.savePreset(L"../outside"),
+          "reject duplicate, reserved and invalid preset names");
+    check(SettingsModel::listPresets(mirror, "vr") == std::vector<std::wstring>{L"Low glare"} &&
+              SettingsModel::listPresets(mirror, "flat").empty(),
+          "VR and flat list separate presets");
+    check(model.load(game, "vr", mirror, L"Low glare"), "open the saved preset");
+    size_t glare = 0;
+    while (glare < model.rows().size() && std::string(model.rows()[glare].def->key) != "sun_glare") ++glare;
+    check(model.set(glare, "realistic"), "edit the named preset", model.lastError());
+    expectEq(readAll(model.iniPath()), vrDefault, "editing a named preset keeps the saved preset intact");
+    expectEq(readAll(vr), vrDefault, "preset edits leave live settings alone");
+    check(model.savePreset(L"Low glare copy"), "save the edited settings as a new preset", model.lastError());
+    SettingsModel copy;
+    check(copy.load(game, "vr", mirror, L"Low glare copy"), "open the copy");
+    expectEq(iniValue(readAll(copy.iniPath()), "fix.sun_glare"), "realistic", "the copy includes the draft edit");
+    expectEq(readAll(model.iniPath()), vrDefault, "saving a copy leaves the original preset intact");
+    check(model.saveChanges() && !model.hasUnsavedChanges(), "save changes to the selected preset", model.lastError());
+    expectEq(iniValue(readAll(model.iniPath()), "fix.sun_glare"), "realistic", "saving updates the selected preset");
+
+    check(copy.set(glare, "vivid"), "start editing the copy", copy.lastError());
+    check(!copy.savePreset(L"low glare copy"), "saving as new rejects an existing name");
+    expectEq(iniValue(readAll(copy.iniPath()), "fix.sun_glare"), "realistic", "a duplicate name keeps its saved values");
+    const char* external = "[fix]\nsun_glare = stock\n";
+    check(writeAll(copy.iniPath(), external), "change the saved copy outside the draft");
+    check(!copy.saveChanges() && copy.hasUnsavedChanges(), "a stale draft cannot overwrite the updated file");
+    expectEq(readAll(copy.iniPath()), external, "the external change is preserved");
+    copy.discardChanges();
+    check(!copy.hasUnsavedChanges() && copy.rows()[glare].value == "realistic", "discard restores the draft baseline");
+    check(writeAll(vr, "[fix]\nsun_glare = stock\n[advanced]\nreal_dll = chain-new.dll\n"),
+          "the install's shared mod chain changed since the preset was saved");
+    check(SetFileAttributesW(vr.c_str(), FILE_ATTRIBUTE_READONLY) != 0, "mark the live INI read-only");
+    check(!model.activatePreset() && iniValue(readAll(vr), "fix.sun_glare") == "stock",
+          "a read-only live INI rejects activation and retains its settings");
+    check(!fileExists(joinPath(mirror, L"presets\\vr\\default.ini")), "failed activation leaves no Default snapshot");
+    check(SetFileAttributesW(vr.c_str(), FILE_ATTRIBUTE_NORMAL) != 0, "allow normal writes again");
+    check(model.activatePreset(), "apply the selected VR preset", model.lastError());
+    expectEq(iniValue(readAll(vr), "fix.sun_glare"), "realistic", "the game will read the named VR values");
+    expectEq(iniValue(readAll(vr), "advanced.real_dll"), "chain-new.dll", "a preset retains the current mod chain");
+    check(SettingsModel::activePreset(mirror, "vr") == L"Low glare", "activating a named preset records it as active");
+
+    // Default writes immediately while a named preset is active, updating presets\vr\default.ini
+    // without disturbing the active preset in live edup.ini.
+    SettingsModel liveDefaultModel;
+    check(liveDefaultModel.load(game, "vr", mirror) && !liveDefaultModel.editsInDraft() &&
+              !liveDefaultModel.writesLive(),
+          "Default loads for immediate writes into saved Default while a named preset is active");
+    check(liveDefaultModel.set(glare, "vivid"), "editing Default writes immediately to saved Default",
+          liveDefaultModel.lastError());
+    expectEq(iniValue(readAll(savedDefaultPath(mirror, "vr")), "fix.sun_glare"), "vivid",
+             "saved Default reflects the immediate edit");
+    expectEq(iniValue(readAll(vr), "fix.sun_glare"), "realistic",
+             "live edup.ini keeps the active named preset until Play with Default");
+    check(liveDefaultModel.set(glare, "stock"), "restore saved Default back to stock for the following checks",
+          liveDefaultModel.lastError());
+
+    SettingsModel flatModel;
+    check(flatModel.load(game, "flat", mirror) && flatModel.savePreset(L"Low glare"),
+          "the other mode can save a preset with the same name");
+    check(flatModel.activatePreset(), "play flat with its inherited Default", flatModel.lastError());
+    expectEq(iniValue(readAll(flat), "fix.sun_glare"), "stock", "flat inherits VR Default ahead of the active VR preset");
+    expectEq(iniValue(readAll(flat), "advanced.real_dll", ""), "", "flat keeps inheriting the shared mod chain");
+    expectEq(iniValue(readAll(vr), "fix.sun_glare"), "realistic", "applying flat leaves live VR settings alone");
+
+    SettingsModel reopened;
+    check(reopened.load(game, "vr", mirror) && reopened.removePreset(L"Low glare"),
+          "remove the saved VR preset after reopening Settings", reopened.lastError());
+    check(!reopened.load(game, "vr", mirror, L"Low glare") && !reopened.activatePreset(),
+          "a deleted preset cannot fall back to any other settings on Play");
+    expectEq(iniValue(readAll(vr), "fix.sun_glare"), "realistic", "removal leaves the running configuration alone");
+    check(reopened.load(game, "vr", mirror) && reopened.activatePreset(), "choose VR Default again", reopened.lastError());
+    expectEq(iniValue(readAll(vr), "fix.sun_glare"), "stock", "VR Default restores the original tuning");
+    check(SettingsModel::activePreset(mirror, "vr").empty() &&
+              !fileExists(activePresetNamePath(mirror, "vr")) &&
+              !fileExists(activePresetAppliedPath(mirror, "vr")),
+          "restoring Default clears active preset tracking");
+
+    // Default loads live (no draft) once active again and writes straight to edup.ini.
+    check(reopened.load(game, "vr", mirror) && !reopened.editsInDraft() && reopened.writesLive(),
+          "Default loads live when active");
+    check(reopened.set(glare, "vivid"), "editing active Default writes directly to live edup.ini",
+          reopened.lastError());
+    expectEq(iniValue(readAll(vr), "fix.sun_glare"), "vivid", "live edup.ini reflects the immediate Default edit");
+    check(reopened.set(glare, "stock"), "reset live Default back to stock", reopened.lastError());
+
+    check(reopened.load(game, "vr", mirror, {}, true) && reopened.set(glare, "vivid"), "edit Default as an explicit draft");
+    expectEq(iniValue(readAll(vr), "fix.sun_glare"), "stock", "explicit draft mode leaves live settings alone");
+    check(reopened.saveChanges() && reopened.activatePreset(), "save and apply explicit Default draft", reopened.lastError());
+    expectEq(iniValue(readAll(vr), "fix.sun_glare"), "vivid", "the game will read the saved Default values");
+    check(SettingsModel::listPresets(mirror, "flat") == std::vector<std::wstring>{L"Low glare"},
+          "removing the VR preset keeps the flat preset");
+
+    // F8 in-game live-change protection: apply preset A -> modify live (F8) -> play again.
+    {
+        const std::wstring f8Dir = joinPath(dir, L"f8-live-edits");
+        makeTree(f8Dir);
+        const std::wstring f8Live = settingsPathFor(f8Dir, "vr");
+        const char* baseVr = "[fix]\nsun_glare = stock\n[advanced]\nreal_dll = chain-1.dll\n";
+        check(writeAll(f8Live, baseVr), "write base VR settings for F8 test");
+        SettingsModel f8;
+        check(f8.load(f8Dir) && f8.savePreset(L"Preset A") && f8.savePreset(L"Preset B"),
+              "create Preset A and Preset B", f8.lastError());
+        check(f8.load(f8Dir, "vr", {}, L"Preset A") && f8.set(glare, "realistic") && f8.saveChanges(),
+              "customize Preset A", f8.lastError());
+        check(f8.activatePreset(), "activate Preset A before F8 edit", f8.lastError());
+        expectEq(iniValue(readAll(f8Live), "fix.sun_glare"), "realistic", "Preset A is active in live edup.ini");
+        check(!SettingsModel::liveChangesSinceApplied(f8Dir, "vr"), "no live changes detected before F8 edit");
+
+        // Changing only advanced.real_dll (installer chain update) must not look like an F8 edit.
+        check(writeAll(f8Live, "[fix]\nsun_glare = realistic\n[advanced]\nreal_dll = chain-2.dll\n"),
+              "update only advanced.real_dll while Preset A is active");
+        check(!SettingsModel::liveChangesSinceApplied(f8Dir, "vr"),
+              "chain-only update does not trigger live-edit detection");
+        check(f8.activatePreset(), "replaying Preset A after chain update succeeds without prompting", f8.lastError());
+        expectEq(iniValue(readAll(f8Live), "advanced.real_dll"), "chain-2.dll",
+                 "replaying Preset A preserves the updated chain");
+
+        // Simulate an in-game F8 menu edit while Preset A is active.
+        check(writeAll(f8Live, "[fix]\nsun_glare = vivid\n[advanced]\nreal_dll = chain-2.dll\n"),
+              "simulate an in-game F8 edit while Preset A is active");
+        std::wstring detectedName;
+        check(SettingsModel::liveChangesSinceApplied(f8Dir, "vr", {}, &detectedName) && detectedName == L"Preset A",
+              "liveChangesSinceApplied detects F8 edits and names the active preset");
+        check(!f8.activatePreset(), "activatePreset without resolver refuses to silently overwrite F8 edits");
+        expectEq(iniValue(readAll(f8Live), "fix.sun_glare"), "vivid", "refusal leaves F8 edit intact");
+        check(!f8.activatePreset(nullptr, [](const std::wstring&, const std::wstring&) {
+                  return SettingsModel::LiveChangesAction::Cancel;
+              }), "Cancel stops launch and keeps F8 edit intact");
+        expectEq(iniValue(readAll(f8Live), "fix.sun_glare"), "vivid", "Cancel preserves live F8 edit");
+        expectEq(iniValue(readAll(f8.iniPath()), "fix.sun_glare"), "realistic", "Cancel leaves Preset A unchanged");
+
+        // KeepInPreset + failed launch (finish(false)) rolls back preset and tracking cleanly.
+        std::function<void(bool)> finish;
+        check(f8.activatePreset(&finish, [](const std::wstring&, const std::wstring&) {
+                  return SettingsModel::LiveChangesAction::KeepInPreset;
+              }), "KeepInPreset succeeds with deferred finish", f8.lastError());
+        expectEq(iniValue(readAll(f8.iniPath()), "fix.sun_glare"), "vivid", "Preset A receives F8 edit before launch");
+        finish(false);
+        expectEq(iniValue(readAll(f8.iniPath()), "fix.sun_glare"), "realistic",
+                 "failed launch rolls back Preset A to its pre-launch contents");
+        check(SettingsModel::liveChangesSinceApplied(f8Dir, "vr"),
+              "failed launch keeps live divergence detectable for the next Play");
+
+        // KeepInPreset + successful launch on same preset saves F8 edit into Preset A and keeps live at vivid.
+        check(f8.activatePreset(nullptr, [](const std::wstring& active, const std::wstring& next) {
+                  return active == L"Preset A" && next == L"Preset A"
+                             ? SettingsModel::LiveChangesAction::KeepInPreset
+                             : SettingsModel::LiveChangesAction::Cancel;
+              }), "KeepInPreset saves F8 edit into Preset A and replays it", f8.lastError());
+        expectEq(iniValue(readAll(f8.iniPath()), "fix.sun_glare"), "vivid", "Preset A now holds the F8 edit");
+        expectEq(iniValue(readAll(f8Live), "fix.sun_glare"), "vivid", "live edup.ini keeps the F8 edit");
+        check(!SettingsModel::liveChangesSinceApplied(f8Dir, "vr"), "live matches active.ini after KeepInPreset");
+
+        // Another F8 edit -> switch to Default with KeepInPreset saves F8 edit to Preset A and restores Default.
+        check(writeAll(f8Live, "[fix]\nsun_glare = stock\n[advanced]\nreal_dll = chain-2.dll\n"),
+              "simulate a second F8 edit before returning to Default");
+        SettingsModel backToDefault;
+        check(backToDefault.load(f8Dir, "vr") &&
+                  backToDefault.activatePreset(nullptr, [](const std::wstring& active, const std::wstring& next) {
+                      return active == L"Preset A" && next.empty()
+                                 ? SettingsModel::LiveChangesAction::KeepInPreset
+                                 : SettingsModel::LiveChangesAction::Cancel;
+                  }),
+              "KeepInPreset while returning to Default saves F8 edit to Preset A", backToDefault.lastError());
+        expectEq(iniValue(readAll(f8.iniPath()), "fix.sun_glare"), "stock",
+                 "Preset A saved the second F8 edit before restoring Default");
+        expectEq(iniValue(readAll(f8Live), "fix.sun_glare"), "stock", "Default restored to live");
+        check(SettingsModel::activePreset(f8Dir, "vr").empty(), "Default is active again");
+
+        // Discard overwrites F8 edit and leaves Preset A untouched.
+        check(f8.load(f8Dir, "vr", {}, L"Preset A") && f8.set(glare, "realistic") && f8.saveChanges() &&
+                  f8.activatePreset(), "re-activate Preset A for Discard test", f8.lastError());
+        check(writeAll(f8Live, "[fix]\nsun_glare = vivid\n[advanced]\nreal_dll = chain-2.dll\n"),
+              "make F8 edit for Discard test");
+        check(f8.activatePreset(nullptr, [](const std::wstring&, const std::wstring&) {
+                  return SettingsModel::LiveChangesAction::Discard;
+              }), "Discard overwrites F8 edit with saved Preset A", f8.lastError());
+        expectEq(iniValue(readAll(f8Live), "fix.sun_glare"), "realistic", "Discard reapplies saved Preset A");
+        expectEq(iniValue(readAll(f8.iniPath()), "fix.sun_glare"), "realistic", "Discard leaves Preset A unchanged");
+
+        // KeepInPreset still works if the active preset file was removed before Play.
+        check(writeAll(f8Live, "[fix]\nsun_glare = vivid\n[advanced]\nreal_dll = chain-2.dll\n") &&
+                  f8.removePreset(L"Preset A"),
+              "make F8 edit and remove active Preset A");
+        check(backToDefault.load(f8Dir, "vr") &&
+                  backToDefault.activatePreset(nullptr, [](const std::wstring& active, const std::wstring&) {
+                      return active == L"Preset A" ? SettingsModel::LiveChangesAction::KeepInPreset
+                                                   : SettingsModel::LiveChangesAction::Cancel;
+                  }),
+              "KeepInPreset recreates a removed active preset with the F8 edits", backToDefault.lastError());
+        expectEq(iniValue(readAll(f8.iniPath()), "fix.sun_glare"), "vivid",
+                 "recreated Preset A preserves the F8 edits");
+    }
+
+    // Flat without edup-flat.ini must keep following edup.ini unless a named VR preset is active,
+    // even if a stale presets\vr\default.ini exists without active.txt.
+    {
+        const std::wstring flatFollow = joinPath(dir, L"flat-follows-vr-default");
+        makeTree(joinPath(flatFollow, L"presets\\vr"));
+        check(writeAll(settingsPathFor(flatFollow, "vr"), vrDefault) &&
+                  writeAll(savedDefaultPath(flatFollow, "vr"), "[fix]\nsun_glare = vivid\n"),
+              "create VR INI with a stale default.ini but no active VR preset");
+        SettingsModel flatFollowModel;
+        check(flatFollowModel.load(flatFollow, "flat") && flatFollowModel.activatePreset(),
+              "activating Flat Default without an active VR preset succeeds", flatFollowModel.lastError());
+        check(!fileExists(settingsPathFor(flatFollow, "flat")),
+              "Flat does not create edup-flat.ini when no named VR preset is active");
+    }
+
+    const std::wstring newerGame = joinPath(dir, L"template-update");
+    makeTree(stateDirPath(newerGame));
+    const std::wstring live = settingsPathFor(newerGame, "vr");
+    const char* olderPreset = "[fix]\nexposure_damping = 0.4\n";
+    check(writeAll(live, olderPreset), "write settings from before the key moved");
+    SettingsModel older;
+    check(older.load(newerGame) && older.savePreset(L"Space"), "save a preset on the old version");
+    check(writeAll(live, "[fix]\nexposure_damping = 0.2\n") &&
+          older.load(newerGame, "vr", {}, L"Space") && older.activatePreset(),
+          "use a preset on the old version and preserve its Default");
+
+    const char* newBase = "[experimental]\n# moved-from: fix.exposure_damping\n#exposure_damping = 0\n"
+                          "[fix]\nsun_glare = vivid\n";
+    check(writeAll(baseIniPath(newerGame), newBase) &&
+          writeAll(live, "[experimental]\nexposure_damping = 0.7\n[fix]\nsun_glare = vivid\n"),
+          "install a version with a moved key and a new setting");
+    check(!older.activatePreset(), "diverged live file after direct edit refuses silent overwrite");
+    check(older.activatePreset(nullptr, [](const std::wstring&, const std::wstring&) {
+              return SettingsModel::LiveChangesAction::Discard;
+          }), "use the saved preset after the update when discarding live edits", older.lastError());
+    expectEq(iniValue(readAll(live), "experimental.exposure_damping"), "0.4", "the preset setting follows its new key");
+    expectEq(iniValue(readAll(live), "fix.sun_glare"), "vivid", "the new setting keeps its installed default");
+    expectEq(readAll(older.iniPath()), olderPreset, "playing leaves the saved snapshot intact");
+    check(older.load(newerGame) && older.activatePreset(), "use the preserved Default after the update", older.lastError());
+    expectEq(iniValue(readAll(live), "experimental.exposure_damping"), "0.2", "Default restores its own migrated value");
+
+    check(writeAll(live, "[fix]\nsun_glare = realistic\n"), "change Default in the running game's settings");
+    check(older.load(newerGame) && older.activatePreset(), "reopen Default after a live edit");
+    expectEq(iniValue(readAll(live), "fix.sun_glare"), "realistic", "Default keeps the live edit");
+
+    const std::wstring inherited = joinPath(dir, L"inherited-flat");
+    makeTree(inherited);
+    check(writeAll(settingsPathFor(inherited, "vr"), vrDefault), "seed Flat from VR with a shared mod chain");
+    SettingsModel inheritedFlat;
+    check(inheritedFlat.load(inherited, "flat", {}, {}, true) && inheritedFlat.set(glare, "vivid") &&
+          inheritedFlat.saveChanges(), "save an inherited Flat Default");
+    expectEq(iniValue(readAll(settingsPathFor(inherited, "flat")), "advanced.real_dll"), "",
+             "saving Flat leaves its mod chain inherited");
+
+    const std::wstring linked = joinPath(dir, L"linked-presets");
+    const std::wstring outside = joinPath(dir, L"outside-presets");
+    makeTree(joinPath(linked, L"presets"));
+    makeTree(outside);
+    check(writeAll(settingsPathFor(linked, "vr"), vrDefault), "write settings for the linked presets fixture");
+    if (makeJunction(joinPath(linked, L"presets\\vr"), outside)) {
+        SettingsModel redirected;
+        redirected.load(linked);
+        check(!redirected.savePreset(L"Linked") && !fileExists(joinPath(outside, L"preset-Linked.ini")),
+              "saving a preset refuses redirection outside the settings folder");
+    } else if (runningUnderWine()) {
+        printf("  skip  create a preset directory junction: unavailable under this Wine build\n");
+    } else {
+        check(false, "create a preset directory junction");
+    }
+
+    const std::wstring invalidDefault = joinPath(dir, L"invalid-default");
+    makeTree(joinPath(invalidDefault, L"presets\\vr\\default.ini"));
+    check(writeAll(settingsPathFor(invalidDefault, "vr"), vrDefault), "write live settings beside an invalid Default");
+    SettingsModel invalid;
+    check(!invalid.load(invalidDefault), "an invalid Default is rejected instead of silently opening the live settings");
+    const std::wstring emptyDefault = savedDefaultPath(invalidDefault, "vr");
+    check(RemoveDirectoryW(emptyDefault.c_str()) != 0 && writeAll(emptyDefault, "") && !invalid.load(invalidDefault),
+          "an empty saved Default cannot be edited as if it were loaded");
+    const std::wstring emptyNamed = joinPath(invalidDefault, L"presets\\vr\\preset-Empty.ini");
+    check(writeAll(emptyNamed, "") && !invalid.load(invalidDefault, "vr", {}, L"Empty") &&
+              invalid.removePreset(L"Empty") && !fileExists(emptyNamed) && fileExists(emptyDefault),
+          "an unreadable named preset can be removed without affecting Default");
+}
+
 static void testSettings(const std::wstring& root, const std::wstring& scratch) {
     printf("\nsettings\n");
 
@@ -7136,6 +7564,95 @@ static bool makeJunction(const std::wstring& link, const std::wstring& target) {
     return attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0;
 }
 
+static bool makeEdhmFileLink(const std::wstring& link, const std::wstring& target, const char* what) {
+    const bool linked = CreateSymbolicLinkW(link.c_str(), target.c_str(),
+                                           SYMBOLIC_LINK_FLAG_ALLOW_UNPRIVILEGED_CREATE) != FALSE;
+    const DWORD error = linked ? ERROR_SUCCESS : GetLastError();
+    const bool ci = GetEnvironmentVariableW(L"CI", nullptr, 0) != 0 ||
+                    GetEnvironmentVariableW(L"GITHUB_ACTIONS", nullptr, 0) != 0;
+    if (!linked && error == ERROR_PRIVILEGE_NOT_HELD && !ci) {
+        printf("  skip  %s: file symlink privilege is unavailable (required in CI)\n", what);
+        return false;
+    }
+    check(linked, what, "CreateSymbolicLinkW error " + std::to_string(error));
+    return linked;
+}
+
+static void testEdhmLinkedIncludes(const std::wstring& scratch) {
+    const std::wstring game = joinPath(scratch, L"linked_include_game");
+    const std::wstring configs = joinPath(scratch, L"linked_include_configs");
+    const std::wstring dirLink = joinPath(game, L"EDHM-ini");
+    const std::wstring cycle = joinPath(configs, L"back");
+    const std::wstring source = joinPath(configs, L"settings.txt");
+    const std::wstring first = joinPath(configs, L"a.ini");
+    const std::wstring compatible = joinPath(configs, L"b.ini");
+    const std::wstring alias = joinPath(configs, L"c.ini");
+    const std::wstring user = joinPath(game, L"d3dx_user.ini");
+    makeTree(game);
+    makeTree(configs);
+    const std::string root = "[Include]\r\ninclude_recursive = EDHM-ini\r\n"
+                             "[Device]\r\nupscaling = 0\r\nupscaling = 1\r\n";
+    check(writeAll(joinPath(game, L"d3dx.ini"), root) &&
+              writeAll(source, "[System]\r\nallow_platform_update = 0\r\n") &&
+              writeAll(first, "[System]\r\nallow_platform_update = 0\r\n"),
+          "linked includes: write the root and outside-game settings");
+    const bool linkedDir = makeJunction(dirLink, configs);
+    check(linkedDir, "linked includes: create a directory junction");
+    if (linkedDir) {
+        const auto linked = evaluateEdhmD3dxCompat(game, root);
+        check(linked.complete() && !linked.satisfied && linked.upscalingOk &&
+                  linked.allowPlatformUpdateOverrideFile == "EDHM-ini\\a.ini",
+              "linked includes: read settings through a junction outside the game",
+              linked.incompleteReason);
+
+        const bool linkedCycle = makeJunction(cycle, game);
+        check(linkedCycle, "linked includes: create a junction back to the game root");
+        if (linkedCycle) {
+            const auto cyclic = evaluateEdhmD3dxCompat(game, root);
+            check(cyclic.complete() && cyclic.upscalingOk &&
+                      cyclic.allowPlatformUpdateOverrideFile == "EDHM-ini\\a.ini",
+                  "linked includes: a directory cycle terminates without re-parsing root d3dx.ini",
+                  cyclic.incompleteReason);
+            RemoveDirectoryW(cycle.c_str());
+        }
+
+        check(DeleteFileW(first.c_str()) != FALSE, "linked includes: replace the ordinary include with a file symlink");
+        if (makeEdhmFileLink(first, source, "linked includes: create a file symlink")) {
+            const auto fileLinked = evaluateEdhmD3dxCompat(game, root);
+            check(fileLinked.complete() && !fileLinked.satisfied &&
+                      fileLinked.allowPlatformUpdateOverrideFile == "EDHM-ini\\a.ini",
+                  "linked includes: read settings through a file symlink", fileLinked.incompleteReason);
+
+            check(writeAll(compatible, "[System]\r\nallow_platform_update = 1\r\n"),
+                  "linked includes: put a compatible override between two aliases of the same file");
+            if (makeEdhmFileLink(alias, source, "linked includes: create a second file alias")) {
+                const auto aliased = evaluateEdhmD3dxCompat(game, root);
+                check(aliased.complete() && aliased.satisfied,
+                      "linked includes: a later alias cannot reapply the same include", aliased.incompleteReason);
+            }
+
+            if (makeEdhmFileLink(user, compatible, "linked includes: create the default user-config symlink")) {
+                const std::string ordered = "[Include]\r\ninclude = EDHM-ini\\b.ini\r\ninclude = EDHM-ini\\a.ini\r\n";
+                const auto userLast = evaluateEdhmD3dxCompat(game, ordered);
+                check(userLast.complete() && userLast.satisfied,
+                      "linked includes: a user-config symlink still applies last", userLast.incompleteReason);
+
+                check(DeleteFileW(compatible.c_str()) != FALSE, "linked includes: remove the user-config target");
+                const auto dangling = evaluateEdhmD3dxCompat(game, "");
+                check(!dangling.complete() && dangling.incompleteReason.find("d3dx_user.ini: ") == 0,
+                      "linked includes: a dangling user-config symlink fails closed and names the link",
+                      dangling.incompleteReason);
+            }
+        }
+    }
+    DeleteFileW(user.c_str());
+    DeleteFileW(alias.c_str());
+    DeleteFileW(first.c_str());
+    RemoveDirectoryW(dirLink.c_str());
+    removeTree(game);
+    removeTree(configs);
+}
+
 // Fixes from the schema-2 review (docs\design-manifest-schema2-2026-11-12.md): vendor files a build lacks, nested targets, containment,
 // backup names, a file placed at a new target, and the proofs a flat conversion accepts.
 static void testSchemaReviewFixes(const std::wstring& scratch) {
@@ -7200,7 +7717,7 @@ static void testSchemaReviewFixes(const std::wstring& scratch) {
         check(hasStep(un, Action::Delete, L"amd_fidelityfx_loader_dx12.dll", nullptr) &&
               hasStep(un, Action::Delete, L"amd_fidelityfx_upscaler_dx12.dll", nullptr) &&
               hasStep(un, Action::Delete, L"AMD-FIDELITYFX-LICENSE.txt", nullptr),
-              "an uninstall removes the FSR 4 files EDVR placed, by the hash rule");
+              "an uninstall removes the FSR 4 files ED-UP placed, by the hash rule");
         PayloadInfo noNotice = p;
         tdrop(noNotice, "fsr4_license");
         const Plan refused = planInstall(s, testOptions(), noNotice);
@@ -7620,7 +8137,7 @@ static void testManifestFiles(const std::wstring& root) {
             check(at != std::string::npos, (std::string("the packager declares ") + row.id).c_str());
             if (at == std::string::npos) continue;
             std::string decl = text.substr(at, text.find("),", at) - at + 2);
-            const char* when = row.nvidia ? "_NVIDIA" : row.profiles == kProfileAll ? "_EITHER" : row.profiles == kProfileVr ? "_VR"
+            const char* when = row.option ? "_EDHM_OPT" : row.nvidia ? "_NVIDIA" : row.profiles == kProfileAll ? "_EITHER" : row.profiles == kProfileVr ? "_VR"
                               : row.profiles == kProfileFlat ? "_FLAT" : "None";
             const std::string tail = std::string("\"") + (row.root == TargetRoot::Game ? "game" : "openvr") + "\", \"" + row.path + "\"";
             std::string flattened;
@@ -7748,6 +8265,7 @@ int wmain(int argc, wchar_t** argv) {
 
     printf("installer_test: root %ls\n", root.c_str());
 
+    testEdhmLinkedIncludes(scratch);
     testMerge();
     testShippedIni(root);
     testChangedDefault(root);
@@ -7768,6 +8286,7 @@ int wmain(int argc, wchar_t** argv) {
     testApply(scratch);
     testMirror(scratch);
     testEpicDetection(scratch);
+    testProductDetectionAndRanking(scratch);
     testEpicRuntimeMirrors(scratch);
     testRelabelledLegacyMirror(scratch);
     testLegacyMirrorOwnership(scratch);
@@ -7785,6 +8304,7 @@ int wmain(int argc, wchar_t** argv) {
     testProbe(scratch);
     testRunState();
     testSettings(root, scratch);
+    testSettingsPresets(scratch);
     testLogBundle(scratch);
     testState();
     testInstallRecords();
@@ -8076,6 +8596,1475 @@ int wmain(int argc, wchar_t** argv) {
         check(settingsRootForGame(joinPath(scratch, L"not_steam\\game"), own, true) == own,
               "a game outside a Steam library keeps the default root");
         removeTree(joinPath(scratch, L"proton_root"));
+    }
+
+    {   // Optional tailored 2DMigoto runtime for EDHM: backup on opt-in, upgrade preservation,
+        // exact opt-out restore, antivirus-missing restore, player-update respect, tampered-backup
+        // refusal, no-prior-DLL removal, non-EDHM safety, missing-notices block, and uninstall restore.
+        printf("\noptional tailored 2DMigoto runtime for EDHM\n");
+        const std::wstring edhmRoot = joinPath(scratch, L"edhm_2dmigoto");
+        removeTree(edhmRoot);
+        const std::wstring gameDir = joinPath(edhmRoot, L"game");
+        const std::wstring openvr = joinPath(gameDir, L"Openvr\\win64");
+        const std::wstring userSettingsDir = joinPath(edhmRoot, L"user_settings");
+        makeTree(openvr);
+        makeTree(userSettingsDir);
+        const std::string stockOpenvr = syntheticPe({"VR_InitInternal", "VR_GetGenericInterface"});
+        const std::string edupGfx = syntheticPe({"edvrAcquireNativeGraphics"});
+        const std::string edupRt = syntheticPe({"VR_InitInternal", "edvrConfigureNativeRuntime"});
+        const std::string loaderBytes = syntheticPe({"xrGetInstanceProcAddr"});
+        const std::string stdEdhmV1 = syntheticPe({"D3D11CreateDevice"}) + "3Dmigoto_STD_EDHM_V1";
+        const std::string stdEdhmV2 = syntheticPe({"D3D11CreateDevice"}) + "3Dmigoto_STD_EDHM_V2_PLAYER_UPDATE";
+        const std::string migotoV1 = syntheticPe({"D3D11CreateDevice"}) + "2DMigoto_V1";
+        const std::string migotoV2 = syntheticPe({"D3D11CreateDevice"}) + "2DMigoto_V2";
+        const std::string gplText = "GNU GENERAL PUBLIC LICENSE Version 3\n";
+        const std::string thirdPartyText = "EDHM_2DMigoto PCRE2 DirectXTK notices\n";
+
+        auto makeEdhmPayload = [&](const std::string& migotoBytes, bool includeNotices) {
+            PayloadInfo p;
+            p.version = "v0.99.0";
+            auto add = [&](const char* id, TargetRoot root, const char* path, ExistingMode mode,
+                           unsigned profiles, const char* opt, const std::string& bytes) {
+                PayloadFileEntry e;
+                e.file.id = id;
+                e.file.target.root = root;
+                e.file.target.path = path;
+                e.file.existing = mode;
+                e.file.when.profiles = profiles;
+                if (opt) { e.file.when.option = opt; e.file.when.present = true; }
+                else if (profiles) e.file.when.present = true;
+                e.owned = std::make_shared<const std::string>(bytes);
+                e.data = e.owned->data();
+                e.size = e.owned->size();
+                e.sha = sha256Bytes(e.data, e.size);
+                e.file.sha256 = e.sha;
+                e.file.size = e.size;
+                e.valid = true;
+                p.files.push_back(std::move(e));
+            };
+            add("graphics", TargetRoot::Game, "d3d11.dll", ExistingMode::Chain, kProfileAll, nullptr, edupGfx);
+            add("runtime", TargetRoot::Openvr, "openvr_api.dll", ExistingMode::Runtime, kProfileVr, nullptr, edupRt);
+            add("openxr_loader", TargetRoot::Openvr, "openxr_loader.dll", ExistingMode::Replace, kProfileVr, nullptr, loaderBytes);
+            add("openxr_license", TargetRoot::Openvr, "OPENXR-LOADER-LICENSE.txt", ExistingMode::Replace, kProfileVr, nullptr, "Apache-2.0\n");
+            add("settings_vr", TargetRoot::Game, "edvr.ini", ExistingMode::Settings, kProfileVr, nullptr, "[fix]\r\n[advanced]\r\nreal_dll =\r\n");
+            add("settings_flat", TargetRoot::Game, "edvr-flat.ini", ExistingMode::Settings, kProfileFlat, nullptr, "[fix]\r\n");
+            if (!migotoBytes.empty()) {
+                add("edhm_2dmigoto", TargetRoot::Game, "d3d11_edhm.dll", ExistingMode::OptIn, 0, "edhm_2dmigoto", migotoBytes);
+                if (includeNotices) {
+                    add("edhm_2dmigoto_license", TargetRoot::Game, "EDHM-2DMIGOTO-LICENSE.txt", ExistingMode::Owned, 0, "edhm_2dmigoto", gplText);
+                    add("edhm_2dmigoto_third_party", TargetRoot::Game, "EDHM-2DMIGOTO-THIRD-PARTY.txt", ExistingMode::Owned, 0, "edhm_2dmigoto", thirdPartyText);
+                }
+            }
+            return p;
+        };
+        auto providerFor = [](const PayloadInfo& p) {
+            return [&p](const std::string& id, const void** data, size_t* size) {
+                const PayloadFileEntry* f = p.find(id);
+                if (!f) return false;
+                *data = f->data;
+                *size = f->size;
+                return true;
+            };
+        };
+
+        writeAll(joinPath(gameDir, L"EliteDangerous64.exe"), "stub");
+        writeAll(joinPath(openvr, L"openvr_api.dll"), stockOpenvr);
+        GameInstall gi;
+        gi.dir = gameDir;
+        gi.openvrDir = openvr;
+        gi.source = L"Steam";
+        auto surveyEdhm = [&]() {
+            Survey s = surveyTarget(gi, userSettingsDir);
+            s.eliteKind = EliteExeKind::OdysseyQualified;
+            s.gameRunningHere = s.gameRunningElsewhere = s.gameRunStateUnknown = false;
+            return s;
+        };
+
+        // 1. Non-EDHM folder: turning option ON drops no orphan d3d11_edhm.dll or notices.
+        const PayloadInfo p1 = makeEdhmPayload(migotoV1, true);
+        Options opt;
+        opt.scope = "both";
+        opt.backupStamp = L"t1";
+        opt.nowUtc = "2026-11-22T00:00:00Z";
+        opt.settingsDir = userSettingsDir;
+        opt.edhm2dMigoto = true;
+        {
+            const Survey s0 = surveyEdhm();
+            const Plan plan = planInstall(s0, opt, p1);
+            check(!plan.blocked, "non-EDHM folder with edhm2dMigoto=true is not blocked");
+            const ApplyResult r = applyPlan(plan, providerFor(p1));
+            check(r.ok, "non-EDHM install applies", r.error);
+            check(!fileExists(joinPath(gameDir, L"d3d11_edhm.dll")) &&
+                  !fileExists(joinPath(gameDir, L"EDHM-2DMIGOTO-LICENSE.txt")) &&
+                  !fileExists(joinPath(gameDir, L"EDHM-2DMIGOTO-THIRD-PARTY.txt")),
+                  "non-EDHM folder gets no orphan d3d11_edhm.dll or notices");
+        }
+
+        // 2. Missing notices blocks install when option is ON.
+        writeAll(joinPath(gameDir, L"d3d11_edhm.dll"), stdEdhmV1);
+        {
+            const PayloadInfo noNotices = makeEdhmPayload(migotoV1, false);
+            const Survey s1 = surveyEdhm();
+            const Plan blocked = planInstall(s1, opt, noNotices);
+            check(blocked.blocked, "edhm_2dmigoto without license notices is blocked");
+        }
+
+        // 3. Opt-in over standard d3d11_edhm.dll: backs up standard DLL, writes 2DMigoto + notices.
+        opt.backupStamp = L"t2";
+        {
+            const Survey s1 = surveyEdhm();
+            const Plan plan = planInstall(s1, opt, p1);
+            check(!plan.blocked && !plan.nothingToDo, "opt-in over standard d3d11_edhm.dll produces work");
+            const ApplyResult r = applyPlan(plan, providerFor(p1));
+            check(r.ok, "opt-in applies cleanly", r.error);
+            check(readAll(joinPath(gameDir, L"d3d11_edhm.dll")) == migotoV1, "d3d11_edhm.dll is now 2DMigoto v1");
+            check(readAll(joinPath(gameDir, L"EDHM-2DMIGOTO-LICENSE.txt")) == gplText &&
+                  readAll(joinPath(gameDir, L"EDHM-2DMIGOTO-THIRD-PARTY.txt")) == thirdPartyText,
+                  "both 2DMigoto license notices were placed");
+            const InstallState st = readState(gameDir);
+            const FileRecord* rec = st.file("edhm_2dmigoto");
+            check(rec != nullptr && rec->existing == "opt_in" &&
+                  rec->sha256 == sha256Bytes(migotoV1.data(), migotoV1.size()) &&
+                  rec->beforeSha256 == sha256Bytes(stdEdhmV1.data(), stdEdhmV1.size()) && !rec->backup.empty(),
+                  "state.ini records 2DMigoto hash, original standard before_sha256 and backup path");
+            check(readAll(joinPath(gameDir, rec->backup)) == stdEdhmV1,
+                  "recorded backup holds exact original standard d3d11_edhm.dll bytes");
+        }
+
+        // 4. Upgrade 2DMigoto v1 -> v2 preserves original standard d3d11_edhm.dll backup & before_sha256.
+        const PayloadInfo p2 = makeEdhmPayload(migotoV2, true);
+        opt.backupStamp = L"t3";
+        {
+            const Survey s2 = surveyEdhm();
+            const Plan plan = planInstall(s2, opt, p2);
+            check(!plan.blocked && !plan.nothingToDo, "2DMigoto v1->v2 upgrade produces work");
+            const ApplyResult r = applyPlan(plan, providerFor(p2));
+            check(r.ok, "2DMigoto upgrade applies", r.error);
+            check(readAll(joinPath(gameDir, L"d3d11_edhm.dll")) == migotoV2, "d3d11_edhm.dll upgraded to 2DMigoto v2");
+            const InstallState st = readState(gameDir);
+            const FileRecord* rec = st.file("edhm_2dmigoto");
+            check(rec != nullptr && rec->beforeSha256 == sha256Bytes(stdEdhmV1.data(), stdEdhmV1.size()) &&
+                  readAll(joinPath(gameDir, rec->backup)) == stdEdhmV1,
+                  "2DMigoto upgrade preserves original standard d3d11_edhm.dll backup");
+        }
+
+        // 5. Antivirus interference: 2DMigoto d3d11_edhm.dll deleted from disk -> opt-out restores original!
+        DeleteFileW(joinPath(gameDir, L"d3d11_edhm.dll").c_str());
+        check(!fileExists(joinPath(gameDir, L"d3d11_edhm.dll")), "simulated AV removed d3d11_edhm.dll");
+        opt.edhm2dMigoto = false;
+        opt.backupStamp = L"t4";
+        {
+            const Survey sAv = surveyEdhm();
+            const Plan plan = planInstall(sAv, opt, p2);
+            check(!plan.blocked && !plan.nothingToDo, "AV-missing fallback restore plan is not blocked");
+            const ApplyResult r = applyPlan(plan, providerFor(p2));
+            check(r.ok, "AV-missing fallback restore applies", r.error);
+            check(readAll(joinPath(gameDir, L"d3d11_edhm.dll")) == stdEdhmV1,
+                  "AV-missing fallback restored original standard d3d11_edhm.dll");
+            check(!fileExists(joinPath(gameDir, L"EDHM-2DMIGOTO-LICENSE.txt")) &&
+                  !fileExists(joinPath(gameDir, L"EDHM-2DMIGOTO-THIRD-PARTY.txt")),
+                  "AV-missing fallback removed 2DMigoto notices");
+            check(readState(gameDir).file("edhm_2dmigoto") == nullptr, "edhm_2dmigoto record cleared after restore");
+        }
+
+        // 6. Re-enable, then tamper with backup -> opt-out MUST block rather than claim Standard.
+        opt.edhm2dMigoto = true;
+        opt.backupStamp = L"t5";
+        {
+            const Survey sRe = surveyEdhm();
+            check(applyPlan(planInstall(sRe, opt, p2), providerFor(p2)).ok, "re-enabled 2DMigoto v2");
+            const InstallState st = readState(gameDir);
+            const std::wstring bakPath = joinPath(gameDir, st.file("edhm_2dmigoto")->backup);
+            const std::string savedBak = readAll(bakPath);
+            writeAll(bakPath, "CORRUPTED_BACKUP");
+            opt.edhm2dMigoto = false;
+            opt.backupStamp = L"t6";
+            const Plan blocked = planInstall(surveyEdhm(), opt, p2);
+            check(blocked.blocked, "opt-out blocks when standard backup hash no longer matches");
+            // Restore valid backup, then verify exact normal opt-out restores standard DLL cleanly.
+            writeAll(bakPath, savedBak);
+            const Plan restorePlan = planInstall(surveyEdhm(), opt, p2);
+            check(!restorePlan.blocked && applyPlan(restorePlan, providerFor(p2)).ok, "exact opt-out succeeds once backup is intact");
+            check(readAll(joinPath(gameDir, L"d3d11_edhm.dll")) == stdEdhmV1, "exact opt-out restored standard d3d11_edhm.dll");
+        }
+
+        // 7. Player updates EDHM themselves while option is ON -> NOT silently overwritten!
+        opt.edhm2dMigoto = true;
+        opt.backupStamp = L"t7";
+        check(applyPlan(planInstall(surveyEdhm(), opt, p1), providerFor(p1)).ok, "enabled 2DMigoto v1");
+        writeAll(joinPath(gameDir, L"d3d11_edhm.dll"), stdEdhmV2);  // player ran EDHM updater!
+        opt.backupStamp = L"t8";
+        {
+            const Plan plan = planInstall(surveyEdhm(), opt, p2);
+            check(!plan.blocked, "player-updated EDHM install plan is not blocked");
+            check(applyPlan(plan, providerFor(p2)).ok, "player-updated EDHM install finishes");
+            check(readAll(joinPath(gameDir, L"d3d11_edhm.dll")) == stdEdhmV2,
+                  "player's newer standard d3d11_edhm.dll was kept, NOT silently overwritten");
+            check(readState(gameDir).file("edhm_2dmigoto") == nullptr, "ownership cleared after player updated EDHM");
+            check(!fileExists(joinPath(gameDir, L"EDHM-2DMIGOTO-LICENSE.txt")), "leftover 2DMigoto notices cleaned up");
+        }
+
+        // 8. Next explicit opt-in backs up the player's NEW stdEdhmV2, and uninstall (--purge) restores stdEdhmV2 as d3d11.dll!
+        opt.edhm2dMigoto = true;
+        opt.backupStamp = L"t9";
+        {
+            // Ensure chainTarget points at d3d11_edhm.dll for unchain test.
+            InstallState st = readState(gameDir);
+            st.chainTarget = L"d3d11_edhm.dll";
+            st.chainMod = L"EDHM";
+            writeAll(statePath(gameDir), serializeState(st));
+            check(applyPlan(planEdhmToggle(surveyEdhm(), opt, p2), providerFor(p2)).ok,
+                  "re-enabling backs up player's newer stdEdhmV2");
+            check(readAll(joinPath(gameDir, L"d3d11_edhm.dll")) == migotoV2, "2DMigoto v2 installed over stdEdhmV2");
+            Options uopt;
+            uopt.purge = true;
+            uopt.removeSettings = true;
+            uopt.settingsDir = userSettingsDir;
+            const Plan uplan = planUninstall(surveyEdhm(), uopt, p2);
+            check(!uplan.blocked, "purge uninstall with active 2DMigoto is not blocked");
+            const ApplyResult ur = applyPlan(uplan, providerFor(p2));
+            check(ur.ok, "purge uninstall applies", ur.error);
+            check(readAll(joinPath(gameDir, L"d3d11.dll")) == stdEdhmV2,
+                  "uninstall restored player's backed-up stdEdhmV2 back to d3d11.dll before purging backups");
+            check(!fileExists(joinPath(gameDir, L"d3d11_edhm.dll")) &&
+                  !fileExists(joinPath(gameDir, L"EDHM-2DMIGOTO-LICENSE.txt")),
+                  "uninstall removed 2DMigoto d3d11_edhm.dll and its notices");
+        }
+
+        // 9. Fresh EDHM sitting in d3d11.dll + edhm2dMigoto=true in ONE pass:
+        //    chains d3d11.dll, backs up original stdEdhmV2, places 2DMigoto in d3d11_edhm.dll,
+        //    and later opt-out restores stdEdhmV2 into d3d11_edhm.dll!
+        {
+            check(readAll(joinPath(gameDir, L"d3d11.dll")) == stdEdhmV2, "fresh EDHM sits in d3d11.dll");
+            opt.edhm2dMigoto = true;
+            opt.backupStamp = L"t9b";
+            Survey sFresh = surveyEdhm();
+            sFresh.d3d11.kind = DllKind::Foreign;
+            sFresh.d3d11.product = L"3Dmigoto";
+            const Plan onePass = planInstall(sFresh, opt, p2);
+            check(!onePass.blocked, "fresh EDHM in d3d11.dll + edhm2dMigoto=true plans in one pass");
+            const ApplyResult rOne = applyPlan(onePass, providerFor(p2));
+            check(rOne.ok, "fresh EDHM one-pass install applies", rOne.error);
+            check(readAll(joinPath(gameDir, L"d3d11.dll")) == edupGfx &&
+                  readAll(joinPath(gameDir, L"d3d11_edhm.dll")) == migotoV2,
+                  "one-pass install placed ED-UP d3d11.dll and 2DMigoto d3d11_edhm.dll");
+            const InstallState st = readState(gameDir);
+            const FileRecord* rec = st.file("edhm_2dmigoto");
+            check(rec != nullptr && rec->beforeSha256 == sha256Bytes(stdEdhmV2.data(), stdEdhmV2.size()) &&
+                  readAll(joinPath(gameDir, rec->backup)) == stdEdhmV2,
+                  "one-pass install backed up original d3d11.dll bytes for opt-out restore");
+            opt.edhm2dMigoto = false;
+            opt.backupStamp = L"t9c";
+            const ApplyResult rOff = applyPlan(planInstall(surveyEdhm(), opt, p2), providerFor(p2));
+            check(rOff.ok && readAll(joinPath(gameDir, L"d3d11_edhm.dll")) == stdEdhmV2,
+                  "opt-out after one-pass install restores original standard EDHM into d3d11_edhm.dll", rOff.error);
+        }
+
+        // 10. No-prior-DLL opt-in (only d3dx.ini present) -> exact opt-out deletes our d3d11_edhm.dll.
+        DeleteFileW(joinPath(gameDir, L"d3d11_edhm.dll").c_str());
+        {
+            InstallState st = readState(gameDir);
+            st.chainTarget.clear();
+            st.chainMod.clear();
+            writeAll(statePath(gameDir), serializeState(st));
+        }
+        writeAll(joinPath(gameDir, L"d3dx.ini"), "[Loader]\n");
+        opt.edhm2dMigoto = true;
+        opt.backupStamp = L"t10";
+        {
+            const ApplyResult r = applyPlan(planInstall(surveyEdhm(), opt, p2), providerFor(p2));
+            check(r.ok, "opt-in with d3dx.ini only applies", r.error);
+            check(readAll(joinPath(gameDir, L"d3d11_edhm.dll")) == migotoV2, "2DMigoto placed when d3dx.ini present");
+            check(readState(gameDir).file("edhm_2dmigoto")->beforeSha256.empty(), "no prior DLL recorded");
+            opt.edhm2dMigoto = false;
+            opt.backupStamp = L"t11";
+            const Plan offPlan = planInstall(surveyEdhm(), opt, p2);
+            const ApplyResult rOff = applyPlan(offPlan, providerFor(p2));
+            check(!offPlan.blocked && rOff.ok, "opt-out with no prior DLL applies", rOff.error);
+            check(!fileExists(joinPath(gameDir, L"d3d11_edhm.dll")) &&
+                  !fileExists(joinPath(gameDir, L"EDHM-2DMIGOTO-LICENSE.txt")),
+                  "opt-out removed 2DMigoto d3d11_edhm.dll and notices cleanly");
+        }
+
+        // 11. EDHM d3dx.ini compatibility backup/patch/restore + [Logging] hide toggles.
+        {
+            const std::string sampleD3dx =
+                "\xEF\xBB\xBF; EDHM d3dx.ini sample\r\n"
+                "[Logging]\r\n"
+                "show_warnings = 1 ; keep inline comment\r\n"
+                "; show_reload_message = 1\r\n"
+                "\r\n"
+                "[System]\r\n"
+                "load_library_redirect = 2 ; standard default\r\n"
+                "; disabled in sample\r\n"
+                "allow_platform_update = 0\r\n"
+                "\r\n"
+                "[Device]\r\n"
+                "upscaling = 1\r\n"
+                "full_screen = 0\r\n";
+
+            // Pure helpers: effective-value checks, read, snapshot, apply, logging toggles, and surgical restore.
+            check(!readEdhmHideReloadMessages(sampleD3dx),
+                  "commented show_reload_message reads as Off (shown)");
+            check(!readEdhmHideWarnings(sampleD3dx),
+                  "show_warnings = 1 reads as Off (shown)");
+            check(!edhmD3dxCompatSatisfied(sampleD3dx),
+                  "edhmD3dxCompatSatisfied rejects explicit allow_platform_update = 0 and upscaling = 1");
+
+            // Effective-value checks (Sean final review #2): stock EDHM with load_library_redirect = 2,
+            // absent or truthy allow_platform_update (1/true/yes/on, even with trailing whitespace),
+            // and absent or 0 upscaling is already satisfied and left byte-identical without backup.
+            {
+                const std::string stockD3dx =
+                    "[System]\r\n"
+                    "load_library_redirect = 2\r\n"
+                    "; allow_platform_update = 0\r\n"
+                    "[Device]\r\n"
+                    "upscaling = 0\r\n";
+                check(edhmD3dxCompatSatisfied(stockD3dx) &&
+                          applyEdhmD3dxCompat(stockD3dx) == stockD3dx &&
+                          !snapshotEdhmD3dxCompat(stockD3dx).anySaved(),
+                      "stock d3dx.ini with load_library_redirect=2, absent allow_platform_update, upscaling=0 is satisfied untouched");
+                const std::string truthyWsD3dx =
+                    "[System]\r\n"
+                    "load_library_redirect = 2\r\n"
+                    "allow_platform_update = true   \r\n"
+                    "[Device]\r\n"
+                    "full_screen = 0\r\n";
+                check(edhmD3dxCompatSatisfied(truthyWsD3dx) &&
+                          applyEdhmD3dxCompat(truthyWsD3dx) == truthyWsD3dx &&
+                          !snapshotEdhmD3dxCompat(truthyWsD3dx).anySaved(),
+                      "allow_platform_update = true with trailing whitespace and absent upscaling is satisfied untouched");
+                const std::string yesOnD3dx =
+                    "[System]\r\nallow_platform_update = YES\r\n[Device]\r\nupscaling = 0\r\n";
+                const std::string onD3dx =
+                    "[System]\r\nallow_platform_update = on\r\n";
+                check(edhmD3dxCompatSatisfied(yesOnD3dx) && edhmD3dxCompatSatisfied(onD3dx),
+                      "allow_platform_update = YES / on are recognized as truthy");
+                // Only one key incompatible: snapshot and edit ONLY that key, leaving the satisfied key untouched.
+                const std::string onlyUpscalingBad =
+                    "[System]\r\nload_library_redirect = 2\r\nallow_platform_update = true\r\n[Device]\r\nupscaling = 2\r\n";
+                const EdhmD3dxBackup partialSnap = snapshotEdhmD3dxCompat(onlyUpscalingBad);
+                const std::string partialPatched = applyEdhmD3dxCompat(onlyUpscalingBad);
+                check(!partialSnap.allowPlatformUpdateSaved && partialSnap.upscalingSaved &&
+                          partialSnap.upscaling.present && partialSnap.upscaling.value == "2" &&
+                          readD3dxKey(partialPatched, "System", "load_library_redirect").value == "2" &&
+                          readD3dxKey(partialPatched, "System", "allow_platform_update").value == "true" &&
+                          readD3dxKey(partialPatched, "Device", "upscaling").value == "0",
+                      "partial incompatibility backs up and patches only the failing key");
+            }
+
+            const EdhmD3dxBackup snap = snapshotEdhmD3dxCompat(sampleD3dx);
+            check(snap.compatSaved() && snap.allowPlatformUpdateSaved && snap.allowPlatformUpdate.present &&
+                      snap.allowPlatformUpdate.value == "0" && snap.upscalingSaved &&
+                      snap.upscaling.present && snap.upscaling.value == "1",
+                  "snapshotEdhmD3dxCompat captures only failing compatibility keys");
+
+            const std::string patched = applyEdhmD3dxCompat(sampleD3dx);
+            check(readD3dxKey(patched, "System", "load_library_redirect").value == "2" &&
+                      readD3dxKey(patched, "System", "allow_platform_update").value == "1" &&
+                      readD3dxKey(patched, "Device", "upscaling").value == "0" &&
+                      edhmD3dxCompatSatisfied(patched),
+                  "applyEdhmD3dxCompat leaves load_library_redirect=2 untouched and sets allow_platform_update=1, upscaling=0");
+            check(patched.find("; standard default") != std::string::npos &&
+                      patched.find("; disabled in sample") != std::string::npos &&
+                      readD3dxKey(patched, "Device", "full_screen").value == "0" &&
+                      patched.size() >= 3 && static_cast<unsigned char>(patched[0]) == 0xEF,
+                  "applyEdhmD3dxCompat preserves BOM, comments, inline comments, and unrelated keys");
+
+            std::string withLogging = setEdhmHideReloadMessages(patched, true);
+            withLogging = setEdhmHideWarnings(withLogging, true);
+            check(readEdhmHideReloadMessages(withLogging) &&
+                      readD3dxKey(withLogging, "Logging", "show_reload_message").value == "0",
+                  "setEdhmHideReloadMessages(true) sets [Logging] show_reload_message = 0");
+            check(readEdhmHideWarnings(withLogging) &&
+                      readD3dxKey(withLogging, "Logging", "show_warnings").value == "0" &&
+                      withLogging.find("; keep inline comment") != std::string::npos,
+                  "setEdhmHideWarnings(true) sets [Logging] show_warnings = 0 while preserving inline comment");
+
+            const std::string restored = restoreEdhmD3dxCompat(withLogging, snap);
+            check(readD3dxKey(restored, "System", "load_library_redirect").value == "2" &&
+                      readD3dxKey(restored, "System", "allow_platform_update").value == "0" &&
+                      readD3dxKey(restored, "Device", "upscaling").value == "1",
+                  "restoreEdhmD3dxCompat restores original compatibility values without touching load_library_redirect");
+            check(readEdhmHideReloadMessages(restored) && readEdhmHideWarnings(restored),
+                  "restoreEdhmD3dxCompat preserves user [Logging] hide toggles");
+
+            const std::string unhidden = setEdhmHideWarnings(setEdhmHideReloadMessages(restored, false), false);
+            check(!readEdhmHideReloadMessages(unhidden) &&
+                      readD3dxKey(unhidden, "Logging", "show_reload_message").value == "1" &&
+                      !readEdhmHideWarnings(unhidden) &&
+                      readD3dxKey(unhidden, "Logging", "show_warnings").value == "1",
+                  "toggling hide flags Off writes 1 for both show_reload_message and show_warnings");
+
+            // End-to-end planInstall -> idempotent repair -> opt-out -> planEdhmRestore -> planUninstall.
+            writeAll(joinPath(gameDir, L"d3d11_edhm.dll"), stdEdhmV2);
+            writeAll(joinPath(gameDir, L"d3dx.ini"), sampleD3dx);
+            {
+                InstallState st = readState(gameDir);
+                st.chainTarget = L"d3d11_edhm.dll";
+                st.chainMod = L"EDHM";
+                st.edhmD3dxBackup = EdhmD3dxBackup{};
+                writeAll(statePath(gameDir), serializeState(st));
+            }
+            opt.edhm2dMigoto = true;
+            opt.repair = false;
+            opt.backupStamp = L"t12a";
+            {
+                const ApplyResult r = applyPlan(planInstall(surveyEdhm(), opt, p2), providerFor(p2));
+                check(r.ok, "opt-in with d3dx.ini applies", r.error);
+                const std::string diskIni = readAll(joinPath(gameDir, L"d3dx.ini"));
+                check(readD3dxKey(diskIni, "System", "load_library_redirect").value == "2" &&
+                          readD3dxKey(diskIni, "System", "allow_platform_update").value == "1" &&
+                          readD3dxKey(diskIni, "Device", "upscaling").value == "0",
+                      "planInstall opt-in leaves load_library_redirect=2 untouched and sets allow_platform_update=1, upscaling=0");
+                const InstallState st = readState(gameDir);
+                check(st.edhmD3dxBackup.allowPlatformUpdateSaved &&
+                          st.edhmD3dxBackup.allowPlatformUpdate.present &&
+                          st.edhmD3dxBackup.allowPlatformUpdate.value == "0" &&
+                          st.edhmD3dxBackup.upscalingSaved &&
+                          st.edhmD3dxBackup.upscaling.present &&
+                          st.edhmD3dxBackup.upscaling.value == "1",
+                      "state.ini persists original d3dx.ini compatibility key backup");
+            }
+            // Repair / re-run with edhm2dMigoto=true MUST NOT overwrite saved originals with 1/0.
+            opt.repair = true;
+            opt.backupStamp = L"t12b";
+            {
+                const ApplyResult r = applyPlan(planInstall(surveyEdhm(), opt, p2), providerFor(p2));
+                check(r.ok, "repair while edhm2dMigoto=true succeeds", r.error);
+                const InstallState st = readState(gameDir);
+                check(st.edhmD3dxBackup.allowPlatformUpdateSaved &&
+                          st.edhmD3dxBackup.allowPlatformUpdate.value == "0" &&
+                          st.edhmD3dxBackup.upscalingSaved &&
+                          st.edhmD3dxBackup.upscaling.value == "1",
+                      "repair preserves original d3dx.ini backup rather than clobbering with applied values");
+            }
+            // User edits show_reload_message=0 & show_warnings=0 while 2DMigoto is enabled; opt-out restores only compat keys.
+            writeAll(joinPath(gameDir, L"d3dx.ini"),
+                     setEdhmHideWarnings(setEdhmHideReloadMessages(readAll(joinPath(gameDir, L"d3dx.ini")), true), true));
+            opt.repair = false;
+            opt.edhm2dMigoto = false;
+            opt.backupStamp = L"t12c";
+            {
+                const ApplyResult r = applyPlan(planInstall(surveyEdhm(), opt, p2), providerFor(p2));
+                check(r.ok, "opt-out restores d3dx.ini compatibility keys", r.error);
+                const std::string diskIni = readAll(joinPath(gameDir, L"d3dx.ini"));
+                check(readD3dxKey(diskIni, "System", "load_library_redirect").value == "2" &&
+                          readD3dxKey(diskIni, "System", "allow_platform_update").value == "0" &&
+                          readD3dxKey(diskIni, "Device", "upscaling").value == "1" &&
+                          readEdhmHideReloadMessages(diskIni) && readEdhmHideWarnings(diskIni),
+                      "opt-out restored exact d3dx.ini compat keys while keeping [Logging] toggles");
+                check(!readState(gameDir).edhmD3dxBackup.compatSaved(),
+                      "opt-out cleared [edhm_d3dx_backup] in state.ini");
+            }
+            // Re-enable, then exercise offline planEdhmRestore (AV fallback) -> restores d3dx.ini too!
+            opt.edhm2dMigoto = true;
+            opt.backupStamp = L"t12d";
+            check(applyPlan(planInstall(surveyEdhm(), opt, p2), providerFor(p2)).ok,
+                  "re-enable before planEdhmRestore applies");
+            {
+                Options ropt;
+                ropt.nowUtc = "2026-11-22T09:00:00Z";
+                const Plan rplan = planEdhmRestore(surveyEdhm(), ropt);
+                const ApplyResult rr = applyPlan(rplan, nullptr);
+                check(!rplan.blocked && rr.ok, "planEdhmRestore restores DLL and d3dx.ini", rr.error);
+                const std::string diskIni = readAll(joinPath(gameDir, L"d3dx.ini"));
+                check(readD3dxKey(diskIni, "System", "load_library_redirect").value == "2" &&
+                          readD3dxKey(diskIni, "System", "allow_platform_update").value == "0" &&
+                          readD3dxKey(diskIni, "Device", "upscaling").value == "1" &&
+                          !readState(gameDir).edhmD3dxBackup.compatSaved(),
+                      "planEdhmRestore restored backed-up d3dx.ini keys and cleared backup state");
+            }
+            // Re-enable, then uninstall -> restores d3dx.ini too!
+            opt.edhm2dMigoto = true;
+            opt.backupStamp = L"t12e";
+            check(applyPlan(planInstall(surveyEdhm(), opt, p2), providerFor(p2)).ok,
+                  "re-enable before planUninstall applies");
+            // Finding #4: d3dx.ini-only drift is repaired on normal (non-repair) planInstall.
+            writeAll(joinPath(gameDir, L"d3dx.ini"),
+                     setD3dxKey(readAll(joinPath(gameDir, L"d3dx.ini")), "Device", "upscaling", "1"));
+            opt.repair = false;
+            opt.backupStamp = L"t12f";
+            {
+                const Plan fixIniPlan = planInstall(surveyEdhm(), opt, p2);
+                check(!fixIniPlan.nothingToDo, "d3dx.ini-only drift is NOT dropped as nothingToDo on normal reinstall");
+                const ApplyResult fr = applyPlan(fixIniPlan, providerFor(p2));
+                check(fr.ok && readD3dxKey(readAll(joinPath(gameDir, L"d3dx.ini")), "Device", "upscaling").value == "0",
+                      "normal reinstall restored d3dx.ini upscaling = 0", fr.error);
+            }
+            // Finding #2: editing d3dx.ini after planning causes applyPlan to refuse rather than overwrite user edits.
+            {
+                writeAll(joinPath(gameDir, L"d3dx.ini"),
+                         setD3dxKey(readAll(joinPath(gameDir, L"d3dx.ini")), "Device", "upscaling", "1"));
+                const Plan stalePlan = planInstall(surveyEdhm(), opt, p2);
+                const std::string concurrentEdit =
+                    setD3dxKey(readAll(joinPath(gameDir, L"d3dx.ini")), "Logging", "custom_user_edit", "42");
+                writeAll(joinPath(gameDir, L"d3dx.ini"), concurrentEdit);
+                const ApplyResult sr = applyPlan(stalePlan, providerFor(p2));
+                check(!sr.ok && readAll(joinPath(gameDir, L"d3dx.ini")) == concurrentEdit,
+                      "stale plan refuses to overwrite concurrent d3dx.ini edits");
+                // Re-apply cleanly from fresh survey so state is consistent for uninstall tests below.
+                check(applyPlan(planInstall(surveyEdhm(), opt, p2), providerFor(p2)).ok,
+                      "fresh plan after concurrent edit applies cleanly");
+            }
+            // Finding #3: unreadable d3dx.ini blocks uninstall rather than discarding backup state.
+            {
+                Survey sUnreadable = surveyEdhm();
+                sUnreadable.d3dxIniPresent = true;
+                sUnreadable.d3dxIniUnreadable = true;
+                Options uopt;
+                uopt.backupStamp = L"t12unr";
+                const Plan blockedU = planUninstall(sUnreadable, uopt, p2);
+                check(blockedU.blocked, "planUninstall blocks when d3dx.ini is unreadable and backup is saved");
+            }
+            // Finding #1 (P1): same-second backupStamp on non-purge uninstall must NOT overwrite recorded EDHM backup.
+            {
+                Options uopt;
+                uopt.backupStamp = L"t12e";  // exact same stamp as the opt-in that created the backup!
+                const Plan uplan = planUninstall(surveyEdhm(), uopt, p2);
+                const ApplyResult ur = applyPlan(uplan, providerFor(p2));
+                check(ur.ok, "same-stamp non-purge planUninstall succeeds without clobbering original EDHM backup", ur.error);
+                check(readAll(joinPath(gameDir, L"d3d11.dll")) == stdEdhmV2,
+                      "same-stamp non-purge uninstall restored exact original stdEdhmV2 bytes");
+                const std::string diskIni = readAll(joinPath(gameDir, L"d3dx.ini"));
+                check(readD3dxKey(diskIni, "System", "load_library_redirect").value == "2" &&
+                          readD3dxKey(diskIni, "System", "allow_platform_update").value == "0" &&
+                          readD3dxKey(diskIni, "Device", "upscaling").value == "1",
+                      "planUninstall restored backed-up d3dx.ini compatibility keys");
+            }
+            // Finding #6: planEdhmToggle on unpatched folder (no ED-UP) is nothingToDo (never silently installs ED-UP).
+            {
+                Options topt;
+                topt.edhm2dMigoto = true;
+                topt.backupStamp = L"t12t0";
+                const Plan tplan = planEdhmToggle(surveyEdhm(), topt, p2);
+                check(tplan.nothingToDo && !tplan.blocked,
+                      "planEdhmToggle does not install core ED-UP into an unpatched folder");
+            }
+            // Finding #7: player's external EDHM update stays protected across TWO consecutive ED-UP installs,
+            // while explicit planEdhmToggle can still re-apply 2DMigoto.
+            {
+                opt.edhm2dMigoto = true;
+                opt.backupStamp = L"t12g1";
+                Survey sFresh7 = surveyEdhm();
+                sFresh7.d3d11.kind = DllKind::Foreign;
+                sFresh7.d3d11.product = L"3Dmigoto";
+                check(applyPlan(planInstall(sFresh7, opt, p2), providerFor(p2)).ok,
+                      "install before external EDHM update test applies");
+                const std::string stdEdhmV3 = syntheticPe({"D3D11CreateDevice"}) + "STD-EDHM-V3-PLAYER";
+                writeAll(joinPath(gameDir, L"d3d11_edhm.dll"), stdEdhmV3);
+                opt.backupStamp = L"t12g2";
+                check(applyPlan(planInstall(surveyEdhm(), opt, p2), providerFor(p2)).ok,
+                      "1st install after player EDHM update applies");
+                check(readAll(joinPath(gameDir, L"d3d11_edhm.dll")) == stdEdhmV3,
+                      "1st install kept player's newer EDHM DLL");
+                {
+                    const std::string stoodDownIni = readAll(joinPath(gameDir, L"d3dx.ini"));
+                    check(readD3dxKey(stoodDownIni, "System", "load_library_redirect").value == "2" &&
+                              readD3dxKey(stoodDownIni, "System", "allow_platform_update").value == "0" &&
+                              readD3dxKey(stoodDownIni, "Device", "upscaling").value == "1" &&
+                              !readState(gameDir).edhmD3dxBackup.anySaved(),
+                          "external EDHM update stand-down immediately restores d3dx.ini compat keys");
+                }
+                opt.backupStamp = L"t12g3";
+                opt.repair = true;
+                check(applyPlan(planInstall(surveyEdhm(), opt, p2), providerFor(p2)).ok,
+                      "2nd install/repair after player EDHM update applies");
+                check(readAll(joinPath(gameDir, L"d3d11_edhm.dll")) == stdEdhmV3,
+                      "2nd install/repair STILL kept player's newer EDHM DLL via edhmExternalSha");
+                // A second independent player EDHM update (new hash) also stays protected once stood down.
+                const std::string stdEdhmV4 = syntheticPe({"D3D11CreateDevice"}) + "STD-EDHM-V4-SECOND-UPDATE";
+                writeAll(joinPath(gameDir, L"d3d11_edhm.dll"), stdEdhmV4);
+                opt.backupStamp = L"t12g3b";
+                opt.repair = false;
+                check(applyPlan(planInstall(surveyEdhm(), opt, p2), providerFor(p2)).ok,
+                      "install after 2nd player EDHM update applies");
+                check(readAll(joinPath(gameDir, L"d3d11_edhm.dll")) == stdEdhmV4,
+                      "install keeps 2nd player EDHM update without overwriting it");
+                // Even if the player's DLL is temporarily absent while stood down, planInstall must not re-arm 2DMigoto.
+                DeleteFileW(joinPath(gameDir, L"d3d11_edhm.dll").c_str());
+                opt.backupStamp = L"t12g3c";
+                check(applyPlan(planInstall(surveyEdhm(), opt, p2), providerFor(p2)).ok &&
+                          !fileExists(joinPath(gameDir, L"d3d11_edhm.dll")) &&
+                          !readState(gameDir).edhmExternalSha.empty(),
+                      "install stays stood down when external EDHM DLL goes absent instead of silently re-arming");
+                writeAll(joinPath(gameDir, L"d3d11_edhm.dll"), stdEdhmV4);
+                Options topt;
+                topt.edhm2dMigoto = true;
+                topt.backupStamp = L"t12g4";
+                const ApplyResult tr = applyPlan(planEdhmToggle(surveyEdhm(), topt, p2), providerFor(p2));
+                check(tr.ok && readAll(joinPath(gameDir, L"d3d11_edhm.dll")) == migotoV2,
+                      "explicit planEdhmToggle re-applies 2DMigoto after external EDHM update", tr.error);
+            }
+            // Finding #8: uninstall when ED-UP is chained to another mod (ReShade) still restores d3d11_edhm.dll!
+            {
+                const std::string reshadeDll = syntheticPe({"D3D11CreateDevice"}) + "RESHADE-DLL";
+                writeAll(joinPath(gameDir, L"d3d11_reshade.dll"), reshadeDll);
+                InstallState st = readState(gameDir);
+                st.chainTarget = L"d3d11_reshade.dll";
+                st.chainMod = L"ReShade";
+                writeAll(statePath(gameDir), serializeState(st));
+                Options uopt;
+                uopt.backupStamp = L"t12rs";
+                const ApplyResult ur = applyPlan(planUninstall(surveyEdhm(), uopt, p2), providerFor(p2));
+                check(ur.ok, "uninstall when chained to ReShade with active 2DMigoto succeeds", ur.error);
+                check(readAll(joinPath(gameDir, L"d3d11.dll")) == reshadeDll,
+                      "uninstall restored chained ReShade to d3d11.dll");
+                check(readAll(joinPath(gameDir, L"d3d11_edhm.dll")) != migotoV2,
+                      "uninstall also restored standard d3d11_edhm.dll even when chained to another mod");
+            }
+            // Sean #9: only d3dx.ini present while ED-UP is chained to another mod (ReShade) must NOT
+            // drop an unchained d3d11_edhm.dll that ED-UP will never load.
+            {
+                DeleteFileW(joinPath(gameDir, L"d3d11_edhm.dll").c_str());
+                // d3d11.dll is currently ReShade from the uninstall above; install ED-UP with opt-in ON.
+                Options rsOpt;
+                rsOpt.edhm2dMigoto = true;
+                rsOpt.backupStamp = L"t12rs2";
+                const ApplyResult rsIns = applyPlan(planInstall(surveyEdhm(), rsOpt, p2), providerFor(p2));
+                check(rsIns.ok, "install with ReShade + stray d3dx.ini succeeds", rsIns.error);
+                check(!fileExists(joinPath(gameDir, L"d3d11_edhm.dll")),
+                      "planInstall does not place unchained d3d11_edhm.dll when chained to ReShade");
+                Options rsTog;
+                rsTog.edhm2dMigoto = true;
+                rsTog.backupStamp = L"t12rs3";
+                const Plan togPlan = planEdhmToggle(surveyEdhm(), rsTog, p2);
+                check(togPlan.nothingToDo && !fileExists(joinPath(gameDir, L"d3d11_edhm.dll")),
+                      "planEdhmToggle does not place unchained d3d11_edhm.dll when chained to ReShade");
+                // Even if an old d3d11_edhm.dll is parked beside ReShade, neither planInstall nor
+                // planEdhmToggle modifies it or patches d3dx.ini.
+                writeAll(joinPath(gameDir, L"d3d11_edhm.dll"), stdEdhmV2);
+                const std::string preIni = readAll(joinPath(gameDir, L"d3dx.ini"));
+                rsOpt.backupStamp = L"t12rs4";
+                check(applyPlan(planInstall(surveyEdhm(), rsOpt, p2), providerFor(p2)).ok,
+                      "install with ReShade + parked d3d11_edhm.dll succeeds");
+                check(readAll(joinPath(gameDir, L"d3d11_edhm.dll")) == stdEdhmV2 &&
+                          readAll(joinPath(gameDir, L"d3dx.ini")) == preIni,
+                      "planInstall leaves parked d3d11_edhm.dll and d3dx.ini untouched while chained to ReShade");
+                check(planEdhmToggle(surveyEdhm(), rsTog, p2).nothingToDo,
+                      "planEdhmToggle refuses to modify parked d3d11_edhm.dll while chained to ReShade");
+            }
+            // Sean #6b + Kilo #8: uninstall warns AND keeps 2DMigoto notices whenever unverified backup leaves 2DMigoto in place.
+            {
+                writeAll(joinPath(gameDir, L"d3d11_edhm.dll"), migotoV2);
+                writeAll(joinPath(gameDir, L"EDHM-2DMIGOTO-LICENSE.txt"), gplText);
+                writeAll(joinPath(gameDir, L"EDHM-2DMIGOTO-THIRD-PARTY.txt"), thirdPartyText);
+                const std::wstring badBak = joinPath(gameDir, L"d3d11_edhm.dll.edup-backup-badsha");
+                writeAll(badBak, "CORRUPT-BACKUP");
+                InstallState st = readState(gameDir);
+                FileRecord rec;
+                rec.id = "edhm_2dmigoto";
+                rec.root = "game";
+                rec.path = "d3d11_edhm.dll";
+                rec.sha256 = sha256Bytes(migotoV2.data(), migotoV2.size());
+                rec.existing = existingName(ExistingMode::OptIn);
+                rec.backup = L"d3d11_edhm.dll.edup-backup-badsha";
+                rec.beforeSha256 = std::string(64, 'a');
+                st.put(rec);
+                for (const auto& pair : std::vector<std::pair<const char*, std::pair<const char*, std::string>>>{
+                         {"edhm_2dmigoto_license", {"EDHM-2DMIGOTO-LICENSE.txt", gplText}},
+                         {"edhm_2dmigoto_third_party", {"EDHM-2DMIGOTO-THIRD-PARTY.txt", thirdPartyText}}}) {
+                    FileRecord nr;
+                    nr.id = pair.first;
+                    nr.root = "game";
+                    nr.path = pair.second.first;
+                    nr.existing = existingName(ExistingMode::Owned);
+                    nr.sha256 = sha256Bytes(pair.second.second.data(), pair.second.second.size());
+                    st.put(nr);
+                }
+                writeAll(statePath(gameDir), serializeState(st));
+                // Also verify Repair under ReShade chain preserves existing edhm_2dmigoto recovery record!
+                Options rsRep;
+                rsRep.edhm2dMigoto = true;
+                rsRep.repair = true;
+                rsRep.backupStamp = L"t12rs5";
+                check(applyPlan(planInstall(surveyEdhm(), rsRep, p2), providerFor(p2)).ok,
+                      "repair under ReShade chain succeeds");
+                check(readState(gameDir).file("edhm_2dmigoto") != nullptr,
+                      "repair under ReShade chain preserves existing edhm_2dmigoto recovery record");
+                Options uopt;
+                uopt.backupStamp = L"t12badbak";
+                const Plan uplan = planUninstall(surveyEdhm(), uopt, p2);
+                bool sawWarning = false;
+                for (const std::string& p : uplan.problems) {
+                    if (p.find("d3d11_edhm.dll") != std::string::npos && p.find("backup") != std::string::npos)
+                        sawWarning = true;
+                }
+                check(sawWarning, "planUninstall emits problem note when EDHM backup fails verification under non-EDHM chain");
+                const ApplyResult ures = applyPlan(uplan, providerFor(p2));
+                check(ures.ok && fileExists(joinPath(gameDir, L"EDHM-2DMIGOTO-LICENSE.txt")) &&
+                          fileExists(joinPath(gameDir, L"EDHM-2DMIGOTO-THIRD-PARTY.txt")),
+                      "planUninstall keeps 2DMigoto license notices when tailored DLL is retained");
+            }
+            // Kilo #3: planEdhmDismiss persists declining restore when d3d11_edhm.dll is missing,
+            // so later Install/Repair/Uninstall never recreate the deleted DLL.
+            {
+                DeleteFileW(joinPath(gameDir, L"d3d11_edhm.dll").c_str());
+                writeAll(joinPath(gameDir, L"d3d11.dll"), stdEdhmV2);
+                Survey sD = surveyEdhm();
+                sD.d3d11.kind = DllKind::Foreign;
+                sD.d3d11.product = L"3Dmigoto";
+                Options dOpt;
+                dOpt.edhm2dMigoto = true;
+                dOpt.backupStamp = L"t12dis1";
+                check(applyPlan(planInstall(sD, dOpt, p2), providerFor(p2)).ok,
+                      "setup EDHM 2DMigoto before dismiss test");
+                DeleteFileW(joinPath(gameDir, L"d3d11_edhm.dll").c_str());
+                Options disOpt;
+                disOpt.nowUtc = "2026-11-22T12:00:00Z";
+                const Plan disPlan = planEdhmDismiss(surveyEdhm(), disOpt);
+                check(!disPlan.blocked && !disPlan.nothingToDo, "planEdhmDismiss produces work");
+                check(applyPlan(disPlan, PayloadProvider{}).ok, "planEdhmDismiss applies cleanly");
+                check(!fileExists(joinPath(gameDir, L"d3d11_edhm.dll")) &&
+                          readState(gameDir).file("edhm_2dmigoto") == nullptr,
+                      "planEdhmDismiss clears edhm_2dmigoto state without recreating d3d11_edhm.dll");
+                Options afterOpt;
+                afterOpt.edhm2dMigoto = false;
+                afterOpt.repair = true;
+                afterOpt.backupStamp = L"t12dis2";
+                check(applyPlan(planInstall(surveyEdhm(), afterOpt, p2), providerFor(p2)).ok &&
+                          !fileExists(joinPath(gameDir, L"d3d11_edhm.dll")),
+                      "subsequent repair after dismiss does not recreate deleted d3d11_edhm.dll");
+                Options afterUn;
+                afterUn.backupStamp = L"t12dis3";
+                check(applyPlan(planUninstall(surveyEdhm(), afterUn, p2), providerFor(p2)).ok &&
+                          !fileExists(joinPath(gameDir, L"d3d11.dll")) &&
+                          !fileExists(joinPath(gameDir, L"d3d11_edhm.dll")),
+                      "subsequent uninstall after dismiss does not restore deleted EDHM DLL");
+            }
+            // Sean #5 + follow-up #1: conditional restore preserves later user edits, and duplicate keys/sections
+            // read/set/remove ONLY the first active key in the first section (matching 2DMigoto's IniHandler.cpp).
+            {
+                const std::string dupIni =
+                    "[System]\r\n"
+                    "load_library_redirect = 2\r\n"
+                    "allow_platform_update = false\r\n"
+                    "allow_platform_update = 7\r\n"
+                    "[Device]\r\n"
+                    "upscaling = 1\r\n"
+                    "[Device]\r\n"
+                    "upscaling = 9\r\n";
+                check(readD3dxKey(dupIni, "System", "allow_platform_update").value == "false" &&
+                          readD3dxKey(dupIni, "Device", "upscaling").value == "1",
+                      "readD3dxKey reads the first active key in the first matching section");
+                const EdhmD3dxBackup dupSnap = snapshotEdhmD3dxCompat(dupIni);
+                const std::string dupPatched = applyEdhmD3dxCompat(dupIni);
+                check(readD3dxKey(dupPatched, "System", "load_library_redirect").value == "2" &&
+                          dupPatched.find("allow_platform_update = 7") != std::string::npos &&
+                          dupPatched.find("upscaling = 9") != std::string::npos &&
+                          readD3dxKey(dupPatched, "System", "allow_platform_update").value == "1" &&
+                          readD3dxKey(dupPatched, "Device", "upscaling").value == "0",
+                      "setD3dxKey updates only the first active key in the first matching section without touching duplicates or load_library_redirect");
+                // Player edits upscaling from 0 -> 2 in the first [Device]; restore must keep 2, restore untouched keys.
+                const std::string playerEdited = setD3dxKey(dupPatched, "Device", "upscaling", "2");
+                const std::string condRestored = restoreEdhmD3dxCompat(playerEdited, dupSnap);
+                check(readD3dxKey(condRestored, "System", "load_library_redirect").value == "2" &&
+                          readD3dxKey(condRestored, "System", "allow_platform_update").value == "false" &&
+                          readD3dxKey(condRestored, "Device", "upscaling").value == "2" &&
+                          condRestored.find("allow_platform_update = 7") != std::string::npos &&
+                          condRestored.find("upscaling = 9") != std::string::npos,
+                      "conditional restore keeps later user edit to upscaling while restoring untouched first-section keys");
+                // Without player edit, restore puts back 1 in the first [Device] and keeps second [Device] upscaling = 9.
+                const std::string cleanRestored = restoreEdhmD3dxCompat(dupPatched, dupSnap);
+                check(readD3dxKey(cleanRestored, "Device", "upscaling").value == "1" &&
+                          cleanRestored.find("upscaling = 9") != std::string::npos,
+                      "restore on duplicate sections restores only the first section's first occurrence");
+            }
+            // Sean #8 + follow-up #3 + final #1: UTF-16 d3dx.ini stands 2DMigoto down in planInstall
+            // without blocking core ED-UP, blocks explicit planEdhmToggle(true), and never mutates bytes.
+            {
+                const std::string utf16Le = std::string("\xFF\xFE[\0S\0y\0s\0t\0e\0m\0]\0\r\0\n\0", 22);
+                const std::string utf16Be = std::string("\xFE\xFF\0[\0S\0y\0s\0t\0e\0m\0]", 18);
+                const std::string utf16NoBom = std::string("[\0S\0y\0s\0t\0e\0m\0]", 16);
+                check(isUtf16D3dx(utf16Le) && isUtf16D3dx(utf16Be) && isUtf16D3dx(utf16NoBom) &&
+                          !isUtf16D3dx(sampleD3dx),
+                      "isUtf16D3dx detects UTF-16 LE/BE BOM and embedded NULs, accepts UTF-8");
+                check(applyEdhmD3dxCompat(utf16Le) == utf16Le && !edhmD3dxCompatSatisfied(utf16Le),
+                      "UTF-16 d3dx.ini fails compat check and leaves bytes untouched");
+                writeAll(joinPath(gameDir, L"d3d11.dll"), stdEdhmV2);
+                writeAll(joinPath(gameDir, L"d3dx.ini"), utf16Le);
+                Survey sU16 = surveyEdhm();
+                sU16.d3d11.kind = DllKind::Foreign;
+                sU16.d3d11.product = L"3Dmigoto";
+                check(sU16.d3dxIniUtf16, "surveyTarget flags UTF-16 d3dx.ini");
+                Options u16Opt;
+                u16Opt.edhm2dMigoto = true;
+                u16Opt.backupStamp = L"t12u16";
+                const Plan u16Plan = planInstall(sU16, u16Opt, p2);
+                check(!u16Plan.blocked && !u16Plan.problems.empty(),
+                      "planInstall stands 2DMigoto down with a problem note instead of blocking core ED-UP on UTF-16 d3dx.ini");
+                check(applyPlan(u16Plan, providerFor(p2)).ok &&
+                          readAll(joinPath(gameDir, L"d3d11_edhm.dll")) == stdEdhmV2 &&
+                          !fileExists(joinPath(gameDir, L"EDHM-2DMIGOTO-LICENSE.txt")) &&
+                          readAll(joinPath(gameDir, L"d3dx.ini")) == utf16Le,
+                      "core install succeeds beside UTF-16 d3dx.ini while standing 2DMigoto down");
+                Options togU16;
+                togU16.edhm2dMigoto = true;
+                togU16.backupStamp = L"t12u16t";
+                check(planEdhmToggle(surveyEdhm(), togU16, p2).blocked &&
+                          readAll(joinPath(gameDir, L"d3d11_edhm.dll")) == stdEdhmV2 &&
+                          readAll(joinPath(gameDir, L"d3dx.ini")) == utf16Le,
+                      "planEdhmToggle still blocks placing 2DMigoto when d3dx.ini is UTF-16");
+                Options logOpt;
+                logOpt.nowUtc = "2026-11-22T12:10:00Z";
+                check(planEdhmLogging(surveyEdhm(), logOpt, "show_reload_message", true).blocked,
+                      "planEdhmLogging blocks on UTF-16 d3dx.ini");
+                Options unU16;
+                unU16.backupStamp = L"t12u16u";
+                check(applyPlan(planUninstall(surveyEdhm(), unU16, p2), providerFor(p2)).ok &&
+                          readAll(joinPath(gameDir, L"d3dx.ini")) == utf16Le,
+                      "planUninstall leaves UTF-16 d3dx.ini untouched");
+            }
+            // Sean #1 + follow-up #2 & #3 + final #1/#2/#3/#4 + smaller #1:
+            // read-only d3dx.ini is never unlocked; incompatible read-only stands 2DMigoto down in planInstall
+            // (including restoring standard if 2DMigoto was already installed) without blocking core ED-UP,
+            // blocks explicit planEdhmToggle(true), preserves edhmD3dxBackup when restore is skipped,
+            // clears backup if d3dx.ini is deleted, and names original values on skipped uninstall restore.
+            {
+                const std::wstring d3dxPath = joinPath(gameDir, L"d3dx.ini");
+                writeAll(joinPath(gameDir, L"d3d11.dll"), stdEdhmV2);
+                writeAll(d3dxPath, sampleD3dx);
+                SetFileAttributesW(d3dxPath.c_str(), FILE_ATTRIBUTE_READONLY);
+                Survey sRo = surveyEdhm();
+                sRo.d3d11.kind = DllKind::Foreign;
+                sRo.d3d11.product = L"3Dmigoto";
+                check(sRo.d3dxIniReadOnly, "surveyTarget flags read-only d3dx.ini");
+                Options roOpt;
+                roOpt.edhm2dMigoto = true;
+                roOpt.backupStamp = L"t12ro1";
+                const Plan roPlan = planInstall(sRo, roOpt, p2);
+                check(!roPlan.blocked && !roPlan.problems.empty(),
+                      "planInstall stands 2DMigoto down instead of blocking core ED-UP when read-only d3dx.ini is incompatible");
+                check(applyPlan(roPlan, providerFor(p2)).ok &&
+                          readAll(joinPath(gameDir, L"d3d11_edhm.dll")) == stdEdhmV2 &&
+                          !fileExists(joinPath(gameDir, L"EDHM-2DMIGOTO-LICENSE.txt")),
+                      "core install succeeds while standing 2DMigoto down beside incompatible read-only d3dx.ini");
+                const DWORD attrsAfter = GetFileAttributesW(d3dxPath.c_str());
+                check(attrsAfter != INVALID_FILE_ATTRIBUTES && (attrsAfter & FILE_ATTRIBUTE_READONLY) != 0 &&
+                          readAll(d3dxPath) == sampleD3dx,
+                      "read-only d3dx.ini stayed read-only and byte-identical after stood-down opt-in install");
+                Options roTog;
+                roTog.edhm2dMigoto = true;
+                roTog.backupStamp = L"t12ro1t";
+                check(planEdhmToggle(surveyEdhm(), roTog, p2).blocked &&
+                          readAll(joinPath(gameDir, L"d3d11_edhm.dll")) == stdEdhmV2,
+                      "planEdhmToggle still blocks placing 2DMigoto when read-only d3dx.ini is incompatible");
+                Options logOpt;
+                logOpt.nowUtc = "2026-11-22T12:20:00Z";
+                check(planEdhmLogging(surveyEdhm(), logOpt, "show_reload_message", true).blocked,
+                      "planEdhmLogging blocks on read-only d3dx.ini");
+                // Directly verify applyPlan refuses a WriteText step marked refuseReadOnly on a read-only file.
+                {
+                    Plan directRo;
+                    Step stRo;
+                    stRo.action = Action::WriteText;
+                    stRo.to = d3dxPath;
+                    stRo.text = "should not overwrite";
+                    stRo.refuseReadOnly = true;
+                    directRo.steps.push_back(stRo);
+                    const ApplyResult directRes = applyPlan(directRo, PayloadProvider{});
+                    const DWORD attrsDirect = GetFileAttributesW(d3dxPath.c_str());
+                    check(!directRes.ok &&
+                              attrsDirect != INVALID_FILE_ATTRIBUTES &&
+                              (attrsDirect & FILE_ATTRIBUTE_READONLY) != 0 &&
+                              readAll(d3dxPath) == sampleD3dx,
+                          "applyPlan refuses to unlock or overwrite a read-only file when refuseReadOnly is set");
+                }
+                // Unlock -> enable 2DMigoto -> re-lock read-only -> opt out: DLL restores, d3dx.ini stays untouched
+                // AND edhmD3dxBackup is KEPT until unlocked and restored!
+                SetFileAttributesW(d3dxPath.c_str(), FILE_ATTRIBUTE_NORMAL);
+                check(applyPlan(planEdhmToggle(surveyEdhm(), roTog, p2), providerFor(p2)).ok &&
+                          readState(gameDir).edhmD3dxBackup.compatSaved(),
+                      "planEdhmToggle succeeds once d3dx.ini is writable and records backup");
+                // Also verify that if 2DMigoto is ALREADY installed and d3dx.ini later becomes incompatible + read-only,
+                // core planInstall stands 2DMigoto down (restores standard DLL, removes notices) without blocking core ED-UP!
+                writeAll(d3dxPath, sampleD3dx);
+                SetFileAttributesW(d3dxPath.c_str(), FILE_ATTRIBUTE_READONLY);
+                {
+                    Options sdOpt;
+                    sdOpt.edhm2dMigoto = true;
+                    sdOpt.repair = true;
+                    sdOpt.backupStamp = L"t12rosd";
+                    const Plan sdPlan = planInstall(surveyEdhm(), sdOpt, p2);
+                    check(!sdPlan.blocked && !sdPlan.problems.empty() &&
+                              applyPlan(sdPlan, providerFor(p2)).ok &&
+                              readAll(joinPath(gameDir, L"d3d11_edhm.dll")) == stdEdhmV2 &&
+                              !fileExists(joinPath(gameDir, L"EDHM-2DMIGOTO-LICENSE.txt")) &&
+                              readAll(d3dxPath) == sampleD3dx,
+                          "planInstall with incompatible read-only d3dx.ini stands down existing 2DMigoto and restores standard DLL");
+                }
+                // A player's own EDHM update found while standing down for d3dx.ini stays theirs: once
+                // d3dx.ini is fixed, the next install must not back it up and overwrite it with 2DMigoto.
+                {
+                    const std::string stdEdhmV5 = syntheticPe({"D3D11CreateDevice"}) + "STD-EDHM-V5-UPDATE-DURING-STAND-DOWN";
+                    SetFileAttributesW(d3dxPath.c_str(), FILE_ATTRIBUTE_NORMAL);
+                    check(applyPlan(planEdhmToggle(surveyEdhm(), roTog, p2), providerFor(p2)).ok,
+                          "re-enable 2DMigoto before the stand-down external update test");
+                    writeAll(joinPath(gameDir, L"d3d11_edhm.dll"), stdEdhmV5);
+                    writeAll(d3dxPath, sampleD3dx);
+                    SetFileAttributesW(d3dxPath.c_str(), FILE_ATTRIBUTE_READONLY);
+                    Options extOpt;
+                    extOpt.edhm2dMigoto = true;
+                    extOpt.backupStamp = L"t12rox1";
+                    const Plan extPlan = planInstall(surveyEdhm(), extOpt, p2);
+                    check(!extPlan.blocked && applyPlan(extPlan, providerFor(p2)).ok &&
+                              readAll(joinPath(gameDir, L"d3d11_edhm.dll")) == stdEdhmV5 &&
+                              !readState(gameDir).edhmExternalSha.empty(),
+                          "stand-down over a player's EDHM update keeps their DLL and records it as external");
+                    SetFileAttributesW(d3dxPath.c_str(), FILE_ATTRIBUTE_NORMAL);
+                    extOpt.backupStamp = L"t12rox2";
+                    check(applyPlan(planInstall(surveyEdhm(), extOpt, p2), providerFor(p2)).ok &&
+                              readAll(joinPath(gameDir, L"d3d11_edhm.dll")) == stdEdhmV5,
+                          "install after d3dx.ini is fixed keeps the player's EDHM update from the stand-down");
+                    writeAll(joinPath(gameDir, L"d3d11_edhm.dll"), stdEdhmV2);
+                }
+                // Re-enable cleanly so we can test pending restore, missing-d3dx clear, and read-only uninstall wording.
+                SetFileAttributesW(d3dxPath.c_str(), FILE_ATTRIBUTE_NORMAL);
+                check(applyPlan(planEdhmToggle(surveyEdhm(), roTog, p2), providerFor(p2)).ok &&
+                          readState(gameDir).edhmD3dxBackup.compatSaved(),
+                      "re-enable 2DMigoto after stand-down succeeds");
+                const std::string patchedBytes = readAll(d3dxPath);
+                SetFileAttributesW(d3dxPath.c_str(), FILE_ATTRIBUTE_READONLY);
+                {
+                    Options roRestOpt;
+                    roRestOpt.nowUtc = "2026-11-22T12:22:00Z";
+                    const Plan roRest = planEdhmRestore(surveyEdhm(), roRestOpt);
+                    check(!roRest.blocked && !roRest.problems.empty() &&
+                              applyPlan(roRest, PayloadProvider{}).ok,
+                          "planEdhmRestore restores standard DLL while skipping read-only d3dx.ini");
+                    check(readAll(joinPath(gameDir, L"d3d11_edhm.dll")) == stdEdhmV2 &&
+                              readAll(d3dxPath) == patchedBytes &&
+                              (GetFileAttributesW(d3dxPath.c_str()) & FILE_ATTRIBUTE_READONLY) != 0 &&
+                              readState(gameDir).edhmD3dxBackup.compatSaved(),
+                          "refused d3dx.ini restore keeps edhmD3dxBackup record in state.ini");
+                    // Calling planEdhmRestore again while only d3dx.ini restore remains and file is still read-only blocks.
+                    check(planEdhmRestore(surveyEdhm(), roRestOpt).blocked,
+                          "planEdhmRestore blocks when only read-only d3dx.ini restore remains");
+                    // Unlocking d3dx.ini lets planEdhmRestore finish restoring originals and clear the backup record.
+                    SetFileAttributesW(d3dxPath.c_str(), FILE_ATTRIBUTE_NORMAL);
+                    check(applyPlan(planEdhmRestore(surveyEdhm(), roRestOpt), PayloadProvider{}).ok &&
+                              readD3dxKey(readAll(d3dxPath), "System", "load_library_redirect").value == "2" &&
+                              readD3dxKey(readAll(d3dxPath), "System", "allow_platform_update").value == "0" &&
+                              readD3dxKey(readAll(d3dxPath), "Device", "upscaling").value == "1" &&
+                              !readState(gameDir).edhmD3dxBackup.anySaved(),
+                          "unlocking d3dx.ini lets pending planEdhmRestore restore originals and clear backup");
+                }
+                // Smaller #1: deleting d3dx.ini clears the backed-up record cleanly in planEdhmRestore and planInstall
+                // instead of leaving the launcher stuck in "d3dx.ini restore pending".
+                {
+                    check(applyPlan(planEdhmToggle(surveyEdhm(), roTog, p2), providerFor(p2)).ok &&
+                              readState(gameDir).edhmD3dxBackup.compatSaved(),
+                          "re-enable 2DMigoto before missing-d3dx.ini backup-clear test");
+                    DeleteFileW(d3dxPath.c_str());
+                    Options missOpt;
+                    missOpt.nowUtc = "2026-11-22T12:24:00Z";
+                    const Plan missRest = planEdhmRestore(surveyEdhm(), missOpt);
+                    check(!missRest.blocked && applyPlan(missRest, PayloadProvider{}).ok &&
+                              !readState(gameDir).edhmD3dxBackup.anySaved(),
+                          "planEdhmRestore clears edhmD3dxBackup cleanly when d3dx.ini is gone");
+                    // Same for planInstall opt-out when d3dx.ini was removed.
+                    writeAll(d3dxPath, sampleD3dx);
+                    check(applyPlan(planEdhmToggle(surveyEdhm(), roTog, p2), providerFor(p2)).ok &&
+                              readState(gameDir).edhmD3dxBackup.compatSaved(),
+                          "re-enable 2DMigoto before planInstall missing-d3dx.ini opt-out test");
+                    DeleteFileW(d3dxPath.c_str());
+                    Options missOff;
+                    missOff.edhm2dMigoto = false;
+                    missOff.backupStamp = L"t12miss";
+                    const Plan missOffPlan = planInstall(surveyEdhm(), missOff, p2);
+                    check(!missOffPlan.blocked && applyPlan(missOffPlan, providerFor(p2)).ok &&
+                              !readState(gameDir).edhmD3dxBackup.anySaved(),
+                          "planInstall opt-out clears edhmD3dxBackup cleanly when d3dx.ini is gone");
+                }
+                // Smaller #4: planUninstall skipping a read-only d3dx.ini keeps bytes identical AND names the
+                // original backed-up keys/values in plan.problems before dropping state.ini.
+                {
+                    writeAll(d3dxPath, sampleD3dx);
+                    check(applyPlan(planEdhmToggle(surveyEdhm(), roTog, p2), providerFor(p2)).ok &&
+                              readState(gameDir).edhmD3dxBackup.compatSaved(),
+                          "re-enable 2DMigoto before read-only uninstall original-values test");
+                    const std::string roPatchedBytes = readAll(d3dxPath);
+                    SetFileAttributesW(d3dxPath.c_str(), FILE_ATTRIBUTE_READONLY);
+                    Options unRoWarn;
+                    unRoWarn.backupStamp = L"t12ro2w";
+                    const Plan unRoWarnPlan = planUninstall(surveyEdhm(), unRoWarn, p2);
+                    bool namesOriginals = false;
+                    for (const std::string& prob : unRoWarnPlan.problems) {
+                        if (prob.find("[System] allow_platform_update = 0") != std::string::npos &&
+                            prob.find("[Device] upscaling = 1") != std::string::npos) {
+                            namesOriginals = true;
+                        }
+                    }
+                    check(!unRoWarnPlan.blocked && namesOriginals &&
+                              applyPlan(unRoWarnPlan, providerFor(p2)).ok &&
+                              readAll(d3dxPath) == roPatchedBytes &&
+                              (GetFileAttributesW(d3dxPath.c_str()) & FILE_ATTRIBUTE_READONLY) != 0,
+                          "planUninstall skips read-only d3dx.ini untouched and names backed-up original values in problems");
+                    SetFileAttributesW(d3dxPath.c_str(), FILE_ATTRIBUTE_NORMAL);
+                }
+                // Main #2: read-only stock d3dx.ini with load_library_redirect=2, allow_platform_update=true (trailing ws),
+                // and upscaling=0 allows installing 2DMigoto via planInstall & planEdhmToggle without writing or backup!
+                {
+                    const std::string stockRoIni =
+                        "[System]\r\n"
+                        "load_library_redirect = 2\r\n"
+                        "allow_platform_update = true   \r\n"
+                        "[Device]\r\n"
+                        "upscaling = 0\r\n";
+                    writeAll(joinPath(gameDir, L"d3d11.dll"), stdEdhmV2);
+                    writeAll(d3dxPath, stockRoIni);
+                    SetFileAttributesW(d3dxPath.c_str(), FILE_ATTRIBUTE_READONLY);
+                    Survey sStockRo = surveyEdhm();
+                    sStockRo.d3d11.kind = DllKind::Foreign;
+                    sStockRo.d3d11.product = L"3Dmigoto";
+                    Options sroOpt;
+                    sroOpt.edhm2dMigoto = true;
+                    sroOpt.backupStamp = L"t12ro3";
+                    check(applyPlan(planInstall(sStockRo, sroOpt, p2), providerFor(p2)).ok &&
+                              readAll(joinPath(gameDir, L"d3d11_edhm.dll")) == migotoV2 &&
+                              readAll(d3dxPath) == stockRoIni &&
+                              !readState(gameDir).edhmD3dxBackup.anySaved() &&
+                              (GetFileAttributesW(d3dxPath.c_str()) & FILE_ATTRIBUTE_READONLY) != 0,
+                          "read-only stock d3dx.ini (2/true/0) allows 2DMigoto without editing or recording backup");
+                    Options unRo;
+                    unRo.backupStamp = L"t12ro4";
+                    check(applyPlan(planUninstall(surveyEdhm(), unRo, p2), providerFor(p2)).ok &&
+                              readAll(d3dxPath) == stockRoIni &&
+                              (GetFileAttributesW(d3dxPath.c_str()) & FILE_ATTRIBUTE_READONLY) != 0,
+                          "planUninstall leaves read-only d3dx.ini byte-identical and still read-only");
+                    SetFileAttributesW(d3dxPath.c_str(), FILE_ATTRIBUTE_NORMAL);
+                }
+            }
+            // Sean #7: planEdhmLogging requires active 2DMigoto, blocks while Elite runs, and restores on uncheck/opt-out/uninstall.
+            {
+                const std::wstring d3dxPath = joinPath(gameDir, L"d3dx.ini");
+                writeAll(joinPath(gameDir, L"d3d11.dll"), stdEdhmV2);
+                writeAll(d3dxPath, sampleD3dx);
+                Options logOpt;
+                logOpt.nowUtc = "2026-11-22T12:30:00Z";
+                check(planEdhmLogging(surveyEdhm(), logOpt, "show_reload_message", true).blocked,
+                      "planEdhmLogging blocks when 2DMigoto is not active");
+                // Install with 2DMigoto enabled.
+                Survey sLog = surveyEdhm();
+                sLog.d3d11.kind = DllKind::Foreign;
+                sLog.d3d11.product = L"3Dmigoto";
+                Options lIns;
+                lIns.edhm2dMigoto = true;
+                lIns.backupStamp = L"t12log1";
+                check(applyPlan(planInstall(sLog, lIns, p2), providerFor(p2)).ok,
+                      "install 2DMigoto before logging toggle test");
+                {
+                    Survey sRun = surveyEdhm();
+                    sRun.gameRunningHere = true;
+                    check(planEdhmLogging(sRun, logOpt, "show_reload_message", true).blocked,
+                          "planEdhmLogging blocks while Elite is running");
+                }
+                check(applyPlan(planEdhmLogging(surveyEdhm(), logOpt, "show_reload_message", true), PayloadProvider{}).ok &&
+                          applyPlan(planEdhmLogging(surveyEdhm(), logOpt, "show_warnings", true), PayloadProvider{}).ok,
+                      "planEdhmLogging sets both [Logging] hide toggles when 2DMigoto is active");
+                {
+                    const std::string ini = readAll(d3dxPath);
+                    const InstallState st = readState(gameDir);
+                    check(readEdhmHideReloadMessages(ini) && readEdhmHideWarnings(ini) &&
+                              st.edhmD3dxBackup.loggingReloadSaved && !st.edhmD3dxBackup.showReloadMessage.present &&
+                              st.edhmD3dxBackup.loggingWarningsSaved && st.edhmD3dxBackup.showWarnings.present &&
+                              st.edhmD3dxBackup.showWarnings.value == "1",
+                          "planEdhmLogging records original absent/present [Logging] values in state.ini");
+                }
+                // Unchecking show_reload_message restores its original absence (rather than leaving = 1).
+                check(applyPlan(planEdhmLogging(surveyEdhm(), logOpt, "show_reload_message", false), PayloadProvider{}).ok,
+                      "planEdhmLogging uncheck succeeds");
+                {
+                    const std::string ini = readAll(d3dxPath);
+                    const InstallState st = readState(gameDir);
+                    check(!readD3dxKey(ini, "Logging", "show_reload_message").present &&
+                              !st.edhmD3dxBackup.loggingReloadSaved &&
+                              st.edhmD3dxBackup.loggingWarningsSaved,
+                          "unchecking show_reload_message restored original absence and cleared only its backup");
+                }
+                // Re-enable show_reload_message, then opt-out: BOTH logging keys restore to originals!
+                check(applyPlan(planEdhmLogging(surveyEdhm(), logOpt, "show_reload_message", true), PayloadProvider{}).ok,
+                      "re-enable show_reload_message before opt-out");
+                lIns.edhm2dMigoto = false;
+                lIns.backupStamp = L"t12log2";
+                check(applyPlan(planInstall(surveyEdhm(), lIns, p2), providerFor(p2)).ok,
+                      "opt-out with saved [Logging] backups succeeds");
+                {
+                    const std::string ini = readAll(d3dxPath);
+                    const InstallState st = readState(gameDir);
+                    check(!readD3dxKey(ini, "Logging", "show_reload_message").present &&
+                              readD3dxKey(ini, "Logging", "show_warnings").value == "1" &&
+                              !st.edhmD3dxBackup.anySaved(),
+                          "opt-out restored both [Logging] keys to originals and cleared backup state");
+                }
+                // Re-enable 2DMigoto + logging toggle, then uninstall: also restores logging keys!
+                lIns.edhm2dMigoto = true;
+                lIns.backupStamp = L"t12log3";
+                check(applyPlan(planInstall(surveyEdhm(), lIns, p2), providerFor(p2)).ok &&
+                          applyPlan(planEdhmLogging(surveyEdhm(), logOpt, "show_warnings", true), PayloadProvider{}).ok,
+                      "re-enable 2DMigoto and show_warnings hide before uninstall");
+                Options unLog;
+                unLog.backupStamp = L"t12log4";
+                check(applyPlan(planUninstall(surveyEdhm(), unLog, p2), providerFor(p2)).ok &&
+                          readD3dxKey(readAll(d3dxPath), "Logging", "show_warnings").value == "1",
+                      "planUninstall restored backed-up [Logging] key to original value");
+            }
+            // Issue #258 follow-ups:
+            // 1) Legacy [edhm_d3dx_backup] saved = 1 migration (with load_library_redirect).
+            {
+                const std::string legacyStateText =
+                    "[edvr]\r\nversion = v0.25.0\r\n"
+                    "[edhm_d3dx_backup]\r\n"
+                    "saved = 1\r\n"
+                    "load_library_redirect_present = 1\r\n"
+                    "load_library_redirect = 2\r\n"
+                    "allow_platform_update_present = 1\r\n"
+                    "allow_platform_update = 0\r\n"
+                    "upscaling_present = 1\r\n"
+                    "upscaling = 1\r\n";
+                const InstallState parsed = parseState(legacyStateText);
+                check(parsed.edhmD3dxBackup.compatSaved() &&
+                          parsed.edhmD3dxBackup.allowPlatformUpdateSaved &&
+                          parsed.edhmD3dxBackup.allowPlatformUpdate.present &&
+                          parsed.edhmD3dxBackup.allowPlatformUpdate.value == "0" &&
+                          parsed.edhmD3dxBackup.upscalingSaved &&
+                          parsed.edhmD3dxBackup.upscaling.present &&
+                          parsed.edhmD3dxBackup.upscaling.value == "1",
+                      "issue258-1: parseState migrates legacy [edhm_d3dx_backup] saved = 1 records");
+                const std::string patchedLegacy =
+                    "[System]\r\nload_library_redirect = 0\r\nallow_platform_update = 1\r\n"
+                    "[Device]\r\nupscaling = 0\r\n";
+                const std::string restoredLegacy = restoreEdhmD3dxCompat(patchedLegacy, parsed.edhmD3dxBackup);
+                check(readD3dxKey(restoredLegacy, "System", "load_library_redirect").value == "2" &&
+                          readD3dxKey(restoredLegacy, "System", "allow_platform_update").value == "0" &&
+                          readD3dxKey(restoredLegacy, "Device", "upscaling").value == "1",
+                      "issue258-1: restoreEdhmD3dxCompat restores migrated legacy load_library_redirect, allow_platform_update, and upscaling");
+                // Re-serializing and re-parsing preserves the migrated backup across intermediate installs.
+                const InstallState roundTripped = parseState(serializeState(parsed));
+                const std::string restoredRt = restoreEdhmD3dxCompat(patchedLegacy, roundTripped.edhmD3dxBackup);
+                check(readD3dxKey(restoredRt, "System", "load_library_redirect").value == "2" &&
+                          readD3dxKey(restoredRt, "System", "allow_platform_update").value == "0" &&
+                          readD3dxKey(restoredRt, "Device", "upscaling").value == "1",
+                      "issue258-1: migrated legacy backup survives serializeState/parseState round-trip");
+                // Legacy backup where load_library_redirect was originally absent removes it only while still "0".
+                const InstallState parsedAbsent = parseState(
+                    "[edvr]\r\nversion = v0.25.0\r\n"
+                    "[edhm_d3dx_backup]\r\nsaved = 1\r\n"
+                    "load_library_redirect_present = 0\r\n"
+                    "allow_platform_update_present = 1\r\nallow_platform_update = 0\r\n"
+                    "upscaling_present = 1\r\nupscaling = 1\r\n");
+                const std::string restoredAbsent = restoreEdhmD3dxCompat(patchedLegacy, parsedAbsent.edhmD3dxBackup);
+                check(!readD3dxKey(restoredAbsent, "System", "load_library_redirect").present,
+                      "issue258-1: legacy load_library_redirect_present = 0 removes load_library_redirect = 0 on restore");
+                const std::string userChangedLlr = setD3dxKey(patchedLegacy, "System", "load_library_redirect", "1");
+                const std::string restoredKeepUser = restoreEdhmD3dxCompat(userChangedLlr, parsed.edhmD3dxBackup);
+                check(readD3dxKey(restoredKeepUser, "System", "load_library_redirect").value == "1",
+                      "issue258-1: legacy restore preserves later user edit to load_library_redirect");
+            }
+            // 2) Effective check matches 2DMigoto IniHandler.cpp (empty values, 2, 0x0, mid-line ';').
+            {
+                const std::string emptyVals =
+                    "[System]\r\nallow_platform_update =\r\n[Device]\r\nupscaling =\r\n";
+                check(edhmD3dxCompatSatisfied(emptyVals) && applyEdhmD3dxCompat(emptyVals) == emptyVals,
+                      "issue258-2: empty allow_platform_update and upscaling fall back to 2DMigoto defaults (satisfied)");
+                const std::string emptyThenFalse =
+                    "[System]\r\nallow_platform_update =\r\nallow_platform_update = 0\r\n";
+                check(!edhmD3dxCompatSatisfied(emptyThenFalse),
+                      "issue258-2: empty allow_platform_update line is skipped by 2DMigoto so later 0 takes effect");
+                const std::string boolTwoHexZero =
+                    "[System]\r\nallow_platform_update = 2\r\n[Device]\r\nupscaling = 0x0\r\n";
+                check(edhmD3dxCompatSatisfied(boolTwoHexZero) && applyEdhmD3dxCompat(boolTwoHexZero) == boolTwoHexZero,
+                      "issue258-2: allow_platform_update = 2 and upscaling = 0x0 are accepted by 2DMigoto");
+                const std::string midlineSemicolon =
+                    "[System]\r\nallow_platform_update = 0 ; comment\r\n[Device]\r\nupscaling = 1 ; comment\r\n";
+                check(edhmD3dxCompatSatisfied(midlineSemicolon) &&
+                          applyEdhmD3dxCompat(midlineSemicolon) == midlineSemicolon,
+                      "issue258-2: mid-line semicolon fails 2DMigoto parse and falls back to defaults (true / 0)");
+                const std::string hexFalseAndHexOne =
+                    "[System]\r\nallow_platform_update = 0x0\r\n[Device]\r\nupscaling = 0x1\r\n";
+                check(!edhmD3dxCompatSatisfied(hexFalseAndHexOne),
+                      "issue258-2: allow_platform_update = 0x0 and upscaling = 0x1 are rejected as incompatible");
+                check(edhmD3dxCompatSatisfied("[System]\r\nallow_platform_update = 1e-1\r\n") &&
+                          edhmD3dxCompatSatisfied("[Device]\r\nupscaling = -1e-1\r\n") &&
+                          !edhmD3dxCompatSatisfied("[Device]\r\nupscaling = 1e1\r\n"),
+                      "issue258-2: scientific literals use float truthiness or integer truncation according to the key");
+                const std::string expression = "[System]\r\nallow_platform_update = 1 << 0\r\n";
+                check(!edhmD3dxCompatSatisfied(expression),
+                      "issue258-2: an unresolved compatibility expression cannot validate d3dx.ini");
+                const std::string incompatibleExpression = "[Device]\r\nupscaling = 2 ** 0\r\n";
+                check(applyEdhmD3dxCompat(incompatibleExpression) == incompatibleExpression,
+                      "issue258-2: an unresolved compatibility expression cannot be rewritten");
+                // Section header with trailing text & mid-line ';' on restored compat key stay consistent across read/apply/restore.
+                {
+                    const std::string trailingHdr =
+                        "[System] # global settings\r\nallow_platform_update = 0\r\n";
+                    const EdhmD3dxBackup thSnap = snapshotEdhmD3dxCompat(trailingHdr);
+                    const std::string thPatched = applyEdhmD3dxCompat(trailingHdr);
+                    check(!edhmD3dxCompatSatisfied(trailingHdr) && edhmD3dxCompatSatisfied(thPatched) &&
+                              thPatched.find("[System] # global settings") != std::string::npos &&
+                              thPatched.find("\r\n[System]\r\n") == std::string::npos,
+                          "issue258-2: applyEdhmD3dxCompat edits [System] with trailing text in place instead of appending a duplicate section");
+                    const std::string userAnnotated =
+                        "[System] # global settings\r\nallow_platform_update = 1 ; user note\r\n";
+                    check(restoreEdhmD3dxCompat(userAnnotated, thSnap) == userAnnotated,
+                          "issue258-2: restoreEdhmD3dxCompat does not clobber a compat key after the user adds a mid-line semicolon");
+                    check(restoreEdhmD3dxCompat(thPatched, thSnap) == trailingHdr,
+                          "issue258-2: restoreEdhmD3dxCompat cleanly restores [System] with trailing text");
+                }
+                // Read-only d3dx.ini with these 2DMigoto-accepted values must NOT cause stand-down.
+                const std::wstring d3dxPath = joinPath(gameDir, L"d3dx.ini");
+                const std::string roAccepted =
+                    "[System]\r\nallow_platform_update = 2\r\n[Device]\r\nupscaling = 0x0\r\n";
+                writeAll(joinPath(gameDir, L"d3d11.dll"), stdEdhmV2);
+                writeAll(d3dxPath, roAccepted);
+                SetFileAttributesW(d3dxPath.c_str(), FILE_ATTRIBUTE_READONLY);
+                Survey sAcc = surveyEdhm();
+                sAcc.d3d11.kind = DllKind::Foreign;
+                sAcc.d3d11.product = L"3Dmigoto";
+                Options accOpt;
+                accOpt.edhm2dMigoto = true;
+                accOpt.backupStamp = L"t258ro";
+                const Plan accPlan = planInstall(sAcc, accOpt, p2);
+                check(!accPlan.blocked && accPlan.problems.empty() &&
+                          applyPlan(accPlan, providerFor(p2)).ok &&
+                          readAll(joinPath(gameDir, L"d3d11_edhm.dll")) == migotoV2 &&
+                          readAll(d3dxPath) == roAccepted,
+                      "issue258-2: read-only d3dx.ini with allow_platform_update=2 and upscaling=0x0 installs 2DMigoto without stand-down");
+                SetFileAttributesW(d3dxPath.c_str(), FILE_ATTRIBUTE_NORMAL);
+                Options unAcc;
+                unAcc.backupStamp = L"t258rou";
+                applyPlan(planUninstall(surveyEdhm(), unAcc, p2), providerFor(p2));
+            }
+            // 3) Included files ([Include] include / include_recursive / exclude_recursive) and d3dx_user.ini.
+            {
+                const std::wstring d3dxPath = joinPath(gameDir, L"d3dx.ini");
+                const std::wstring userIniPath = joinPath(gameDir, L"d3dx_user.ini");
+                const std::wstring incDir = joinPath(gameDir, L"EDHM-ini");
+                const std::wstring incSub = joinPath(incDir, L"sub");
+                makeTree(incSub);
+                writeAll(joinPath(gameDir, L"d3d11.dll"), stdEdhmV2);
+                writeAll(d3dxPath,
+                         "[Include]\r\n"
+                         "include_recursive = EDHM-ini\r\n"
+                         "exclude_recursive = disabled*\r\n"
+                         "[System]\r\nallow_platform_update = 1\r\n"
+                         "[Device]\r\nupscaling = 0\r\n");
+                writeAll(userIniPath, "[System]\r\nallow_platform_update = 0\r\n");
+                Survey sUser = surveyEdhm();
+                sUser.d3d11.kind = DllKind::Foreign;
+                sUser.d3d11.product = L"3Dmigoto";
+                Options incOpt;
+                incOpt.edhm2dMigoto = true;
+                incOpt.backupStamp = L"t258inc1";
+                const Plan pUser = planInstall(sUser, incOpt, p2);
+                bool mentionsUserIni = false;
+                for (const std::string& prob : pUser.problems) {
+                    if (prob.find("d3dx_user.ini") != std::string::npos) mentionsUserIni = true;
+                }
+                check(!pUser.blocked && mentionsUserIni &&
+                          applyPlan(pUser, providerFor(p2)).ok &&
+                          readAll(joinPath(gameDir, L"d3d11_edhm.dll")) == stdEdhmV2,
+                      "issue258-3: d3dx_user.ini overriding allow_platform_update = 0 stands down 2DMigoto in planInstall");
+                check(planEdhmToggle(surveyEdhm(), incOpt, p2).blocked,
+                      "issue258-3: d3dx_user.ini overriding allow_platform_update = 0 blocks planEdhmToggle");
+                // Removing d3dx_user.ini and placing an incompatible recursive include triggers stand-down/block too.
+                DeleteFileW(userIniPath.c_str());
+                writeAll(joinPath(incDir, L"disabled_bad.ini"), "[System]\r\nallow_platform_update = 0\r\n");
+                check(!planEdhmToggle(surveyEdhm(), incOpt, p2).blocked,
+                      "issue258-3: exclude_recursive = disabled* skips disabled_bad.ini");
+                writeAll(joinPath(incSub, L"override.ini"), "[Device]\r\nupscaling = 1\r\n");
+                const Plan pRec = planEdhmToggle(surveyEdhm(), incOpt, p2);
+                bool mentionsSub = false;
+                for (const std::string& prob : pRec.problems) {
+                    if (prob.find("override.ini") != std::string::npos) mentionsSub = true;
+                }
+                check(pRec.blocked && mentionsSub,
+                      "issue258-3: recursive include overriding upscaling = 1 blocks planEdhmToggle and names file");
+                // d3dx_user.ini overriding upscaling back to 0 wins (loaded last) and satisfies compat!
+                writeAll(userIniPath, "[Device]\r\nupscaling = 0\r\n");
+                check(!planEdhmToggle(surveyEdhm(), incOpt, p2).blocked,
+                      "issue258-3: d3dx_user.ini loaded last overrides incompatible include back to compatible");
+                // Preamble `condition = 0` skips an incompatible included file; direct `include = ...` is followed.
+                DeleteFileW(userIniPath.c_str());
+                DeleteFileW(joinPath(incSub, L"override.ini").c_str());
+                writeAll(joinPath(incDir, L"cond_off.ini"),
+                         "condition = 0\r\n[System]\r\nallow_platform_update = 0\r\n");
+                check(!planEdhmToggle(surveyEdhm(), incOpt, p2).blocked,
+                      "issue258-3: preamble condition = 0 skips incompatible included file");
+                writeAll(d3dxPath,
+                         "[Include]\r\n"
+                         "include = EDHM-ini\\direct.ini\r\n"
+                         "[System]\r\nallow_platform_update = 1\r\n");
+                writeAll(joinPath(incDir, L"direct.ini"), "[System]\r\nallow_platform_update = false\r\n");
+                check(planEdhmToggle(surveyEdhm(), incOpt, p2).blocked,
+                      "issue258-3: direct [Include] include = ... override blocks planEdhmToggle");
+                // Path traversal, trailing space/dot segments, and DOS device names are refused.
+                const std::wstring outsideIni = joinPath(edhmRoot, L"outside_bad.ini");
+                writeAll(outsideIni, "[System]\r\nallow_platform_update = 0\r\n");
+                writeAll(d3dxPath,
+                         "[Include]\r\n"
+                         "include = ..\\outside_bad.ini\r\n"
+                         "include = CON\r\n"
+                         "include = EDHM-ini\\CON.ini\r\n"
+                         "include_recursive = .. /\r\n"
+                         "user_config = ..\\outside_bad.ini\r\n"
+                         "[System]\r\nallow_platform_update = 1\r\n");
+                const Plan unsafeInclude = planEdhmToggle(surveyEdhm(), incOpt, p2);
+                check(unsafeInclude.blocked && problemMentions(unsafeInclude, "..\\outside_bad.ini") &&
+                          problemMentions(unsafeInclude, "unsafe"),
+                      "issue258-3: compatibility checks report the first unsafe include path without following it");
+                DeleteFileW(outsideIni.c_str());
+                const std::string partialRoot = "[Include]\r\ninclude = EDHM-ini\\partial.ini\r\n"
+                                                "[System]\r\nallow_platform_update = 0\r\n";
+                const std::wstring partialPath = joinPath(incDir, L"partial.ini");
+                writeAll(d3dxPath, partialRoot);
+                writeAll(partialPath, std::string("\xff\xfeh\0", 4));
+                Options partialOptions = incOpt;
+                partialOptions.repair = true;
+                const Plan partial = planInstall(surveyEdhm(), partialOptions, p2);
+                check(!partial.blocked && problemMentions(partial, "EDHM-ini\\partial.ini") &&
+                          problemMentions(partial, "UTF-16") &&
+                          !hasStep(partial, Action::WriteText, nullptr, L"d3dx.ini") &&
+                          hasStep(partial, Action::WritePayload, nullptr, L"d3d11.dll") &&
+                          !partial.nextState.file("edhm_2dmigoto"),
+                      "issue258-3: a UTF-16 include stands down 2DMigoto and its INI edits while allowing core ED-UP");
+                writeAll(partialPath, "condition = 0 + 0\r\n[Device]\r\nupscaling = 1\r\n");
+                const Plan condition = planEdhmToggle(surveyEdhm(), incOpt, p2);
+                check(condition.blocked && problemMentions(condition, "partial.ini") && problemMentions(condition, "condition"),
+                      "issue258-3: a preamble expression prevents the toggle and identifies the include");
+                const HANDLE held = CreateFileW(partialPath.c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING,
+                                                FILE_ATTRIBUTE_NORMAL, nullptr);
+                check(held != INVALID_HANDLE_VALUE, "issue258-3: the rig locked an included config file");
+                if (held != INVALID_HANDLE_VALUE) {
+                    const Plan locked = planEdhmToggle(surveyEdhm(), incOpt, p2);
+                    check(locked.blocked && problemMentions(locked, "partial.ini") && problemMentions(locked, "read"),
+                          "issue258-3: a locked include prevents the toggle and identifies the unreadable file");
+                    CloseHandle(held);
+                }
+                writeAll(partialPath, std::string(4 * 1024 * 1024 + 1, ';'));
+                const Plan oversized = planEdhmToggle(surveyEdhm(), incOpt, p2);
+                check(oversized.blocked && problemMentions(oversized, "partial.ini") && problemMentions(oversized, "limit"),
+                      "issue258-3: an oversized include prevents the toggle and identifies the limit");
+                DeleteFileW(partialPath.c_str());
+                check(!planEdhmToggle(surveyEdhm(), incOpt, p2).blocked,
+                      "issue258-3: a missing direct include and default d3dx_user.ini contribute no settings");
+                // include_recursive = . scans gameDir itself (without re-parsing d3dx.ini as an override).
+                {
+                    const std::wstring dotDir = joinPath(edhmRoot, L"dot_inc_test");
+                    makeTree(dotDir);
+                    const std::string dotRootIni =
+                        "[Include]\r\n"
+                        "include_recursive = .\r\n"
+                        "[System]\r\nallow_platform_update = 1\r\n";
+                    writeAll(joinPath(dotDir, L"d3dx.ini"), dotRootIni);
+                    writeAll(joinPath(dotDir, L"root_extra.ini"), "[Device]\r\nupscaling = 1\r\n");
+                    const EdhmD3dxEffectiveCompat dotCompat = evaluateEdhmD3dxCompat(dotDir, dotRootIni);
+                    check(!dotCompat.satisfied && dotCompat.upscalingOverrideFile == "root_extra.ini",
+                          "issue258-3: include_recursive = . detects incompatible sibling ini in gameDir");
+                    removeTree(dotDir);
+                }
+                {
+                    const std::wstring cappedDir = joinPath(edhmRoot, L"capped_inc_test");
+                    const std::wstring childDir = joinPath(cappedDir, L"configs");
+                    makeTree(childDir);
+                    bool wroteFiles = true;
+                    for (int i = 0; i < 2048; ++i) {
+                        wroteFiles &= writeAll(joinPath(childDir, std::to_wstring(i) + L".ini"), "");
+                    }
+                    const std::string cappedRoot = "[Include]\r\ninclude_recursive = configs\r\n"
+                                                   "include = absent.ini\r\n";
+                    check(wroteFiles && evaluateEdhmD3dxCompat(cappedDir, cappedRoot).satisfied,
+                          "issue258-3: the exact file-count limit succeeds when no further include exists");
+                    const bool wroteExtra = writeAll(joinPath(childDir, L"overflow.ini"), "");
+                    check(wroteExtra && !evaluateEdhmD3dxCompat(cappedDir, cappedRoot).satisfied,
+                          "issue258-3: one more include beyond the file-count limit prevents validation");
+                    removeTree(cappedDir);
+                }
+                // Read-only incompatible main d3dx.ini overridden to compatible by d3dx_user.ini installs cleanly!
+                writeAll(d3dxPath, "[System]\r\nallow_platform_update = 0\r\n");
+                writeAll(userIniPath, "[System]\r\nallow_platform_update = 1\r\n");
+                SetFileAttributesW(d3dxPath.c_str(), FILE_ATTRIBUTE_READONLY);
+                check(!planEdhmToggle(surveyEdhm(), incOpt, p2).blocked &&
+                          applyPlan(planEdhmToggle(surveyEdhm(), incOpt, p2), providerFor(p2)).ok &&
+                          readAll(joinPath(gameDir, L"d3d11_edhm.dll")) == migotoV2,
+                      "issue258-3: read-only d3dx.ini made compatible by d3dx_user.ini allows 2DMigoto without editing d3dx.ini");
+                SetFileAttributesW(d3dxPath.c_str(), FILE_ATTRIBUTE_NORMAL);
+                DeleteFileW(userIniPath.c_str());
+                removeTree(incDir);
+                Options unInc;
+                unInc.backupStamp = L"t258incu";
+                applyPlan(planUninstall(surveyEdhm(), unInc, p2), providerFor(p2));
+            }
+            // 4) Stand-down with unverified backup keeps 2DMigoto DLL on disk, so edhm2dMigotoActive()
+            //    must return false while d3dx.ini (or an included override) is incompatible.
+            {
+                const std::wstring d3dxPath = joinPath(gameDir, L"d3dx.ini");
+                const std::wstring userIniPath = joinPath(gameDir, L"d3dx_user.ini");
+                writeAll(joinPath(gameDir, L"d3d11.dll"), stdEdhmV2);
+                writeAll(d3dxPath, "[System]\r\nallow_platform_update = 1\r\n[Device]\r\nupscaling = 0\r\n");
+                Survey s4 = surveyEdhm();
+                s4.d3d11.kind = DllKind::Foreign;
+                s4.d3d11.product = L"3Dmigoto";
+                Options opt4;
+                opt4.edhm2dMigoto = true;
+                opt4.backupStamp = L"t258s4";
+                check(applyPlan(planInstall(s4, opt4, p2), providerFor(p2)).ok,
+                      "issue258-4: install 2DMigoto cleanly before stand-down backup failure test");
+                {
+                    const Survey okSurvey = surveyEdhm();
+                    check(edhm2dMigotoDllActive(okSurvey) && edhm2dMigotoActive(okSurvey),
+                          "issue258-4: edhm2dMigotoActive is true when 2DMigoto DLL and d3dx.ini are compatible");
+                }
+                writeAll(userIniPath, std::string("\xff\xfe[\0", 4));
+                const Plan partialLogging = planEdhmLogging(surveyEdhm(), opt4, "show_reload_message", true);
+                check(partialLogging.blocked && problemMentions(partialLogging, "d3dx_user.ini") &&
+                          problemMentions(partialLogging, "UTF-16") && partialLogging.steps.empty(),
+                      "issue258-4: an unreadable default user config blocks EDHM banner edits");
+                DeleteFileW(userIniPath.c_str());
+                // Corrupt the recorded standard backup, then make d3dx.ini incompatible + read-only.
+                const InstallState stBefore = readState(gameDir);
+                const FileRecord* recBefore = stBefore.file("edhm_2dmigoto");
+                check(recBefore && !recBefore->backup.empty(),
+                      "issue258-4: recorded standard backup exists before corruption");
+                if (recBefore && !recBefore->backup.empty()) {
+                    writeAll(joinPath(gameDir, recBefore->backup), "CORRUPTED-BACKUP-BYTES");
+                }
+                writeAll(d3dxPath, "[System]\r\nallow_platform_update = 0\r\n");
+                SetFileAttributesW(d3dxPath.c_str(), FILE_ATTRIBUTE_READONLY);
+                opt4.backupStamp = L"t258s4b";
+                const Plan sdBadBak = planInstall(surveyEdhm(), opt4, p2);
+                check(!sdBadBak.blocked && !sdBadBak.problems.empty() &&
+                          applyPlan(sdBadBak, providerFor(p2)).ok,
+                      "issue258-4: stand-down with corrupt backup succeeds for core ED-UP with problems");
+                {
+                    const Survey afterSd = surveyEdhm();
+                    check(edhm2dMigotoDllActive(afterSd) && !edhm2dMigotoActive(afterSd),
+                          "issue258-4: 2DMigoto DLL stayed on disk after failed backup verification, and edhm2dMigotoActive is false while d3dx.ini is incompatible");
+                }
+                // Also verify an incompatible d3dx_user.ini makes edhm2dMigotoActive false even when d3dx.ini itself is compatible.
+                SetFileAttributesW(d3dxPath.c_str(), FILE_ATTRIBUTE_NORMAL);
+                writeAll(d3dxPath, "[System]\r\nallow_platform_update = 1\r\n");
+                writeAll(userIniPath, "[Device]\r\nupscaling = 1\r\n");
+                {
+                    const Survey withBadUser = surveyEdhm();
+                    check(edhm2dMigotoDllActive(withBadUser) && !edhm2dMigotoActive(withBadUser),
+                          "issue258-4: edhm2dMigotoActive is false when d3dx_user.ini overrides compat incompatibly");
+                    Options logOpt4;
+                    logOpt4.nowUtc = "2026-11-24T00:00:00Z";
+                    check(planEdhmLogging(withBadUser, logOpt4, "show_reload_message", true).blocked,
+                          "issue258-4: planEdhmLogging blocks when d3dx_user.ini overrides compat incompatibly");
+                }
+                DeleteFileW(userIniPath.c_str());
+                check(edhm2dMigotoActive(surveyEdhm()),
+                      "issue258-4: edhm2dMigotoActive returns true once incompatible override is removed");
+                Options un4;
+                un4.backupStamp = L"t258s4u";
+                applyPlan(planUninstall(surveyEdhm(), un4, p2), providerFor(p2));
+            }
+        }
+
+        removeTree(edhmRoot);
     }
 
     printf("\n%s\n", g_fails == 0 ? "installer_test: all good" : "installer_test: FAILURES");

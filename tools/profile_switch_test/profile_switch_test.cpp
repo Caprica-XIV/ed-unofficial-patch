@@ -17,13 +17,16 @@
 #include <windows.h>
 #include <psapi.h>
 #include <d3d11.h>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <filesystem>
 #include <process.h>
 #include <string>
 #include <vector>
 
+#include "../../src/common/elite_graphics_folder.h"
 #include "../openxr_native_test/present_device.h"
 
 namespace {
@@ -111,11 +114,11 @@ bool writeFile(const std::wstring& path, const std::string& text) {
 
 // A scratch root holding the DLL's own copy and the three settings files the rig is about: the install descriptor (two readers must
 // agree on scope), edup.ini and edup-flat.ini, each with one harmless key of its own. Its logs go under it.
-bool prepare(const std::wstring& root, const std::wstring& dll) {
+bool prepare(const std::wstring& root, const std::wstring& dll, const std::string& scope = "both") {
     CreateDirectoryW(root.c_str(), nullptr);
     CreateDirectoryW((root + L"\\logs").c_str(), nullptr);
     return CopyFileW(dll.c_str(), (root + L"\\d3d11.dll").c_str(), FALSE) &&
-           writeFile(root + L"\\edup_profile.ini", "[install]\r\nschema = 2\r\nscope = both\r\n") &&
+           writeFile(root + L"\\edup_profile.ini", "[install]\r\nschema = 2\r\nscope = " + scope + "\r\n") &&
            writeFile(root + L"\\edup.ini", "[hotkey]\r\nmenu = F9\r\n") &&
            writeFile(root + L"\\edup-flat.ini", "[hotkey]\r\nmenu = F10\r\n");
 }
@@ -217,8 +220,8 @@ int finish() {
 
 int runControl(const std::wstring& root) {
     g_control = true;
-    SetEnvironmentVariableW(L"EDVR_LOG_DIR", (root + L"\\logs").c_str());
-    SetEnvironmentVariableW(L"EDVR_LOG_DIR_FOR", nullptr);
+    SetEnvironmentVariableW(L"EDUP_LOG_DIR", (root + L"\\logs").c_str());
+    SetEnvironmentVariableW(L"EDUP_LOG_DIR_FOR", nullptr);
     Proxy p;
     if (!p.load(root + L"\\d3d11.dll")) {
         std::printf("  FAIL  control: the proxy copy does not load with its test exports\n");
@@ -248,6 +251,143 @@ int runControl(const std::wstring& root) {
     return g_bad > 0 ? 1 : 2;
 }
 
+int runReplayQueryIntegration(const std::wstring& root, bool withGameQueries) {
+    SetEnvironmentVariableW(L"LOCALAPPDATA", root.c_str());
+    SetEnvironmentVariableW(L"EDUP_LOG_DIR", (root + L"\\logs").c_str());
+    SetEnvironmentVariableW(L"EDUP_LOG_DIR_FOR", nullptr);
+    const std::wstring logs = root + L"\\logs";
+    {
+        Proxy p;
+        edvr::openxr::PresentDevice d;
+        if (!p.load(root + L"\\d3d11.dll") || FAILED(d.initialize(p.module, D3D_DRIVER_TYPE_WARP, 64, 64))) {
+            report(false, "replay-query integration fixture creates a WARP device through d3d11.dll");
+            return 1;
+        }
+        report(p.read()[kProfile] == kVr, "replay-query integration fixture starts in VR profile (scope=both)");
+        // Exercise ED-UP's own GpuTimer spans via edvrSharpen on a real texture.
+        typedef void* (*SharpenFn)(void*, int, const float*, float);
+        auto sharpen = reinterpret_cast<SharpenFn>(GetProcAddress(p.module, "edvrSharpen"));
+        report(sharpen != nullptr, "d3d11.dll exports edvrSharpen");
+        D3D11_TEXTURE2D_DESC td{};
+        td.Width = 64; td.Height = 48; td.MipLevels = 1; td.ArraySize = 1;
+        td.Format = DXGI_FORMAT_R8G8B8A8_TYPELESS; td.SampleDesc.Count = 1;
+        td.Usage = D3D11_USAGE_DEFAULT; td.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+        Microsoft::WRL::ComPtr<ID3D11Texture2D> tex;
+        if (sharpen && SUCCEEDED(d.device()->CreateTexture2D(&td, nullptr, tex.GetAddressOf())) && tex) {
+            for (int i = 0; i < 4; ++i) sharpen(tex.Get(), 0, nullptr, 0.3f);
+            d.context()->Flush();
+        }
+        if (withGameQueries) {
+            // Issue 10 Begin/End pairs on each of 4 real WARP queries (40 begins, 40 ends -> 80 lookups: 4 misses, 76 hits).
+            D3D11_QUERY_DESC dj{D3D11_QUERY_TIMESTAMP_DISJOINT, 0};
+            D3D11_QUERY_DESC oc{D3D11_QUERY_OCCLUSION, 0};
+            Microsoft::WRL::ComPtr<ID3D11Query> q[4];
+            bool ok = true;
+            ok = ok && SUCCEEDED(d.device()->CreateQuery(&dj, q[0].GetAddressOf()));
+            ok = ok && SUCCEEDED(d.device()->CreateQuery(&dj, q[1].GetAddressOf()));
+            ok = ok && SUCCEEDED(d.device()->CreateQuery(&oc, q[2].GetAddressOf()));
+            ok = ok && SUCCEEDED(d.device()->CreateQuery(&oc, q[3].GetAddressOf()));
+            report(ok, "created 4 WARP queries for replayQueryKind cache integration");
+            if (ok) {
+                for (int r = 0; r < 10; ++r) {
+                    for (int i = 0; i < 4; ++i) {
+                        d.context()->Begin(q[i].Get());
+                        d.context()->End(q[i].Get());
+                    }
+                }
+                d.context()->Flush();
+            }
+        }
+        // Trigger a real VR -> flat profile switch so mode_watch logs the replay-query cache summary.
+        p.post(0);
+        const std::string needle = "flat replay query cache (profile-switch):";
+        std::string line;
+        const bool logged = SUCCEEDED(d.present(0)) && waitFor([&] {
+            const std::string text = readLogs(logs);
+            const size_t pos = text.find(needle);
+            if (pos == std::string::npos) return false;
+            const size_t end = text.find('\n', pos);
+            if (end == std::string::npos) return false;
+            line = text.substr(pos, end - pos);
+            return true;
+        }, 2000);
+        report(logged && !line.empty(), "profile switch logged flat replay query cache summary");
+        if (!withGameQueries) {
+            report(line.find("observed 0 begin, 0 end") != std::string::npos,
+                   "ED-UP own GpuTimer spans bypass hookedBegin/End (observed 0 begin, 0 end) -- " + line);
+        } else {
+            report(line.find("observed 40 begin, 40 end") != std::string::npos &&
+                       line.find("cache hits 76 (95.0%), misses 4, evictions 0, watchers 4") != std::string::npos,
+                   "game queries hit replayQueryKind 4-way cache (40b/40e, 76 hits, 4 misses, 0 evict, 4 watchers) -- " + line);
+        }
+        tex.Reset();
+    }
+    return g_bad ? 1 : 0;
+}
+
+int runBias(const std::wstring& root, bool vrOnly) {
+    SetEnvironmentVariableW(L"LOCALAPPDATA", root.c_str());
+    SetEnvironmentVariableW(L"EDUP_LOG_DIR", (root + L"\\logs").c_str());
+    SetEnvironmentVariableW(L"EDUP_LOG_DIR_FOR", nullptr);
+    Proxy p;
+    edvr::openxr::PresentDevice d;
+    if (!p.load(root + L"\\d3d11.dll") || FAILED(d.initialize(p.module, D3D_DRIVER_TYPE_WARP, 64, 64))) {
+        report(false, "texture bias fixture creates a device through the proxy");
+        return 1;
+    }
+    const std::wstring logs = root + L"\\logs";
+    if (vrOnly) {
+        p.post(0);
+        std::string line;
+        const bool logged = SUCCEEDED(d.present(0)) && waitFor([&] {
+            const std::string text = readLogs(logs);
+            const size_t start = text.find("profile switch: vr -> passthrough");
+            if (start == std::string::npos) return false;
+            const size_t end = text.find('\n', start);
+            if (end == std::string::npos) return false;
+            line = text.substr(start, end - start);
+            return true;
+        }, 2000);
+        report(logged && line.find("advanced.texture_lod_bias=") == std::string::npos,
+               "switch to passthrough has no restart-only texture bias change -- " + line);
+        return g_bad ? 1 : 0;
+    }
+    report(p.read()[kProfile] == kFlat, "texture bias fixture starts flat");
+    D3D11_SAMPLER_DESC desc{};
+    desc.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR;
+    desc.AddressU = desc.AddressV = desc.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
+    desc.ComparisonFunc = D3D11_COMPARISON_NEVER;
+    desc.MaxAnisotropy = 1;
+    desc.MaxLOD = D3D11_FLOAT32_MAX;
+    Microsoft::WRL::ComPtr<ID3D11SamplerState> sampler;
+    const HRESULT hr = d.device()->CreateSamplerState(&desc, sampler.GetAddressOf());
+    D3D11_SAMPLER_DESC actual{};
+    if (sampler) sampler->GetDesc(&actual);
+    report(SUCCEEDED(hr) && sampler && std::fabs(actual.MipLODBias - (-0.4150375f)) < 0.00001f,
+           "flat High at SSAA 0.75 creates a sampler with bias -0.4150375; got " + std::to_string(actual.MipLODBias));
+
+    // Deny file sharing between the post and Present, so a graphics read
+    // during the frame-boundary commit would fall back to zero.
+    p.post(1);
+    const std::wstring custom = edvr::eliteGraphicsFolderUnder(root) + L"\\Custom.4.4.fxcfg";
+    const HANDLE blocked = CreateFileW(custom.c_str(), GENERIC_WRITE, 0, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    report(blocked != INVALID_HANDLE_VALUE, "Custom is unavailable to readers during the VR commit");
+    const bool vr = SUCCEEDED(d.present(0)) && p.read()[kProfile] == kVr;
+    if (blocked != INVALID_HANDLE_VALUE) CloseHandle(blocked);
+    report(vr && waitFor([&] {
+        return countOf(readLogs(logs), "advanced.texture_lod_bias=auto(-0.42) (new: auto(-1.00))") == 1;
+    }, 2000), "switch to VR keeps the launch bias and reports HMD Quality 0.5 as the restart bias");
+
+    const std::wstring high = root + L"\\OptionDefaults\\High.fxcfg";
+    report(writeFile(high, "<SSAAMultiplier>0.625</SSAAMultiplier>"), "the active stock preset now uses SSAA 0.625");
+    bool framesOk = false;
+    const Snapshot flat = flipTo(p, d, false, framesOk);
+    report(framesOk && flat[kProfile] == kFlat && waitFor([&] {
+        return countOf(readLogs(logs), "advanced.texture_lod_bias=auto(-0.42) (new: auto(-0.68))") == 1;
+    }, 2000), "switch back to flat reports the active stock preset's changed SSAA");
+    return g_bad ? 1 : 0;
+}
+
 int runMain(const std::wstring& dllArg) {
     wchar_t full[MAX_PATH * 4]{};
     GetFullPathNameW(dllArg.c_str(), static_cast<DWORD>(sizeof(full) / sizeof(full[0])), full, nullptr);
@@ -261,9 +401,9 @@ int runMain(const std::wstring& dllArg) {
         std::printf("  FAIL  could not prepare the scratch directories under %S\n", base.c_str());
         return 1;
     }
-    // The proxy's log goes to this run's own directory, whatever the runner set: EDVR_LOG_DIR moves it for every exe (the journal rig does the same).
-    SetEnvironmentVariableW(L"EDVR_LOG_DIR", (mainRoot + L"\\logs").c_str());
-    SetEnvironmentVariableW(L"EDVR_LOG_DIR_FOR", nullptr);
+    // The proxy's log goes to this run's own directory, whatever the runner set: EDUP_LOG_DIR moves it for every exe (the journal rig does the same).
+    SetEnvironmentVariableW(L"EDUP_LOG_DIR", (mainRoot + L"\\logs").c_str());
+    SetEnvironmentVariableW(L"EDUP_LOG_DIR_FOR", nullptr);
     std::printf("profile switch test -- the live switch's mechanics on WARP; the flat runtime and VR UI layers do not engage here\n");
 
     Proxy p;
@@ -339,17 +479,17 @@ int runMain(const std::wstring& dllArg) {
         expected.push_back("vr -> flat");
     }
 
-    // The log: the switch lines in order, the menu's flat configure once per flip to flat, and no freeze line. The lines may trail the
-    // frames by the flusher's interval, so the wait is for the last expected line.
+    // The last switch can reach disk before its menu configure line. Wait for both before checking the exact counts and order.
     const std::wstring logs = mainRoot + L"\\logs";
+    constexpr char kFlatConfigureLine[] = "menu: flat graphics panel configured";
+    size_t flips = 0;
+    for (const std::string& t : expected) flips += t == "vr -> flat";
     std::string text;
     waitFor([&] {
         text = readLogs(logs);
-        return switchTokens(text).size() >= expected.size();
+        return switchTokens(text).size() >= expected.size() && countOf(text, kFlatConfigureLine) >= flips;
     }, 20000);
     const std::vector<std::string> got = switchTokens(text);
-    size_t flips = 0;
-    for (const std::string& t : expected) flips += t == "vr -> flat";
     std::string diff;
     if (got != expected) {
         size_t at = 0;
@@ -359,7 +499,7 @@ int runMain(const std::wstring& dllArg) {
     }
     report(got == expected, "the log's switch lines are the expected sequence, in order (" + std::to_string(got.size()) + " lines, want " +
                                 std::to_string(expected.size()) + diff + ")");
-    const size_t configured = countOf(text, "menu: flat graphics panel configured");
+    const size_t configured = countOf(text, kFlatConfigureLine);
     report(configured == flips, "the menu's flat configure line once per flip to flat (" + std::to_string(configured) + ", want " +
                                     std::to_string(flips) + ")");
     report(countOf(text, "monitor: FREEZE") == 0, "no monitor: FREEZE line in the log");
@@ -371,6 +511,62 @@ int runMain(const std::wstring& dllArg) {
     report(rc == 1, "control: with the teardown skipped, flip to flat is detected (its teardown and menu checks fail; exit " +
                         std::to_string(static_cast<long long>(rc)) + ", want 1)");
 
+    // Run a copy of the exe so OptionDefaults sits beside it in scratch,
+    // exactly where the DLL would find it next to Elite.
+    const std::wstring biasRoot = base + L"\\bias";
+    const std::wstring biasExe = biasRoot + L"\\profile_switch_test.exe";
+    const std::wstring graphics = edvr::eliteGraphicsFolderUnder(biasRoot);
+    std::error_code ec;
+    const bool biasReady = prepare(biasRoot, dll) &&
+        std::filesystem::create_directories(graphics, ec) &&
+        CreateDirectoryW((biasRoot + L"\\OptionDefaults").c_str(), nullptr) &&
+        CopyFileW(self, biasExe.c_str(), TRUE) &&
+        writeFile(biasRoot + L"\\edup.ini", "[advanced]\r\ntexture_lod_bias = auto\r\n") &&
+        writeFile(biasRoot + L"\\edup-flat.ini", "[advanced]\r\ntexture_lod_bias = auto\r\n") &&
+        writeFile(graphics + L"\\Settings.xml", "<PresetName>High</PresetName><StereoscopicMode>0</StereoscopicMode>") &&
+        writeFile(graphics + L"\\Custom.4.4.fxcfg",
+                  "<HMDRenderTargetMultiplier>0.5</HMDRenderTargetMultiplier><SSAAMultiplier>0.25</SSAAMultiplier>") &&
+        writeFile(biasRoot + L"\\OptionDefaults\\High.fxcfg", "<SSAAMultiplier>0.75</SSAAMultiplier>");
+    report(biasReady, "texture bias fixture has stock High, a stale Custom file and both ED-UP profiles");
+    if (biasReady) {
+        const intptr_t biasRc = _wspawnl(_P_WAIT, biasExe.c_str(), biasExe.c_str(), L"--texture-bias", biasRoot.c_str(), nullptr);
+        report(biasRc == 0, "texture bias fixture passes at startup and through both live profile switches (exit " +
+                            std::to_string(static_cast<long long>(biasRc)) + ")");
+    }
+
+    const std::wstring vrOnlyRoot = base + L"\\bias-vr-only";
+    const std::wstring vrOnlyGraphics = edvr::eliteGraphicsFolderUnder(vrOnlyRoot);
+    const bool vrOnlyReady = prepare(vrOnlyRoot, dll, "vr") &&
+        std::filesystem::create_directories(vrOnlyGraphics, ec) &&
+        writeFile(vrOnlyRoot + L"\\edup.ini", "[advanced]\r\ntexture_lod_bias = auto\r\n") &&
+        writeFile(vrOnlyGraphics + L"\\Settings.xml", "<StereoscopicMode>2</StereoscopicMode>") &&
+        writeFile(vrOnlyGraphics + L"\\Custom.4.4.fxcfg", "<HMDRenderTargetMultiplier>0.5</HMDRenderTargetMultiplier>");
+    report(vrOnlyReady, "passthrough texture bias fixture has VR-only scope and HMD Quality 0.5");
+    if (vrOnlyReady) {
+        const intptr_t vrOnlyRc = _wspawnl(_P_WAIT, self, self, L"--texture-bias-vr-only", vrOnlyRoot.c_str(), nullptr);
+        report(vrOnlyRc == 0, "texture bias fixture passes on switch to passthrough (exit " +
+                              std::to_string(static_cast<long long>(vrOnlyRc)) + ")");
+    }
+
+    // Issue #285 integration checks against real build\d3d11.dll on WARP in Both-scope VR mode:
+    // (1) ED-UP's own GpuTimer spans bypass flatRuntimeReplayQueryBegin/End (0 observed);
+    // (2) game Begin/End calls exercise replayQueryKind's 4-way cache (4 misses, 76 hits, 0 evictions, 4 watchers).
+    for (int mode = 0; mode < 2; ++mode) {
+        const std::wstring rqRoot = base + (mode == 0 ? L"\\rq-bypass" : L"\\rq-cache");
+        const std::wstring rqGfx = edvr::eliteGraphicsFolderUnder(rqRoot);
+        const bool rqReady = prepare(rqRoot, dll, "both") &&
+            std::filesystem::create_directories(rqGfx, ec) &&
+            writeFile(rqRoot + L"\\edup.ini", "[fix]\r\nrender_sharpness = 0.30\r\n") &&
+            writeFile(rqGfx + L"\\Settings.xml", "<StereoscopicMode>3</StereoscopicMode>");
+        report(rqReady, mode == 0 ? "replay-query bypass fixture staged (scope=both, VR)" : "replay-query cache fixture staged (scope=both, VR)");
+        if (rqReady) {
+            const wchar_t* flag = mode == 0 ? L"--replay-query-bypass" : L"--replay-query-cache";
+            const intptr_t rqRc = _wspawnl(_P_WAIT, self, self, flag, rqRoot.c_str(), nullptr);
+            report(rqRc == 0, std::string(mode == 0 ? "ED-UP own-timer bypass integration passes" : "replayQueryKind cache integration passes") +
+                                  " (exit " + std::to_string(static_cast<long long>(rqRc)) + ")");
+        }
+    }
+
     return finish();
 }
 
@@ -380,6 +576,10 @@ int wmain(int argc, wchar_t** argv) {
     // Unbuffered: a run that dies takes its buffered lines with it.
     std::setvbuf(stdout, nullptr, _IONBF, 0);
     if (argc == 3 && std::wcscmp(argv[1], L"--control") == 0) return runControl(argv[2]);
+    if (argc == 3 && std::wcscmp(argv[1], L"--texture-bias") == 0) return runBias(argv[2], false);
+    if (argc == 3 && std::wcscmp(argv[1], L"--texture-bias-vr-only") == 0) return runBias(argv[2], true);
+    if (argc == 3 && std::wcscmp(argv[1], L"--replay-query-bypass") == 0) return runReplayQueryIntegration(argv[2], false);
+    if (argc == 3 && std::wcscmp(argv[1], L"--replay-query-cache") == 0) return runReplayQueryIntegration(argv[2], true);
     if (argc < 2 || !argv[1] || !*argv[1]) {
         std::printf("usage: profile_switch_test.exe <path to d3d11.dll>\n");
         return 2;

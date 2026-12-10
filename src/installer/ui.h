@@ -51,9 +51,13 @@ struct Fonts {
     HFONT caption = nullptr;
 };
 
-// Follows the system light/dark setting; call refreshTheme() on
-// WM_SETTINGCHANGE.
+enum class ThemeMode { System, Light, Dark };
+
+// Follows the system light/dark setting by default; setThemeMode() overrides it
+// and refreshTheme() rebuilds the palette (also called on WM_SETTINGCHANGE).
 const Theme& theme();
+void         setThemeMode(ThemeMode mode);
+ThemeMode    themeMode();
 void         refreshTheme();
 
 const Fonts& fonts();
@@ -78,6 +82,8 @@ void fillCircle(HDC dc, int centreX, int centreY, int radius, COLORREF fill);
 void fillRect(HDC dc, RECT rect, COLORREF fill);
 // A pill toggle switch with a subpixel-centred circular knob.
 void paintToggle(HDC dc, RECT box, bool on, UINT dpi);
+// An analytically antialiased rounded checkbox with tick.
+void paintCheckbox(HDC dc, RECT box, bool checked, bool disabled, bool hot, UINT dpi);
 
 // The slim overlay scrollbar every scrolling pane shares: no track chrome,
 // one rounded thumb hugging the pane's right edge, in the card language.
@@ -94,9 +100,11 @@ void drawSlimScrollbar(HDC dc, const RECT& pane, int contentPx, int pagePx, int 
 // centring means sizing the control to the text and centring the control.
 int textHeightPx(HFONT font);
 
-// One combo look for every real COMBOBOX in the app (the install picker,
-// the settings window's resolution dropdown): field and list rows in the
-// house font and colours. The OS keeps the frame and the drop arrow.
+// Native dropdown behavior. Wine uses custom field and popup painting.
+HWND makeCombo(HWND parent, int id, UINT dpi, bool inCard);
+void styleCombo(HWND combo, UINT dpi, bool inCard);
+void refreshComboTheme(HWND combo);
+bool hasStyledComboField(HWND combo);
 void drawComboItem(const DRAWITEMSTRUCT* item, UINT dpi);
 
 // Text, with the DPI-correct font and no background fill.
@@ -108,8 +116,15 @@ int  textWidth(HDC dc, const std::wstring& text, HFONT font);
 void paintCard(HDC dc, RECT rect, UINT dpi);
 // A hero card with a thin vertical accent rail on its left interior edge.
 void paintAccentCard(HDC dc, RECT rect, UINT dpi);
+// A compact capsule status pill: soft semantic fill, border, leading dot, and label.
+// Returns the pixel width drawn (for right-edge chaining if needed).
+int  paintStatusPill(HDC dc, int left, int top, int height, COLORREF toneColour,
+                     const std::wstring& text, HFONT font, UINT dpi);
 
-enum class ButtonStyle { Primary, Secondary, Tab, TabActive, Segment, SegmentActive, Link };
+enum class ButtonStyle {
+    Primary, Secondary, Tab, TabActive, Segment, SegmentActive, Link, ThemeToggle,
+    WindowMinimize, WindowMaximize, WindowClose,
+};
 
 // Owner-drawn button. `style` is remembered per control, and the pointer is
 // tracked so it can light up under the mouse.

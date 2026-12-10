@@ -898,7 +898,7 @@ int boundarySourceChecks(const std::string& root) {
 
     // NATIVE ON FOOT'S AVATAR HOOKS TICK IN THE DEVICE HOOK'S OWN TICK, NOT vSCREEN'S (review 2026-10-08, finding 3, first written for Explorer Cam's tick, removed in
     // F98). vScreenFrameBoundary only exists when vScreen installs a State; with fix.black_void off, fix.panel_distance 1, the camera-buffer tap off (the test-only variable
-    // EDVR_TEST_NO_CAMERA_TAP=1), advanced.app_gpu_timing off and advanced.panel_hooks_always off vScreen installs transport-only and that function never runs.
+    // EDUP_TEST_NO_CAMERA_TAP=1), advanced.app_gpu_timing off and advanced.panel_hooks_always off vScreen installs transport-only and that function never runs.
     // (tools\test_openxr_transport.py drives the same minimal config through the real d3d11.dll and asks for native on foot's first line: the behaviour, not just this text.)
     // The hooks' boundary runs FIRST in native on foot's tick: it acts on the want and the body nativeOnFootFrameBoundary published the frame before, so a change
     // acts at the next boundary and the hooks are in place from the first frame the native key is on (native_on_foot_hooks.h).
@@ -1457,23 +1457,44 @@ int journalWorkerChecks() {
 
     // ------------------------------------------------------------ 4. eager Status reads
     {
-        const std::wstring d = makeDir(L"eager");
-        // A 5 s poll, and a 1 s eager Status read.
-        journalWatchTestSetCadencePercent(1000);
-        writeWhole(d + L"\\Journal.2026-09-29T100000.01.log", ev("LoadGame"));
-        writeWhole(d + L"\\Status.json", statusText(0x10, 1, 0));
-        journalWatchConfigure();
-        verify(tickUntil([] { return journalStatusSamples() >= 1; }, 10000),
-               "the first Status sample arrives");
-        const ULONGLONG t0 = GetTickCount64();
-        journalWatchSetEagerStatus(true);
-        verify(tickUntil([] { return journalStatusSamples() >= 2; }, 3500),
-               "asking for eager reads makes the next sample come at the eager period, not "
-               "the five-second poll: the request woke a worker asleep until its old due time");
-        printf("        (the second sample came %llu ms after the request; a 5 s poll would be 5000)\n",
-               static_cast<unsigned long long>(GetTickCount64() - t0));
-        journalWatchSetEagerStatus(false);
-        stopWorker();
+        struct EagerCase {
+            const char* name;
+            const wchar_t* dirName;
+            void (*setter)(bool);
+        };
+        const EagerCase cases[] = {
+            {"general", L"eager_gen", &journalWatchSetEagerStatus},
+            {"on-foot", L"eager_onfoot", &journalWatchSetEagerStatusOnFoot},
+            {"srv", L"eager_srv", &journalWatchSetEagerStatusSrv},
+        };
+        for (const EagerCase& c : cases) {
+            journalWatchSetEagerStatus(false);
+            journalWatchSetEagerStatusOnFoot(false);
+            journalWatchSetEagerStatusSrv(false);
+            const std::wstring d = makeDir(c.dirName);
+            // A 5 s poll, and a 1 s eager Status read.
+            journalWatchTestSetCadencePercent(1000);
+            writeWhole(d + L"\\Journal.2026-09-29T100000.01.log", ev("LoadGame"));
+            writeWhole(d + L"\\Status.json", statusText(0x10, 1, 0));
+            journalWatchConfigure();
+            verify(tickUntil([] { return journalStatusSamples() >= 1; }, 10000),
+                   "the first Status sample arrives");
+            const ULONGLONG t0 = GetTickCount64();
+            c.setter(true);
+            verify(tickUntil([] { return journalStatusSamples() >= 2; }, 3500),
+                   (std::string("eager ") + c.name +
+                    ": request wakes the worker for sample 2 ahead of the 5 s poll").c_str());
+            const ULONGLONG t1 = GetTickCount64();
+            // Sample 3 proves untilNextDue() sleeps at the 1 s eager cadence rather than falling back to 5 s (#181).
+            verify(tickUntil([] { return journalStatusSamples() >= 3; }, 3500),
+                   (std::string("eager ") + c.name +
+                    ": untilNextDue keeps sleeping at the 1 s eager cadence for sample 3, not 5 s (#181)").c_str());
+            printf("        (eager %s: sample 2 in %llu ms, sample 3 in +%llu ms; a 5 s poll would be 5000)\n",
+                   c.name, static_cast<unsigned long long>(t1 - t0),
+                   static_cast<unsigned long long>(GetTickCount64() - t1));
+            c.setter(false);
+            stopWorker();
+        }
     }
 
     // ------------------------------------------------------ 5. eight file errors retire it

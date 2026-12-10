@@ -6,6 +6,7 @@
 // --data-root names; tools\launcher_test passes a scratch folder.
 #pragma once
 
+#include <atomic>
 #include <string>
 #include <vector>
 
@@ -57,6 +58,7 @@ struct PayloadLoad {
     std::string version;       // the build stamp the install record will carry
     std::string note;          // what to do, or what went wrong, in a sentence for the window
     std::wstring manifestPath; // the stored manifest, when kind is Manifest
+    bool hasOptInEdhmAsset = false;  // manifest lists optional edhm_2dmigoto (even if not yet downloaded)
 };
 
 // The files of an unpacked ed-up-<ver>.zip, listed by the schema-2 manifest <dir>\ed-up-manifest-v2.json
@@ -78,7 +80,8 @@ PayloadLoad loadLauncherPayload(const LauncherRoots& roots, const std::wstring& 
 bool payloadPresent(const PayloadInfo& info);
 
 // install_edup.py puts branch builds in the same folders. A folder whose
-// edvr_native_receipt.json or edvr_flat_receipt.json (or a backup-named sibling of either) was
+// edup_native_receipt.json or edup_flat_receipt.json, or the pre-rename edvr_native_receipt.json
+// or edvr_flat_receipt.json (or a backup-named sibling of any of them) was
 // written after the install record, or that has a receipt and no record at all, belongs to
 // whoever is developing here: a hash-based repair would overwrite a build about to be flown.
 // Only the confirmation warns; nothing is ever done to such a folder on its own.
@@ -92,11 +95,14 @@ std::wstring quoteArg(const std::wstring& arg);
 
 // One launcher window per user. The mutex is held by the process that owns the window.
 inline constexpr const wchar_t* kInstanceMutexName = L"Local\\ED-UP-Launcher";
+inline constexpr const wchar_t* kInstanceHandoffEvent = L"Local\\ED-UP-Launcher-Handoff";
+inline constexpr const wchar_t* kInstanceHandoffApprovedEvent = L"Local\\ED-UP-Launcher-Handoff-Approved";
+inline constexpr unsigned kInstanceHandoffWaitMs = 8000;
 inline constexpr const wchar_t* kLauncherWindowClass = L"EdupLauncherWindow";
 
 // True when this process now holds the mutex. With `waitMs` it keeps trying that long, for a
 // launcher that has just started its replacement and is about to exit.
-bool takeInstanceMutex(unsigned waitMs);
+bool takeInstanceMutex(unsigned waitMs, bool replacing = false);
 // Lets go of it, before another copy is started.
 void releaseInstanceMutex();
 // Restores and raises the window of the launcher that holds the mutex.
@@ -105,7 +111,8 @@ void bringRunningLauncherForward();
 // This process's own arguments, quoted and ready to hand to another copy; --updated is added when
 // the copy is the replacement a self-update started.
 std::wstring restartArguments(bool addUpdated);
-// Starts `exe` with `arguments`, unelevated, and does not wait.
-bool startLauncherProcess(const std::wstring& exe, const std::wstring& arguments);
+// A self-update reserves the instance for the replacement while the current window closes.
+bool startLauncherProcess(const std::wstring& exe, const std::wstring& arguments, bool replacing = false,
+                          const std::atomic<bool>* cancel = nullptr);
 
 }  // namespace edvr::installer

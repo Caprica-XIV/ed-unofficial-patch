@@ -112,11 +112,11 @@ constexpr unsigned kSamplePeriod = 32;
 
 // ---- the parts ---------------------------------------------------------------
 enum Part : unsigned {
-    kEmit = 0,   // FUN_144315A20's bracket (EDVR's work around the forward) and the emit observer
-    kRigid,      // FUN_1442B6D50, the primary rigid emit: relay + observer
-    kCopier,     // FUN_144C846A0, the engine's pool copier: relay + observer
-    kMerge,      // FUN_1443513A0, the list merge: begin and end
-    kClear,      // FUN_143684630, the typed dictionary clear: the observer
+    kEmit = 0,   // FUN_1443A0620's bracket (EDVR's work around the forward) and the emit observer
+    kRigid,      // FUN_144341940, the primary rigid emit: relay + observer
+    kCopier,     // FUN_144D31DC0, the engine's pool copier: relay + observer
+    kMerge,      // FUN_1443DC000, the list merge: begin and end
+    kClear,      // FUN_1436F2390, the typed dictionary clear: the observer
     kEval,       // the evaluator and rig-eval relays: counted, and the forward clocked, on sampled frames
     kJobs,       // the six job-body brackets (UpdateRenderDataJob and its siblings)
     kBuilder,    // the draw-item builder bracket, the second direct producer, the part test, the LOD setter
@@ -127,7 +127,7 @@ enum Part : unsigned {
     kParts
 };
 constexpr unsigned kCal = kParts;          // the calibration cell, never reported
-// The game's own pool copy (FUN_144C846A0's body), timed between the copier relay's pause and resume readings: Elite's
+// The game's own pool copy (FUN_144D31DC0's body), timed between the copier relay's pause and resume readings: Elite's
 // work, never EDVR's, so it is in no part, no total, no LONG FRAME figure and no instrument cost. It prices the per-frame
 // t33 pool rewrite (docs\engine-render-performance-2026-09-19.md, the 2026-10-27 static-geometry entry).
 constexpr unsigned kGameCopy = kParts + 1;
@@ -933,7 +933,7 @@ inline size_t formatSummary(char* buf, size_t cap, const WindowReport& r) noexce
     }
     const double frames = r.frames ? static_cast<double>(r.frames) : 1.0;
     const double seconds = r.seconds > 0.0 ? r.seconds : 1.0;
-    appendf(buf, cap, len, "engine motion CPU: %.0f s, %u frames; EDVR's own work in its hooks on the game's code, the game's "
+    appendf(buf, cap, len, "engine motion CPU: %.0f s, %u frames; ED-UP's own work in its hooks on the game's code, the game's "
                            "forwarded code excluded. ", r.seconds, r.frames);
     appendf(buf, cap, len, "Render thread %u: every call clocked on every frame, total p50 %.2f / p95 %.2f / max %.2f ms per "
                            "frame over %.1f calls per frame. ",
@@ -1081,8 +1081,8 @@ inline size_t formatGameCopy(char* buf, size_t cap, const WindowReport& r) noexc
     const double frames = r.frames ? static_cast<double>(r.frames) : 1.0;
     const double sampled = r.sampledFrames ? static_cast<double>(r.sampledFrames) : 1.0;
     appendf(buf, cap, len,
-            "engine motion CPU, the game's own pool copy (FUN_144C846A0's body inside the copier relay's forward; Elite's "
-            "work, not EDVR's, in no figure above), \"-\" = no copy on that class of thread: ");
+            "engine motion CPU, the game's own pool copy (FUN_144D31DC0's body inside the copier relay's forward; Elite's "
+            "work, not ED-UP's, in no figure above), \"-\" = no copy on that class of thread: ");
     if (!g.renderCalls) {
         appendf(buf, cap, len, "render thread -");
     } else {

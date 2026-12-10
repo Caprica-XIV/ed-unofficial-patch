@@ -2,6 +2,7 @@
 #include <atomic>
 #include <d3d11.h>
 #include <dxgi.h>
+#include "../common/runtime_profile.h"
 #include "flat_compute_readback.h"
 #include "flat_projection_scope.h"
 #include "flat_forward_light.h"
@@ -124,6 +125,13 @@ void flatRuntimeCreateBuffer(ID3D11Buffer*, const void* initialData);
 void flatRuntimeClearBindings();
 void flatRuntimeReplayQueryBegin(ID3D11DeviceContext*, ID3D11Asynchronous*);
 void flatRuntimeReplayQueryEnd(ID3D11DeviceContext*, ID3D11Asynchronous*);
+void flatRuntimeLogReplayQueryStats(const char* tag, uint64_t frames, bool deltaOnly);
+// Observe both ends while flat is in scope so a live switch preserves a
+// bracket on the owner context.
+template<class IsForeign, class Observe>
+inline void flatRuntimeObserveReplayQuery(IsForeign&& isForeign, Observe&& observe) {
+    if (runtimeScopeIncludesFlat() && !isForeign()) observe();
+}
 // F10-only retained DSV clear chronology; called before the real clear.
 void flatRuntimeWeaponFootprintClear(ID3D11DepthStencilView*, UINT clearFlags, UINT8 stencil);
 void flatRuntimeWeaponFootprintBeforePresent(IDXGISwapChain*, UINT flags);
@@ -136,6 +144,12 @@ inline bool flatRuntimeNeedsActualDraw(bool footprintStarted, bool overlayPlanne
                                        bool untrustedPlanned=false) {
     return footprintStarted || overlayPlanned || foregroundPlanned || untrustedPlanned;
 }
+// The on-foot HUD replay: the pair test, and the bracket around the second issue.
+bool flatOnFootHudPair(uint64_t vs, uint64_t ps);
+bool flatFgOnFootHudBegin(ID3D11DeviceContext* ctx, uint64_t vs);
+void flatFgOnFootHudEnd(ID3D11DeviceContext* ctx);
+// A device the replay has not seen drops its state clones (the old device's).
+void flatFgOnFootHudNoteDevice(ID3D11Device* device);
 struct FlatRuntimeDrawScope {
     ID3D11DeviceContext* ctx = nullptr;
     ID3D11ShaderResourceView* original = nullptr;
@@ -158,11 +172,23 @@ struct FlatRuntimeDrawScope {
     // Begin bound the layer), the game's tonemap admitted for its re-issue (uiTone), the output copy that composites
     // (uiComposite).
     bool uiTake=false,uiTaken=false,uiEnded=false,uiTone=false,uiComposite=false;
+    // XeSS-FG's HUD-less picture (xess_fg.h): this is the output copy and the draw is a Draw or its one-instance equal; beginActualDraw issues the copy once more before the
+    // HUD layer, through fgHudlessDraw (the hook's real Draw, set by those two hooks: a Draw through the hooked vtable would re-enter the hook).
+    bool fgHudless=false;
+    uint32_t fgHudlessCount=0, fgHudlessStart=0;
+    // The on-foot HUD replay (docs\xess-fg-artifacts-2026-11-28.md, A8): this draw is one of the on-foot HUD's composites into the display picture; uiReissue issues
+    // it once more into XeSS-FG's UI texture (alpha as coverage).
+    bool fgOnFootHud=false;
+    uint64_t fgOnFootHudPair=0;
+    void(STDMETHODCALLTYPE* fgHudlessDraw)(ID3D11DeviceContext*, UINT, UINT)=nullptr;
+    // The copy issued for XeSS-FG's HUD-less picture (fgHudless): the picture with no HUD (HOLD) or with the HUD layer in it (FOLLOW, xess_fg_hud_motion.h).
+    void takeFgHudless();
     uint64_t uiVs=0,uiPs=0;
     // The supercruise bars (2026-11-03, supercruise_bars.h): the decided draw is the bars family (uiBars; uiBarsVertices is its count), so its issue into the
     // layer goes through the private strip shader. Prepare runs before the layer's Begin, the strip's Begin after a true one (uiBarsBound), its End before
     // the layer's End (endActualDraw, and the destructor when that never ran), as vscreen.cpp has them for VR.
     bool uiBars=false,uiBarsBound=false;
+    bool uiNormalDust=false;
     uint32_t uiBarsVertices=0;
     // The HUD's bloom (flat_ui_layer.h flatUiGlowWanted): this is the HDR route's trigger draw and it writes a half-size target of H, the bloom
     // chain's first level. Begin binds H' = H + the HUD layer's light at `glowSlot` for the game's issue (glowOriginal holds the game's view then),
@@ -203,7 +229,7 @@ struct FlatRuntimeDrawScope {
     uint64_t forwardCertEpoch = 0;
     uint64_t lightPayloadToken=0;
     const FlatProjectionBindingPlan* lightPayloadPlan=nullptr;
-    bool needsActualDraw() const { return (forwardIssue.kind!=forward_light::Issue::None && !forwardCertEpoch) || lightPayloadToken || drawPacket || domainPlanned || uiTake || uiComposite || uiGlow || dofBlur ||
+    bool needsActualDraw() const { return (forwardIssue.kind!=forward_light::Issue::None && !forwardCertEpoch) || lightPayloadToken || drawPacket || domainPlanned || uiTake || uiComposite || uiGlow || dofBlur || fgHudless || fgOnFootHud ||
                                           flatRuntimeNeedsActualDraw(weaponFootprintStarted, overlayPlanned,
                                                                      foregroundPlanned, untrustedPlanned); }
     // After the game's own issue and endActualDraw: the second issues fix.ui_quality's flat layer asks for, each the game's
@@ -218,6 +244,8 @@ struct FlatRuntimeDrawScope {
         // The weapons' light is re-issued through the same draw before the HUD's (the weapons fire: the layer binds each step's source and blend and says when
         // none is left); with only the HUD in the layer the plan is one step and the loop never runs.
         if (uiTone && flatUiLayerToneBegin(ctx)) { issue(); while (flatUiLayerToneNext(ctx)) issue(); flatUiLayerToneEnd(ctx); }
+        // The on-foot HUD replay: the game's HUD composite once more, into XeSS-FG's UI texture.
+        if (fgOnFootHud && flatFgOnFootHudBegin(ctx, fgOnFootHudPair)) { issue(); flatFgOnFootHudEnd(ctx); }
     }
     ID3D11Texture2D* overlayHdr = nullptr;
     ID3D11DepthStencilView* overlayDsv = nullptr;
@@ -232,7 +260,8 @@ struct FlatRuntimeDrawScope {
                          int32_t base=0, uint32_t startInstance=0);
     ~FlatRuntimeDrawScope();
     void beginActualDraw(ID3D11Buffer* indirectArgs=nullptr, UINT indirectOffset=0);
-    void endActualDraw();
+    // A visible original issue is required for the normal-space dust copies.
+    void endActualDraw(bool visibleOriginalIssued = false);
     bool recover(const char* reason);
     // The spatial recovery at the output copy of a frame with no 3D scene (flat_noscene_spatial.h): the copy's source through SMAA 1x
     // and EASU, in place of the game's bilinear stretch, with no jitter and no history. `stoodDown` is a paused frame's call. True

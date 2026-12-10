@@ -55,6 +55,8 @@
 #include <algorithm>
 #include <atomic>
 #include <cctype>
+#include <chrono>
+#include <condition_variable>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -69,17 +71,20 @@
 #include "../../src/installer/app.h"
 #include "../../src/installer/detect.h"
 #include "../../src/installer/direct_launch.h"
+#include "../../src/installer/edhm_d3dx.h"
 #include "../../src/installer/game_language.h"
 #include "../../src/installer/frontier_api.h"
 #include "../../src/installer/frontier_login.h"
 #include "../../src/installer/launch_route.h"
 #include "../../src/installer/launcher_core.h"
+#include "../../src/installer/launcher_l10n.h"
 #include "../../src/installer/launcher_login_dialog.h"
 #include "../../src/installer/launcher_main.h"
 #include "../../src/installer/launcher_plan.h"
 #include "../../src/installer/launcher_register.h"
 #include "../../src/installer/launcher_session.h"
 #include "../../src/installer/launcher_state.h"
+#include "../../src/installer/settings.h"
 #include "../../src/installer/layout_dpi.h"
 #include "../../src/installer/logbundle.h"
 #include "../../src/installer/machine_id.h"
@@ -97,6 +102,7 @@
 #include "../../src/installer/update_util.h"
 #include "../../src/installer/update_zip.h"
 #include "../../src/installer/updater.h"
+#include "../../src/installer/vr_headset.h"
 
 using namespace edvr::installer;
 
@@ -378,7 +384,7 @@ void testSigning() {
 void testShapes() {
     section("shapes");
     const auto rows = lines(readAll(P(g_fixtures, L"shapes.txt")));
-    check(rows.size() == 280, "the shape fixture lists its cases");
+    check(rows.size() == 288, "the shape fixture lists its cases");
     std::map<std::string, std::string> verdictByName;
     int accepted = 0, refused = 0, mismatched = 0, tooNew = 0;
     for (const std::string& row : rows) {
@@ -397,19 +403,21 @@ void testShapes() {
         verdictByName[name] = ok ? "accept" : "refuse";
         // A schema above ours is the one refusal that is told apart from a malformed manifest, by the
         // number, and nothing else in the file was looked at.
-        const bool newer = name.compare(0, 8, "schema-3") == 0 || name.compare(0, 8, "schema-4") == 0;
+        const bool newer = name.compare(0, 8, "schema-4") == 0 || name.compare(0, 8, "schema-5") == 0;
         check(failure.schemaTooNew == newer, "shape " + f[0] + (newer ? " is recognised as a newer schema" : " is not a newer schema"));
         if (newer) {
             ++tooNew;
-            const long long expected = name[7] == '3' ? 3 : 4;
-            check(!ok && failure.schema == expected && err == "manifest schema " + std::to_string(expected) + ", launcher reads 2",
+            const long long expected = name[7] == '4' ? 4 : 5;
+            check(!ok && failure.schema == expected && err == "manifest schema " + std::to_string(expected) + ", launcher reads 3",
                   "shape " + f[0] + " says which schema it is: " + err);
         }
     }
     check(mismatched == 0, "the C++ and Python validators agree on every shape");
-    check(accepted == 52 && refused == 228, "the shapes include both accepted and refused manifests");
+    check(accepted == 55 && refused == 233, "the shapes include both accepted and refused manifests");
     check(tooNew == 4, "four shapes are of a newer schema");
     for (const char* name : {"schema-1", "schema-0", "schema-missing", "schema-true", "schema-float", "schema-text", "schema-null",
+                             "when-v2-rejects-option", "existing-v2-rejects-opt-in",
+                             "constraint-opt-in-no-option", "constraint-opt-in-wrong-target", "constraint-second-opt-in",
                              "min-launcher-present", "id-missing", "id-old-item-key", "id-upper", "id-too-long", "id-duplicate",
                              "target-missing", "target-extra-key", "target-root-settings", "target-path-dotdot", "target-path-absolute",
                              "target-path-drive", "target-path-nul", "target-path-con-txt", "target-path-ads", "target-path-trailing-dot",
@@ -424,6 +432,7 @@ void testShapes() {
         check(verdictByName.count(name) && verdictByName[name] == "refuse", std::string("the launcher refuses ") + name);
     }
     for (const char* name : {"valid", "valid-launcher", "valid-escaped-version", "valid-escaped-path", "valid-minus-zero-size",
+                             "schema-2", "when-option-edhm", "existing-opt-in",
                              "valid-package-table", "path-nested-ok", "existing-replace", "existing-owned", "existing-chain",
                              "existing-runtime", "existing-settings", "when-absent", "when-profile-vr", "when-profile-flat",
                              "when-profile-both", "when-adapter", "when-both-keys", "id-longest-ok", "target-path-ok-nested",
@@ -447,12 +456,21 @@ void testShapes() {
     }
     const std::wstring tableBase = P(P(g_fixtures, L"shapes"), widenUtf8(tableLabel));
     Manifest table;
-    check(loadVerifiedManifest(readAll(tableBase + L".json"), readAll(tableBase + L".sig"), g_testKeys, &table, &err) && table.files.size() == 17,
+    check(loadVerifiedManifest(readAll(tableBase + L".json"), readAll(tableBase + L".sig"), g_testKeys, &table, &err) && table.files.size() == 20,
           "the packager's file table is read whole: " + err);
     auto byId = [&](const char* id) -> const ManifestFile* {
         for (const ManifestFile& f : table.files) if (f.id == id) return &f;
         return nullptr;
     };
+    const ManifestFile* edhmDll = byId("edhm_2dmigoto");
+    check(edhmDll && edhmDll->when.option == "edhm_2dmigoto" && edhmDll->existing == ExistingMode::OptIn &&
+              edhmDll->target.root == TargetRoot::Game && edhmDll->target.path == "d3d11_edhm.dll",
+          "edhm_2dmigoto is opt_in for the edhm_2dmigoto option at game/d3d11_edhm.dll");
+    for (const char* id : {"edhm_2dmigoto_license", "edhm_2dmigoto_third_party"}) {
+        const ManifestFile* f = byId(id);
+        check(f && f->when.option == "edhm_2dmigoto" && f->existing == ExistingMode::Owned && f->target.root == TargetRoot::Game,
+              std::string(id) + " is placed with edhm_2dmigoto and owned");
+    }
     const ManifestFile* dlss = byId("dlss");
     const ManifestFile* flat = byId("settings_flat");
     const ManifestFile* xess = byId("xess");
@@ -719,13 +737,13 @@ struct Rel {
     std::string name;
 };
 
-// `parse` false for a release the launcher cannot read (the schema-3 one): only its files are read.
+// `parse` false for a release the launcher cannot read (the schema-4 one): only its files are read.
 Rel loadRel(const char* name, bool parse = true) {
     Rel r;
     r.name = name;
     r.dir = P(P(g_fixtures, L"releases"), name);
-    r.manifestBytes = readAll(P(r.dir, L"ed-up-manifest-v2.json"));
-    r.sigText = readAll(P(r.dir, L"ed-up-manifest-v2.json.sig"));
+    r.manifestBytes = readAll(P(r.dir, L"ed-up-manifest-v3.json"));
+    r.sigText = readAll(P(r.dir, L"ed-up-manifest-v3.json.sig"));
     std::string err;
     if (parse && !loadVerifiedManifest(r.manifestBytes, r.sigText, g_testKeys, &r.manifest, &err)) {
         check(false, std::string("release fixture ") + name + " loads: " + err);
@@ -1123,8 +1141,8 @@ std::string releaseJson(const Rel& r, const ApiOptions& o = ApiOptions()) {
         else if (o.digests) assets += ",\"digest\":null";
         assets += "}";
     };
-    add("ed-up-manifest-v2.json", r.manifestBytes, true);
-    if (o.includeSig) add("ed-up-manifest-v2.json.sig", r.sigText, true);
+    add("ed-up-manifest-v3.json", r.manifestBytes, true);
+    if (o.includeSig) add("ed-up-manifest-v3.json.sig", r.sigText, true);
     if (!o.onlyManifestAssets) {
         for (const ManifestAsset& a : r.manifest.assets) add(a.name, readAll(P(r.dir, a.name)), false);
         if (r.manifest.hasLauncher) add("ed-up-launcher.exe", readAll(P(r.dir, L"ed-up-launcher.exe")), false);
@@ -1181,7 +1199,7 @@ bool adopt(Updater* u, const UpdateCheck& c, std::string* err) {
 void testUpdater() {
     section("updater");
     const Rel a = loadRel("relA"), b = loadRel("relB"), old = loadRel("relOld"), relC = loadRel("relC"), relD = loadRel("relD"),
-              schema3 = loadRel("relSchema3", false);
+              schema4 = loadRel("relSchema4", false);
     std::string err;
 
     // A first check, a download, an adoption, and an up-to-date answer that costs one request.
@@ -1229,12 +1247,12 @@ void testUpdater() {
         serveRelease(&bare, a);
         Updater up2(bare, settingsFor(base));
         const UpdateCheck noDigest = up2.check();
-        check(noDigest.outcome == UpdateOutcome::UpToDate && bare.count("ed-up-manifest-v2.json") == 2, "with no digest listed the manifest is downloaded and found to be the adopted one: " + noDigest.message);
+        check(noDigest.outcome == UpdateOutcome::UpToDate && bare.count("ed-up-manifest-v3.json") == 2, "with no digest listed the manifest is downloaded and found to be the adopted one: " + noDigest.message);
         ScriptedHttp odd;
         odd.replies[latestUrl()] = ok(releaseJson(a, [] { ApiOptions o; o.odd = "md5:00ff"; return o; }()));
         serveRelease(&odd, a);
         Updater up3(odd, settingsFor(base));
-        check(up3.check().outcome == UpdateOutcome::UpToDate && odd.count("ed-up-manifest-v2.json") == 2, "an odd digest means download anyway");
+        check(up3.check().outcome == UpdateOutcome::UpToDate && odd.count("ed-up-manifest-v3.json") == 2, "an odd digest means download anyway");
     }
     // 304 with a pending update, and 304 with nothing stored.
     {
@@ -1300,10 +1318,10 @@ void testUpdater() {
         ScriptedHttp gone;
         gone.replies[latestUrl()] = ok(releaseJson(a));
         serveRelease(&gone, a);
-        gone.replies[std::string(kDownloads) + "relA/ed-up-manifest-v2.json.sig"] = failing(404);
+        gone.replies[std::string(kDownloads) + "relA/ed-up-manifest-v3.json.sig"] = failing(404);
         Updater up3(gone, settingsFor(fresh("up5c")));
         check(up3.check().outcome == UpdateOutcome::Refused, "a .sig that is listed but cannot be fetched is refused");
-        gone.replies[std::string(kDownloads) + "relA/ed-up-manifest-v2.json.sig"] = failing(503);
+        gone.replies[std::string(kDownloads) + "relA/ed-up-manifest-v3.json.sig"] = failing(503);
         check(up3.check().outcome == UpdateOutcome::Skipped, "a .sig that fails with a server error is skipped");
 
         // The manifest of A with the signature of B, and no digest to tell them apart, so the
@@ -1311,7 +1329,7 @@ void testUpdater() {
         ScriptedHttp badSig;
         badSig.replies[latestUrl()] = ok(releaseJson(a, [] { ApiOptions o; o.digests = false; return o; }()));
         serveRelease(&badSig, a);
-        badSig.replies[std::string(kDownloads) + "relA/ed-up-manifest-v2.json.sig"] = ok(b.sigText);
+        badSig.replies[std::string(kDownloads) + "relA/ed-up-manifest-v3.json.sig"] = ok(b.sigText);
         Updater up4(badSig, settingsFor(fresh("up5d")));
         const UpdateCheck c4 = up4.check();
         check(c4.outcome == UpdateOutcome::Refused, "a signature of another manifest is refused: " + c4.message);
@@ -1321,14 +1339,14 @@ void testUpdater() {
         ScriptedHttp staleSig;
         staleSig.replies[latestUrl()] = ok(releaseJson(a));
         serveRelease(&staleSig, a);
-        staleSig.replies[std::string(kDownloads) + "relA/ed-up-manifest-v2.json.sig"] = ok(b.sigText);
+        staleSig.replies[std::string(kDownloads) + "relA/ed-up-manifest-v3.json.sig"] = ok(b.sigText);
         Updater upStaleSig(staleSig, settingsFor(fresh("up5s")));
         const UpdateCheck cStaleSig = upStaleSig.check();
         check(cStaleSig.outcome == UpdateOutcome::Skipped && contains(cStaleSig.message, "older copy of the signature"), "a stale signature skips the check: " + cStaleSig.message);
         ScriptedHttp swapped;
         swapped.replies[latestUrl()] = ok(releaseJson(a));
         serveRelease(&swapped, a);
-        swapped.replies[std::string(kDownloads) + "relA/ed-up-manifest-v2.json"] = ok(b.manifestBytes);
+        swapped.replies[std::string(kDownloads) + "relA/ed-up-manifest-v3.json"] = ok(b.manifestBytes);
         Updater up5(swapped, settingsFor(fresh("up5e")));
         const UpdateCheck c5 = up5.check();
         check(c5.outcome == UpdateOutcome::Skipped && contains(c5.message, "older copy of the manifest"), "a manifest that is not the one GitHub lists skips the check: " + c5.message);
@@ -1338,7 +1356,7 @@ void testUpdater() {
         ScriptedHttp flippedHttp;
         flippedHttp.replies[latestUrl()] = ok(releaseJson(a, [] { ApiOptions o; o.digests = false; return o; }()));
         serveRelease(&flippedHttp, a);
-        flippedHttp.replies[std::string(kDownloads) + "relA/ed-up-manifest-v2.json"] = ok(flipped);
+        flippedHttp.replies[std::string(kDownloads) + "relA/ed-up-manifest-v3.json"] = ok(flipped);
         Updater up6(flippedHttp, settingsFor(fresh("up5f")));
         const UpdateCheck c6 = up6.check();
         check(c6.outcome == UpdateOutcome::Refused && contains(c6.message, "signature"), "a flipped manifest byte is refused on the signature: " + c6.message);
@@ -1421,14 +1439,14 @@ void testUpdater() {
     // A release of a newer schema is refused before any download, whatever launcher is running.
     {
         ScriptedHttp http;
-        serveRelease(&http, schema3);
-        http.replies[latestUrl()] = ok(releaseJson(schema3));
+        serveRelease(&http, schema4);
+        http.replies[latestUrl()] = ok(releaseJson(schema4));
         const UpdaterSettings settings = settingsFor(fresh("up9"));
         Updater up(http, settings);
         const UpdateCheck refused = up.check();
         check(refused.outcome == UpdateOutcome::Refused && refused.message == "This update needs a newer ED-UP launcher. Download the latest launcher from the releases page.",
-              "a schema-3 release is refused with the update-the-launcher line: " + refused.message);
-        check(refused.detail == "manifest schema 3, launcher reads 2", "and the detail names both schemas: " + refused.detail);
+              "a schema-4 release is refused with the update-the-launcher line: " + refused.message);
+        check(refused.detail == "manifest schema 4, launcher reads 3", "and the detail names both schemas: " + refused.detail);
         check(http.count("ed-up-core") == 0 && http.count("ed-up-dlss") == 0 && http.count("ed-up-launcher.exe") == 0, "nothing was downloaded");
         check(!exists(settings.cacheDir) && !exists(P(settings.launcherDir, L"manifests")), "and nothing was written but the reply cache");
         std::string stateError;
@@ -1460,6 +1478,19 @@ void testUpdater() {
         equal.launcherVersion = "0.4.0";
         Updater upEqual(http, equal);
         check(upEqual.check().launcherNeedsUpdate, "an equal version with a different digest is a launcher update");
+
+        check(adopt(&upSame, upSame.check(), &err), "the release payload is already cached: " + err);
+        UpdaterSettings olderCopy = same;
+        olderCopy.launcherSha256 = std::string(64, '1');
+        check(Updater(http, olderCopy).check().outcome == UpdateOutcome::UpToDate,
+              "a native launcher with a different digest does not reoffer the adopted release");
+        olderCopy.managedLinuxLauncher = true;
+        Updater upOlderCopy(http, olderCopy);
+        const UpdateCheck launcherOnly = upOlderCopy.check();
+        check(launcherOnly.outcome == UpdateOutcome::Available && launcherOnly.launcherNeedsUpdate,
+              "an older launcher is offered its replacement when the signed release is already cached");
+        check(upSame.check().outcome == UpdateOutcome::UpToDate,
+              "the matching launcher and cached payload are up to date");
     }
     // Commit needs the files; retention keeps three; offline load works; the payload follows.
     {
@@ -2187,6 +2218,46 @@ std::wstring copyOfSystemDll(const std::wstring& dest) {
     return dest;
 }
 
+void testSettingsFolder() {
+    section("Settings folder for the selected install");
+    const std::wstring base = P(g_scratch, L"settings-folder");
+    GameInstall game;
+    game.dir = P(base, L"Elite");
+    game.source = L"Steam";
+    const std::wstring mirror = P(base, L"EDUP\\Elite-steam");
+    const std::wstring legacy = P(base, L"EDVR\\Elite-steam");
+    check(createDirectories(game.dir), "the fixture has a game directory");
+
+    check(settingsFolderFor(game.dir, mirror, "flat", true).empty() && !exists(mirror),
+          "an install without settings has no folder to open and no folder is created");
+    check(writeAll(P(legacy, L"edvr.ini"), "[upscaling]\nmethod = off\n"),
+          "the fixture has unmigrated VR settings");
+    check(settingsFolderFor(game.dir, mirror, "flat", true) == legacy,
+          "flat can open the old mirror holding its inherited VR settings");
+    check(writeAll(P(game.dir, L"edvr-flat.ini"), "[upscaling]\nmethod = off\n"),
+          "the fixture has unmigrated flat settings");
+    check(settingsFolderFor(game.dir, mirror, "flat", true) == game.dir,
+          "flat opens the game directory when it holds the settings flat reads first");
+
+    check(createDirectories(mirror), "the fixture has the current mirror");
+    check(settingsFolderFor(game.dir, mirror, "flat", true) == mirror,
+          "the current mirror takes precedence over both legacy locations");
+    check(settingsFolderFor(L"", mirror, "flat", true).empty(),
+          "there is no folder to open without a selected install");
+
+    AppArgs isolated;
+    isolated.dataRoot = P(base, L"custom\\EDUP");
+    const std::wstring isolatedMirror = P(base, L"custom\\EDUP\\Elite-steam");
+    check(writeAll(P(base, L"custom\\EDVR\\Elite-steam\\edvr-flat.ini"), "[upscaling]\nmethod = off\n"),
+          "the custom root has a sibling legacy mirror");
+    const std::wstring resolvedMirror = mirrorDirFor(game, launcherMirrorRoot(isolated));
+    check(settingsFolderFor(game.dir, resolvedMirror, "flat", false).empty() && !exists(isolatedMirror),
+          "a missing custom mirror does not open a legacy location or create a folder");
+    check(createDirectories(isolatedMirror), "the fixture has an isolated mirror");
+    check(settingsFolderFor(game.dir, resolvedMirror, "flat", false) == isolatedMirror,
+          "the selected install opens its own mirror inside the custom data root");
+}
+
 void testCore() {
     section("core");
     const LauncherRoots real = launcherRoots(L"");
@@ -2280,7 +2351,7 @@ void testCore() {
         check(!payloadPresent(payloadInfo()), "and a refused folder leaves the process with no payload");
         // A folder's manifest is held to the same schema: a newer one and a bad target are refused.
         const std::wstring newer = fresh("core-folder-newer");
-        writeAll(P(newer, L"ed-up-manifest-v2.json"), manifestText("3", table));
+        writeAll(P(newer, L"ed-up-manifest-v3.json"), manifestText("4", table));
         check(!listPayloadFolder(newer, &folder, &files, &err) && err == kSchemaTooNewMessage, "a folder whose manifest is of a newer schema says to update the launcher: " + err);
         const std::wstring escaping = fresh("core-folder-escape");
         writeAll(P(escaping, L"ed-up-manifest-v2.json"), manifestText("2", fileEntry("graphics", "d3d11.dll", "game", "../d3d11.dll", "", "replace")));
@@ -2361,7 +2432,116 @@ void testCore() {
         const std::wstring bare = fresh("core-dev-bare");
         writeAll(P(bare, L"edvr_flat_receipt.json"), "{}");
         check(isDeveloperInstall(bare), "a receipt with no install record at all counts");
+        // The current (edup_) receipt names count the same way: newer than the record, or with no record at all.
+        const std::wstring edupBare = fresh("core-dev-edup-bare");
+        writeAll(P(edupBare, L"edup_native_receipt.json"), "{}");
+        check(isDeveloperInstall(edupBare), "an edup_ receipt with no install record at all counts");
+        const std::wstring edupGame = fresh("core-dev-edup");
+        writeAll(P(edupGame, L"edup_install\\state.ini"), "version=1\n");
+        stamp(P(edupGame, L"edup_install\\state.ini"), -1000);
+        writeAll(P(edupGame, L"edup_flat_receipt.json"), "{}");
+        stamp(P(edupGame, L"edup_flat_receipt.json"), -2000);
+        check(!isDeveloperInstall(edupGame), "an edup_ receipt older than the record is not a developer's");
+        writeAll(P(edupGame, L"edup_native_receipt.json.pre-20260101-000000.bak"), "{}");
+        stamp(P(edupGame, L"edup_native_receipt.json.pre-20260101-000000.bak"), -500);
+        check(isDeveloperInstall(edupGame), "an edup_ backup-named receipt newer than the record counts");
     }
+}
+
+void testInstanceHandoff() {
+    section("launcher instance handoff");
+    HANDLE reservation = CreateEventW(nullptr, TRUE, FALSE, kInstanceHandoffEvent);
+    check(reservation != nullptr, "create the waiting replacement's reservation");
+    if (!reservation) return;
+    const bool ordinary = takeInstanceMutex(0);
+    check(!ordinary, "an ordinary start cannot take the mutex while a replacement holds the reservation");
+    if (ordinary) releaseInstanceMutex();
+    const bool replacement = takeInstanceMutex(0, true);
+    check(!replacement && WaitForSingleObject(reservation, 0) == WAIT_TIMEOUT,
+          "a replacement cannot take the mutex after the approval event disappears");
+    if (replacement) releaseInstanceMutex();
+    check(!startLauncherProcess(P(g_fakes, L"ed_up_fake_game.exe"), L"--run-ms 1", true),
+          "a new replacement cannot reuse a previous replacement's acknowledgement");
+    CloseHandle(reservation);
+
+    HANDLE original = CreateMutexW(nullptr, FALSE, kInstanceMutexName);
+    reservation = CreateEventW(nullptr, TRUE, FALSE, kInstanceHandoffEvent);
+    HANDLE approved = CreateEventW(nullptr, TRUE, TRUE, kInstanceHandoffApprovedEvent);
+    HANDLE finished = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    if (original && reservation && approved && finished) {
+        bool tookInstance = false;
+        std::thread waiting([&]() {
+            tookInstance = takeInstanceMutex(3000, true);
+            if (tookInstance) releaseInstanceMutex();
+            SetEvent(finished);
+        });
+        check(WaitForSingleObject(reservation, 3000) == WAIT_OBJECT_0 &&
+                  WaitForSingleObject(finished, 250) == WAIT_TIMEOUT,
+              "the replacement acknowledges before the old launcher releases its mutex");
+        CloseHandle(original);
+        original = nullptr;
+        waiting.join();
+        check(tookInstance, "the waiting replacement acquires the instance when shutdown releases it");
+    } else {
+        check(false, "set up the delayed replacement handoff");
+    }
+    for (HANDLE handle : {original, reservation, approved, finished}) if (handle) CloseHandle(handle);
+
+    const bool running = takeInstanceMutex(0);
+    check(running, "an ordinary start takes the mutex when there is no replacement");
+    if (!running) return;
+    check(!startLauncherProcess(P(g_scratch, L"missing-launcher.exe"), L"--updated", true),
+          "an update whose replacement cannot start returns control to the original launcher");
+    HANDLE stillHeld = OpenMutexW(SYNCHRONIZE, FALSE, kInstanceMutexName);
+    check(stillHeld != nullptr, "a failed replacement leaves the original instance reserved");
+    if (stillHeld) CloseHandle(stillHeld);
+    HANDLE pending = CreateEventW(nullptr, TRUE, FALSE, kInstanceHandoffEvent);
+    HANDLE permitted = CreateEventW(nullptr, TRUE, TRUE, kInstanceHandoffApprovedEvent);
+    if (pending && permitted) {
+        const bool timedOut = !takeInstanceMutex(100, true);
+        check(timedOut, "an approved replacement gives up if the original keeps its mutex");
+    } else {
+        check(false, "create the events for a replacement timeout");
+    }
+    if (pending) CloseHandle(pending);
+    if (permitted) CloseHandle(permitted);
+    releaseInstanceMutex();
+
+    const std::wstring childEvent = L"Local\\ED-UP-Launcher-Test-" + std::to_wstring(GetCurrentProcessId());
+    HANDLE childReady = CreateEventW(nullptr, TRUE, FALSE, childEvent.c_str());
+    if (!childReady) return;
+    const bool originalForStall = takeInstanceMutex(0);
+    check(originalForStall, "prepare a stalled replacement");
+    if (!originalForStall) {
+        CloseHandle(childReady);
+        return;
+    }
+    std::atomic<bool> cancel = false;
+    DWORD childStatus = WAIT_FAILED;
+    std::thread cancelWaiter([&]() {
+        childStatus = WaitForSingleObject(childReady, 4000);
+        cancel = true;
+    });
+    const bool started = startLauncherProcess(g_self, L"--test-stalled-replacement " + quoteArg(childEvent),
+                                             true, &cancel);
+    cancelWaiter.join();
+    releaseInstanceMutex();
+    const bool recovered = takeInstanceMutex(0);
+    check(childStatus == WAIT_OBJECT_0 && !started && recovered,
+          "cancelling a stalled replacement releases its reservation for an ordinary start");
+    if (recovered) releaseInstanceMutex();
+
+    ResetEvent(childReady);
+    const bool originalForSuccess = takeInstanceMutex(0);
+    check(originalForSuccess, "prepare a working replacement");
+    if (originalForSuccess) {
+        const bool approvedChild = startLauncherProcess(
+            g_self, L"--test-approved-replacement " + quoteArg(childEvent), true);
+        releaseInstanceMutex();
+        check(approvedChild && WaitForSingleObject(childReady, 4000) == WAIT_OBJECT_0,
+              "the restarted launcher takes the reserved instance after the original exits");
+    }
+    CloseHandle(childReady);
 }
 
 // ---- register and unregister ------------------------------------------------------------------
@@ -2963,7 +3143,8 @@ void testRoute() {
     writeAll(P(frontier, L"EDLaunch\\EDLaunch.exe"), "x");
 
     const LaunchRoute steam = routeFor(L"Steam", products, true);
-    check(steam.kind == RouteKind::Steam && steam.uri == L"steam://rungameid/359320" && !steam.carriesMode, "Steam: the address is steam://rungameid/359320, and it carries no mode");
+    check(steam.kind == RouteKind::Steam && steam.uri == L"steam://rungameid/359320" && !steam.carriesMode,
+          "Steam keeps the native Windows address and still prepares Settings.xml");
     const LaunchRoute epic = routeFor(L"Epic", products, false);
     check(epic.kind == RouteKind::Epic &&
               epic.uri == L"com.epicgames.launcher://apps/3db17abfd650423f993291624b1b2ac1%3A9b8ee44da2e84b139c7444ab002cbc35%3A9c203b6ed35846e8a4a9ff1e314f6593?action=launch&silent=true" &&
@@ -3128,15 +3309,17 @@ void testRoute() {
     Recorder wine;
     RouteOps wineOps = wine.ops();
     wineOps.underWine = true;
-    check(startRoute(steam, wineOps, false, &err) && wine.uris == std::vector<std::wstring>{L"steam://run/359320"} && wine.spawns.empty(),
-          "Steam under Wine opens the native client's run address, bypassing Proton's restart interception: " + err);
+    check(startRoute(steam, wineOps, false, &err) && wine.uris == std::vector<std::wstring>{L"steam://launch/359320/VR"} &&
+              wine.spawns.empty(),
+          "Play VR asks native Steam for Elite's VR launch option under Wine");
     const LaunchRoute steamFlat = routeFor(L"Steam", products, false);
-    check(startRoute(steamFlat, wineOps, false, &err) && wine.uris == std::vector<std::wstring>{L"steam://run/359320", L"steam://run/359320"} &&
-              !steam.carriesMode && !steamFlat.carriesMode && wine.spawns.empty(),
-          "Steam under Wine leaves both VR and flat choices to the store");
-    check(startRoute(epic, wineOps, false, &err) && wine.uris.size() == 3 && wine.uris.back() == epic.uri && wine.spawns.empty(),
+    wine.uris.clear();
+    check(startRoute(steamFlat, wineOps, false, &err) && wine.uris == std::vector<std::wstring>{L"steam://launch/359320/option1"} &&
+              wine.spawns.empty(),
+          "Play flat asks native Steam for Elite's desktop launch option under Wine");
+    check(startRoute(epic, wineOps, false, &err) && wine.uris.size() == 2 && wine.uris.back() == epic.uri && wine.spawns.empty(),
           "Epic under Wine keeps its own launch address");
-    check(!startRoute(steam, wineOps, true, &err) && contains(err, "administrator") && wine.uris.size() == 3 && wine.spawns.empty(),
+    check(!startRoute(steam, wineOps, true, &err) && contains(err, "administrator") && wine.uris.size() == 2 && wine.spawns.empty(),
           "an elevated launcher under Wine refuses Steam before opening any address");
     check(startRoute(vr, rec.ops(), false, &err) && rec.spawns.size() == 1 && rec.spawns[0].exe == vr.exe && rec.spawns[0].args == vr.args && rec.spawns[0].dir == vr.workDir && rec.uris.size() == 2,
           "Frontier is started by spawning EDLaunch.exe with its flags, and opens no address");
@@ -3337,11 +3520,11 @@ SessionEnv envFor(Ui* ui, ScriptedHttp* http, const std::wstring& base, bool can
     e.makeHttp = [http]() { return std::unique_ptr<HttpClient>(new Forward(http)); };
     e.post = [ui](std::function<void()> f) { ui->post(std::move(f)); };
     e.changed = [ui]() { ++ui->changed; };
-    e.payloadSwitched = [ui]() { ++ui->switched; };
+    e.payloadSwitched = [ui]() { ++ui->switched; return true; };
     e.closeWindow = [ui]() { ++ui->closed; };
     e.windowAside = [ui](bool aside) { ui->aside.push_back(aside); };
-    e.startNewLauncher = [ui](const std::wstring& exe) {
-        ui->restarted.push_back(exe);
+    e.startNewLauncher = [ui](const std::wstring& exe, const std::atomic<bool>&) {
+        ui->post([ui, exe]() { ui->restarted.push_back(exe); });
         return true;
     };
     return e;
@@ -3349,7 +3532,115 @@ SessionEnv envFor(Ui* ui, ScriptedHttp* http, const std::wstring& base, bool can
 
 void testSession() {
     section("session");
-    const Rel a = loadRel("relA"), b = loadRel("relB"), schema3 = loadRel("relSchema3", false);
+    const Rel a = loadRel("relA"), b = loadRel("relB"), schema3 = loadRel("relSchema4", false);
+
+    // Wine accepting an address does not establish that Steam handled it.
+    // Inject a deterministic NeverStarted watcher so session handoff checks do not race
+    // real CreateToolhelp32Snapshot process enumeration under parallel CI rigs (#320).
+    const auto neverStartedWatch = [](const WatchNames&, const WatchTiming&, const std::atomic<bool>*,
+                                      const std::function<void(WatchEvent)>&) {
+        return WatchOutcome{WatchOutcome::Kind::NeverStarted, false};
+    };
+    for (bool accepted : {true, false}) {
+        const std::wstring base = fresh(accepted ? "sess-steam-proton-handoff" : "sess-steam-proton-failed");
+        ScriptedHttp http;
+        Ui ui;
+        SessionEnv env = envFor(&ui, &http, base, true, P(base, L"self.exe"));
+        env.watchGame = neverStartedWatch;
+        LauncherSession session(std::move(env));
+        session.setCloseAfterStart(true);
+        const std::wstring live = settingsPathFor(base, "vr");
+        const char* selected = "[fix]\nsun_glare = vivid\n";
+        const char* original = "[fix]\nsun_glare = stock\n";
+        SettingsModel settings;
+        check(writeAll(live, selected) && settings.load(base) && settings.savePreset(L"Travel") &&
+                  writeAll(live, original),
+              "save a preset that differs from the live settings");
+        std::wstring uri;
+        bool openAtHandoff = false;
+        RouteOps ops;
+        ops.underWine = true;
+        ops.openUri = [&](const std::wstring& requested) {
+            uri = requested;
+            openAtHandoff = ui.closed == 0 && readAll(live) == selected;
+            return accepted;
+        };
+        const WatchNames missing{L"ed_up_absent_game.exe", L"ed_up_absent_frontier.exe"};
+        const WatchTiming timing{10, 60, 10};
+        const auto activate = [&](std::string*, std::function<void(bool)>* finish) {
+            return settings.load(base, "vr", {}, L"Travel") && settings.activatePreset(finish);
+        };
+        session.beginPlay(L"Steam", base, true, false, ops, missing, timing, {}, activate);
+        check(uri == L"steam://launch/359320/VR" && openAtHandoff,
+              "Steam receives the VR request with the chosen preset applied while ED-UP is still open");
+        if (accepted) {
+            check(contains(session.playLine(), "Proton is waiting") &&
+                      ui.pump([&]() { return !session.playing(); }) &&
+                      ui.closed == 0 && !session.gameStarted() && contains(session.playLine(), "Steam did not start Elite"),
+                  "a request accepted by the shell without a game leaves ED-UP open and explains the fallback: " + session.playLine());
+            const std::wstring flat = settingsPathFor(base, "flat");
+            Ui headless;
+            SessionEnv flatEnv = envFor(&headless, &http, base, true, P(base, L"self.exe"));
+            flatEnv.watchGame = neverStartedWatch;
+            LauncherSession flatSession(std::move(flatEnv));
+            GameInstall game;
+            game.dir = base;
+            game.source = L"Steam";
+            bool flatAtHandoff = false;
+            ops.openUri = [&](const std::wstring& requested) {
+                flatAtHandoff = requested == L"steam://launch/359320/option1" &&
+                                readAll(flat) == original && readAll(live) == selected;
+                return true;
+            };
+            beginHeadlessPlay(flatSession, game, false, ops, missing, timing);
+            check(flatAtHandoff,
+                  "headless Flat uses Default when it would otherwise inherit the active VR preset");
+            check(headless.pump([&]() { return !flatSession.playing(); }) &&
+                      headless.closed == 0 && !flatSession.gameStarted(),
+                  "an accepted headless Steam request still waits for Elite to start");
+        } else {
+            check(ui.closed == 0 && !session.playing() && !session.gameStarted(),
+                  "a failed Steam handoff leaves the window open for retry");
+            check(readAll(live) == original && !fileExists(savedDefaultPath(base, "vr")) &&
+                      !fileExists(activePresetNamePath(base, "vr")) &&
+                      !fileExists(activePresetAppliedPath(base, "vr")),
+                  "a failed Steam handoff restores the live settings and removes the unused snapshot and markers");
+        }
+    }
+
+    // Headless Flat must not create edup-flat.ini when no named VR preset is active, even if a stale
+    // presets\vr\default.ini exists without active.txt.
+    {
+        const std::wstring base = fresh("sess-headless-flat-follows");
+        const std::wstring live = settingsPathFor(base, "vr");
+        const std::wstring flat = settingsPathFor(base, "flat");
+        const std::wstring staleDefault = savedDefaultPath(base, "vr");
+        check(writeAll(live, "[fix]\nsun_glare = stock\n") &&
+                  writeAll(staleDefault, "[fix]\nsun_glare = vivid\n"),
+              "seed VR INI with a stale default.ini and no active preset");
+        ScriptedHttp http;
+        Ui headless;
+        SessionEnv flatEnv = envFor(&headless, &http, base, true, P(base, L"self.exe"));
+        flatEnv.watchGame = neverStartedWatch;
+        LauncherSession flatSession(std::move(flatEnv));
+        GameInstall game;
+        game.dir = base;
+        game.source = L"Steam";
+        RouteOps ops;
+        ops.underWine = true;
+        bool flatAtHandoff = false;
+        ops.openUri = [&](const std::wstring& requested) {
+            flatAtHandoff = requested == L"steam://launch/359320/option1" && !fileExists(flat);
+            return true;
+        };
+        const WatchNames missing{L"ed_up_absent_game.exe", L"ed_up_absent_frontier.exe"};
+        const WatchTiming timing{10, 60, 10};
+        beginHeadlessPlay(flatSession, game, false, ops, missing, timing);
+        check(flatAtHandoff && !fileExists(flat),
+              "headless Flat leaves edup-flat.ini absent when no named VR preset is active");
+        check(headless.pump([&]() { return !flatSession.playing(); }),
+              "headless Flat test completes cleanly");
+    }
 
     // A first start with a release out: the payload is none, the check offers A, and nothing downloads until Update.
     {
@@ -3361,7 +3652,10 @@ void testSession() {
         serveRelease(&http, a);
         Ui ui;
         {
-            LauncherSession session(envFor(&ui, &http, base, true, self));
+            bool draftOpen = true;
+            SessionEnv env = envFor(&ui, &http, base, true, self);
+            env.canBeginUpdate = [&]() { return !draftOpen; };
+            LauncherSession session(env);
             check(session.payloadState() == PayloadState::Loading && session.checkState() == CheckState::NotYet, "before start the payload is loading and nothing has been asked");
             session.start();
             check(ui.pump([&]() { return session.payloadState() != PayloadState::Loading && session.checkState() == CheckState::Available; }), "the payload resolves and the check finishes");
@@ -3371,6 +3665,9 @@ void testSession() {
             check(names(settingsFor(base).cacheDir).empty(), "and the cache is empty");
             check(ui.changed > 0 && ui.switched == 0, "the window was told about each change and the payload has not switched");
 
+            session.beginUpdate();
+            check(!session.updating() && http.count("ed-up-core") == 0, "an open draft defers the update");
+            draftOpen = false;
             session.beginUpdate();
             check(session.updating(), "Update marks the session busy at once");
             check(ui.pump([&]() { return ui.switched == 1; }), "the update fills the cache, adopts the manifest and switches the payload");
@@ -3432,6 +3729,119 @@ void testSession() {
         resetPayloadFiles();
     }
 
+    // Change channels before the first check's queued result reaches the window.
+    {
+        const std::wstring base = fresh("sess-channel-in-flight");
+        ScriptedHttp http;
+        http.replies[latestUrl()] = ok(releaseJson(a));
+        http.replies[listUrl()] = ok("[" + releaseJson(b) + "]");
+        serveRelease(&http, a);
+        serveRelease(&http, b);
+        Ui ui;
+        LauncherSession* observed = nullptr;
+        bool stableOfferOnRc = false;
+        SessionEnv env = envFor(&ui, &http, base, false, P(base, L"self.exe"));
+        env.changed = [&]() {
+            stableOfferOnRc |= observed->includeReleaseCandidates() && observed->checkState() == CheckState::Available &&
+                               observed->check().tag == "v1.0.0";
+        };
+        LauncherSession session(env);
+        observed = &session;
+        session.start();
+        session.setIncludeReleaseCandidates(true);
+        check(ui.pump([&]() { return session.checkState() == CheckState::Available; }) &&
+                  session.check().tag == "v1.1.0" && !stableOfferOnRc,
+              "a stable check still in flight cannot offer a release on the RC channel");
+        resetPayloadFiles();
+    }
+
+    // Downloaded bytes can be retained without adopting a release from the abandoned channel.
+    {
+        const std::wstring base = fresh("sess-channel-downloaded");
+        ScriptedHttp http;
+        http.replies[latestUrl()] = ok(releaseJson(a));
+        http.replies[listUrl()] = ok("[" + releaseJson(b) + "]");
+        serveRelease(&http, a);
+        serveRelease(&http, b);
+        Ui ui;
+        // Let the release check reach the window while the startup payload result is still queued.
+        std::mutex startupMutex;
+        std::condition_variable startupReady;
+        std::function<void()> startupPayload;
+        bool startupPosted = false;
+        SessionEnv env = envFor(&ui, &http, base, false, P(base, L"self.exe"));
+        const auto makeHttp = env.makeHttp;
+        env.makeHttp = [&]() {
+            std::unique_lock<std::mutex> lock(startupMutex);
+            startupReady.wait_for(lock, std::chrono::seconds(5), [&]() { return startupPosted; });
+            return makeHttp();
+        };
+        env.post = [&](std::function<void()> job) {
+            {
+                std::lock_guard<std::mutex> lock(startupMutex);
+                if (!startupPosted) {
+                    startupPayload = std::move(job);
+                    startupPosted = true;
+                    startupReady.notify_one();
+                    return;
+                }
+            }
+            ui.post(std::move(job));
+        };
+        LauncherSession session(std::move(env));
+        session.start();
+        check(ui.pump([&]() { return session.checkState() == CheckState::Available; }) &&
+                  session.payloadState() == PayloadState::Loading,
+              "stable can offer a patch while the initial payload scan is pending");
+        session.beginUpdate();
+        const UpdaterSettings settings = settingsFor(base);
+        PayloadCache cache(settings.cacheDir);
+        const ULONGLONG deadline = GetTickCount64() + 5000;
+        while (!cache.hasAll(a.manifest) && GetTickCount64() < deadline) Sleep(5);
+        check(cache.hasAll(a.manifest), "the stable files reached the cache before the window accepted the download");
+        session.setIncludeReleaseCandidates(true);
+        check(ui.pump([&]() { return !session.updating() && session.checkState() == CheckState::Available &&
+                                     session.check().tag == "v1.1.0"; }),
+              "changing channel during Download rechecks the RC channel");
+        LauncherState state;
+        check(state.load(P(settings.launcherDir, L"launcher.ini"), nullptr) && state.channel() == "rc" &&
+                  state.currentManifest().empty() && !session.payload().ok && ui.switched == 0,
+              "the abandoned channel was neither adopted on disk nor offered for Install");
+        {
+            std::lock_guard<std::mutex> lock(startupMutex);
+            if (startupPayload) ui.post(std::move(startupPayload));
+        }
+        check(ui.pump([&]() { return session.payloadState() == PayloadState::None; }),
+              "abandoning the download still lets the startup scan finish");
+        resetPayloadFiles();
+    }
+
+    // Leaving the selected channel also abandons a downloaded launcher.
+    {
+        const std::wstring base = fresh("sess-self-channel");
+        const std::wstring exe = P(P(base, L"launcher"), L"ed-up-launcher.exe");
+        check(writeAll(exe, "the old launcher"), "prepare a launcher to update");
+        ScriptedHttp http;
+        http.replies[latestUrl()] = ok(releaseJson(b));
+        http.replies[listUrl()] = ok("[" + releaseJson(a) + "]");
+        serveRelease(&http, a);
+        serveRelease(&http, b);
+        Ui ui;
+        LauncherSession session(envFor(&ui, &http, base, true, exe));
+        session.start();
+        check(ui.pump([&]() { return session.checkState() == CheckState::Available; }) &&
+                  session.check().launcherNeedsUpdate,
+              "stable offers a launcher update");
+        session.beginUpdate();
+        session.setIncludeReleaseCandidates(true);
+        check(ui.pump([&]() { return ui.closed != 0 ||
+                                     (!session.updating() && session.checkState() == CheckState::Available); }) &&
+                  session.check().tag == "v1.0.0" && readAll(exe) == "the old launcher" &&
+                  ui.restarted.empty() && ui.closed == 0,
+              "changing channels during a launcher download keeps the running executable and rechecks");
+        resetPayloadFiles();
+    }
+
     // Self-update: the launcher first, then a restart that carries on without being asked again.
     {
         const std::wstring base = fresh("sess-self");
@@ -3463,6 +3873,29 @@ void testSession() {
         }
         resetPayloadFiles();
     }
+    // An unsuccessful handoff leaves the old window with a way to continue.
+    {
+        const std::wstring base = fresh("sess-self-restart-refused");
+        const std::wstring exe = P(P(base, L"launcher"), L"ed-up-launcher.exe");
+        check(writeAll(exe, "the old launcher"), "prepare a launcher whose replacement will decline the handoff");
+        ScriptedHttp http;
+        http.replies[latestUrl()] = ok(releaseJson(b));
+        serveRelease(&http, b);
+        Ui ui;
+        SessionEnv env = envFor(&ui, &http, base, true, exe);
+        env.startNewLauncher = [](const std::wstring&, const std::atomic<bool>&) { return false; };
+        LauncherSession session(env);
+        session.start();
+        check(ui.pump([&]() { return session.checkState() == CheckState::Available; }) &&
+                  session.check().launcherNeedsUpdate,
+              "the release offers a launcher replacement");
+        session.beginUpdate();
+        check(ui.pump([&]() { return !session.updating(); }) && ui.closed == 0 && ui.switched == 0 &&
+                  contains(session.updateLine(), "start ED-UP again") &&
+                  readAll(exe) == readAll(P(b.dir, L"ed-up-launcher.exe")),
+              "a declined handoff leaves the window open and points to the updated launcher on disk");
+        resetPayloadFiles();
+    }
     // A launcher that is still not the manifest's after the restart does not loop.
     {
         const std::wstring base = fresh("sess-loop");
@@ -3471,13 +3904,270 @@ void testSession() {
         ScriptedHttp http;
         http.replies[latestUrl()] = ok(releaseJson(b), "\"etag-B\"");
         serveRelease(&http, b);
+        http.replies[latestUrl()] = ok(releaseJson(b));
+        auto managed = [&](Ui* ui, ScriptedHttp* server, const wchar_t* game) {
+            SessionEnv env = envFor(ui, server, base, true, exe);
+            env.managedLinuxLauncher = true;
+            env.selectedGameDir = [path = std::wstring(game)]() { return path; };
+            return env;
+        };
+        {
+            Ui ui;
+            std::wstring game = L"C:\\OtherElite";
+            SessionEnv env = managed(&ui, &http, L"C:\\OtherElite");
+            env.selectedGameDir = [&]() { return game; };
+            LauncherSession session(env);
+            session.start();
+            check(ui.pump([&]() { return session.checkState() == CheckState::Available; }),
+                  "a managed launcher offers the signed release");
+            game = L"C:\\Elite";
+            session.selectedGameChanged();
+            session.beginUpdate();
+            check(ui.pump([&]() { return ui.closed == 1; }), "the managed launcher swaps and asks the host to restart");
+        }
+
+        const std::wstring pending = P(settingsFor(base).launcherDir, L"pending-linux-update");
+        {
+            const std::string earlier = readAll(pending);
+            const std::wstring retryBase = fresh("sess-managed-failed-swap");
+            const std::wstring retryDir = settingsFor(retryBase).launcherDir;
+            const std::wstring retryExe = P(retryDir, L"ed-up-launcher.exe");
+            const std::wstring retryPending = P(retryDir, L"pending-linux-update");
+            check(writeAll(retryExe, readAll(exe)) && writeAll(retryPending, earlier),
+                  "the retry starts with the prior executable and pending patch on disk");
+            const Rel next = loadRel("relD");
+            ScriptedHttp newer;
+            serveRelease(&newer, next);
+            newer.replies[latestUrl()] = ok(releaseJson(next));
+            Ui ui;
+            SessionEnv env = envFor(&ui, &newer, retryBase, true, retryExe);
+            env.managedLinuxLauncher = true;
+            env.selectedGameDir = []() { return L"C:\\Elite"; };
+            env.move = [](const std::wstring&, const std::wstring&) { return false; };
+            LauncherSession session(env);
+            session.start();
+            check(ui.pump([&]() { return session.checkState() == CheckState::Available; }) &&
+                      session.check().launcherNeedsUpdate,
+                  "a newer launcher is available while the earlier patch is still pending");
+            session.beginUpdate();
+            check(ui.pump([&]() { return !session.updating(); }) && ui.closed == 0 &&
+                      readAll(retryPending) == earlier && !earlier.empty(),
+                  "a failed launcher swap leaves the earlier pending patch request in place");
+        }
+        {
+            const Rel c = loadRel("relC");
+            ScriptedHttp newer;
+            serveRelease(&newer, c);
+            newer.replies[latestUrl()] = ok(releaseJson(c));
+            Ui ui;
+            LauncherSession session(managed(&ui, &newer, L"C:\\Elite"));
+            session.start();
+            check(ui.pump([&]() { return session.checkState() == CheckState::Available &&
+                                        session.payloadState() != PayloadState::Loading; }) &&
+                      contains(session.updateLine(), "Press Download") && fileExists(pending) && ui.switched == 0,
+                  "a newer release needs fresh approval when the exact approved payload cannot be resumed");
+        }
+
+        {
+            Ui ui;
+            LauncherSession* active = nullptr;
+            SessionEnv env = managed(&ui, &http, L"C:\\Elite");
+            env.payloadSwitched = [&]() {
+                active->shutdown();
+                ++ui.switched;
+                return true;
+            };
+            LauncherSession session(env);
+            active = &session;
+            session.start();
+            check(ui.pump([&]() { return ui.switched == 1; }) && session.payloadState() == PayloadState::Ready &&
+                      fileExists(pending),
+                  "when the launcher closes during confirmation, the downloaded patch stays pending");
+        }
+
+        ScriptedHttp offline;
+        {
+            Ui ui;
+            bool pendingAtConfirmation = false;
+            bool blocked = true;
+            bool failApply = true;
+            int applies = 0;
+            std::wstring game = L"C:\\OtherElite";
+            SessionEnv env = managed(&ui, &offline, L"C:\\OtherElite");
+            env.selectedGameDir = [&]() { return game; };
+            LauncherSession* active = nullptr;
+            env.payloadSwitched = [&]() {
+                ++ui.switched;
+                pendingAtConfirmation = fileExists(pending);
+                if (blocked) return false;
+                PlanFile plan;
+                plan.action = "install";
+                plan.dir = game;
+                const ApplyOutcome::Status status = failApply ? ApplyOutcome::Status::Failed : ApplyOutcome::Status::Done;
+                active->beginElevatedApply(plan, [status](const std::wstring&, const std::wstring& args) {
+                    int count = 0;
+                    wchar_t** argv = CommandLineToArgvW((L"launcher " + args).c_str(), &count);
+                    const std::wstring planPath = argv && count == 3 ? argv[2] : L"";
+                    if (argv) LocalFree(argv);
+                    PlanPaths paths;
+                    std::string error;
+                    const bool wrote = planPathsFor(planPath, &paths, &error) &&
+                                       writeResultFile(paths.resultPath, {status, {}}, &error);
+                    return ElevatedLaunch{wrote, false, 0, error};
+                }, [&](const ElevatedResult&) { ++applies; });
+                return false;
+            };
+            LauncherSession session(env);
+            active = &session;
+            session.start();
+            check(ui.pump([&]() { return session.checkState() == CheckState::Skipped &&
+                                        session.payloadState() == PayloadState::Ready; }) && ui.switched == 0,
+                  "opening a different game does not resume the managed update");
+            game = L"C:\\Elite";
+            session.selectedGameChanged();
+            check(ui.switched == 1 && fileExists(pending),
+                  "a blocked install keeps the matching game's pending update for another attempt");
+            blocked = false;
+            session.selectedGameChanged();
+            check(ui.pump([&]() { return applies == 1; }) && ui.switched == 2 && pendingAtConfirmation &&
+                      fileExists(pending),
+                  "a failed patch application leaves its pending update available offline");
+            failApply = false;
+            session.selectedGameChanged();
+            check(ui.pump([&]() { return applies == 2; }) && ui.switched == 3 && pendingAtConfirmation &&
+                      !fileExists(pending),
+                  "successfully applying the cached patch clears its pending update");
+        }
+        {
+            Ui ui;
+            LauncherSession session(managed(&ui, &offline, L"C:\\Elite"));
+            session.start();
+            ui.pump([&]() { return session.checkState() == CheckState::Skipped && session.payloadState() == PayloadState::Ready; });
+            check(ui.switched == 0, "the completed pending update is not offered again");
+        }
+        resetPayloadFiles();
+    }
+    // An update started without a game can replace the launcher only if the selection stays empty.
+    for (const bool selectDuringDownload : {true, false}) {
+        const std::wstring base = fresh(selectDuringDownload ? "sess-managed-late-game" : "sess-managed-launcher-only");
+        const std::wstring dir = settingsFor(base).launcherDir;
+        const std::wstring exe = P(dir, L"ed-up-launcher.exe");
+        const std::wstring pending = P(dir, L"pending-linux-update");
+        check(writeAll(exe, "the old launcher"), "prepare a managed launcher with no game selected");
+        ScriptedHttp http;
+        http.replies[latestUrl()] = ok(releaseJson(b));
+        serveRelease(&http, b);
+        Ui ui;
+        std::wstring game;
+        SessionEnv env = envFor(&ui, &http, base, true, exe);
+        env.managedLinuxLauncher = true;
+        env.selectedGameDir = [&]() { return game; };
+        LauncherSession session(env);
+        session.start();
+        check(ui.pump([&]() { return session.checkState() == CheckState::Available; }) &&
+                  session.check().launcherNeedsUpdate,
+              "a managed launcher can offer an update before it knows the game folder");
+        session.beginUpdate();
+        if (selectDuringDownload) {
+            game = L"C:\\Elite";
+            session.selectedGameChanged();
+            check(ui.pump([&]() { return ui.closed != 0 ||
+                                         (!session.updating() && session.checkState() == CheckState::Available); }) &&
+                      ui.closed == 0 && readAll(exe) == "the old launcher" &&
+                      !fileExists(pending) && !fileExists(newLauncherPath(exe)),
+                  "discovering a game during the download rechecks before replacing the launcher");
+        } else {
+            check(ui.pump([&]() { return ui.closed == 1; }) && !fileExists(pending) &&
+                      readAll(exe) == readAll(P(b.dir, L"ed-up-launcher.exe")),
+                  "with no game selected a launcher-only update can restart without a pending patch");
+        }
+        resetPayloadFiles();
+    }
+    // An adopted core payload can still need the EDHM download after self-update.
+    {
+        const Rel release = loadRel("relEdhmLauncher");
+        const std::wstring base = fresh("sess-managed-optin");
+        const UpdaterSettings settings = settingsFor(base);
+        const std::wstring launcherIni = P(settings.launcherDir, L"launcher.ini");
+        const std::wstring pending = P(settings.launcherDir, L"pending-linux-update");
+        const std::wstring exe = P(settings.launcherDir, L"ed-up-launcher.exe");
+        ScriptedHttp http;
+        serveRelease(&http, release);
+        http.replies[latestUrl()] = ok(releaseJson(release));
+        Updater updater(http, settings);
+        const UpdateCheck offer = updater.check();
+        std::string error;
+        check(updater.downloadUpdate(offer, nullptr, {}, &error) && updater.commitManifest(offer, &error) &&
+                  http.count("ed-up-edhm-") == 0,
+              "the opted-out release is adopted without the optional EDHM download");
+        LauncherState state;
+        check(state.load(launcherIni, &error), "read the adopted release's settings");
+        state.setEdhm2dMigoto(true);
+        check(state.save(&error), "save the EDHM opt-in before running the old launcher");
+        writeAll(exe, "the old launcher");
+        auto managed = [&](Ui* ui) {
+            SessionEnv env = envFor(ui, &http, base, true, exe);
+            env.managedLinuxLauncher = true;
+            env.selectedGameDir = []() { return std::wstring(L"C:\\Elite"); };
+            return env;
+        };
+        {
+            Ui ui;
+            LauncherSession session(managed(&ui));
+            session.start();
+            check(ui.pump([&]() { return session.checkState() == CheckState::Available; }),
+                  "the managed launcher offers an update after opting into EDHM");
+            session.beginUpdate();
+            check(ui.pump([&]() { return ui.closed == 1; }) && fileExists(pending),
+                  "the replacement launcher has the pending release to resume");
+        }
+        const auto asset = std::find_if(release.manifest.assets.begin(), release.manifest.assets.end(),
+                                        [](const ManifestAsset& a) { return a.name.rfind("ed-up-edhm-", 0) == 0; });
+        check(asset != release.manifest.assets.end(), "the fixture has a separate EDHM asset");
+        if (asset == release.manifest.assets.end()) return;
+        const std::string assetUrl = kDownloads + release.name + "/" + asset->name;
+        const Reply goodAsset = http.replies.at(assetUrl);
+        http.replies[assetUrl].status = 500;
+        {
+            Ui ui;
+            LauncherSession session(managed(&ui));
+            session.start();
+            check(ui.pump([&]() { return ui.switched || session.edhmOptInDownloadFailed(); }) &&
+                      session.edhmOptInDownloadFailed() && ui.switched == 0 && fileExists(pending),
+                  "an opted-in managed resume tries the missing EDHM asset and waits after a failed download");
+        }
+        http.replies[assetUrl] = goodAsset;
+        {
+            Ui ui;
+            LauncherSession session(managed(&ui));
+            session.start();
+            check(ui.pump([&]() { return session.edhmOptInDownloadFailed() && session.checkState() == CheckState::UpToDate; }) &&
+                      ui.switched == 0 && fileExists(pending),
+                  "reopening after a failed optional download does not prompt for the incomplete patch");
+            session.retryEdhmOptInDownload();
+            check(ui.pump([&]() { return ui.switched != 0; }) && ui.switched == 1 &&
+                      payloadInfo().find("edhm_2dmigoto") != nullptr && !fileExists(pending),
+                  "retrying the opt-in download completes the pending patch before confirmation");
+        }
+        resetPayloadFiles();
+    }
+    // The restart flag alone is not approval to download a different launcher.
+    {
+        const std::wstring base = fresh("sess-loop");
+        const std::wstring exe = P(P(base, L"launcher"), L"ed-up-launcher.exe");
+        const Rel next = loadRel("relD");
+        const std::string previousLauncher = readAll(P(b.dir, L"ed-up-launcher.exe"));
+        writeAll(exe, previousLauncher);
+        ScriptedHttp http;
+        http.replies[latestUrl()] = ok(releaseJson(next));
+        serveRelease(&http, next);
         Ui ui;
         SessionEnv env = envFor(&ui, &http, base, true, exe);
         env.updatedFlag = true;
         LauncherSession session(env);
         session.start();
         check(ui.pump([&]() { return ui.switched == 1; }), "an --updated launcher that still differs carries on with the payload");
-        check(readAll(exe) == "a launcher that differs" && ui.restarted.empty() && ui.closed == 0, "and does not swap or restart again");
+        check(readAll(exe) == previousLauncher && ui.restarted.empty() && ui.closed == 0, "and does not swap or restart again");
         resetPayloadFiles();
     }
     // A download that does not match the signed manifest.
@@ -4082,6 +4772,14 @@ void testDirectPlan() {
         check(gameLanguageInBytes(none, sizeof(none) - 1).empty(), "an image without GameLanguage yields nothing");
         check(canonicalGameLanguage("DE") == "de" && canonicalGameLanguage("pt-br") == "pt-BR" && canonicalGameLanguage("en") == "en",
               "a language code is the folder name Elite ships");
+        check(resolvedGameLanguageCode("DE") == "de" && resolvedGameLanguageCode("pt-br") == "pt-BR" && resolvedGameLanguageCode("en") == "en",
+              "resolvedGameLanguageCode normalizes Elite's six languages");
+        for (const char* uiOnly : {"", "ja", "zh-CN", "cs", "it", "uk", "zz"}) {
+            const std::string got = resolvedGameLanguageCode(uiOnly);
+            const bool elite = got == "en" || got == "de" || got == "es" || got == "fr" || got == "pt-BR" || got == "ru";
+            check(elite && got == systemGameLanguageCode(),
+                  std::string("resolvedGameLanguageCode clamps non-Elite code ") + uiOnly + " to system game language: " + got);
+        }
         check(gameLanguageArgument(L"", "de") == "German\\\\DE", "with no EDLaunch folder a known language still has its GameLanguage string");
         check(gameLanguageArgument(L"", "zz") == gameLanguageArgument(L"", systemGameLanguageCode()),
               "an unknown code follows the Windows language");
@@ -4118,6 +4816,49 @@ void testDirectPlan() {
         check(pick && pick->sku == "FORC-FDEV-DO-38", "a folder named by the SKU matches, whatever its case");
         check(chooseProduct({purchase("OLD", "elite-dangerous-64", "edh", 1)}, live) == nullptr, "a purchase for another folder is not chosen");
         check(chooseProduct({purchase("", live.c_str(), "edo", 1)}, live) == nullptr, "a purchase with no SKU is not chosen, since the version check needs one");
+    }
+    // Shared product selection through productDirUnder() (delegated to detect.cpp).
+    {
+        const std::wstring base = fresh("product-dir-under");
+        const std::wstring skuNewer = P(base, L"sku-newer");
+        const std::wstring skuNewerNamed = P(skuNewer, L"Products\\elite-dangerous-odyssey-64");
+        const std::wstring skuNewerSku = P(skuNewer, L"Products\\FORC-FDEV-DO-1000");
+        writeAll(P(skuNewerNamed, L"EliteDangerous64.exe"), "x");
+        writeAll(P(skuNewerSku, L"EliteDangerous64.exe"), "x");
+        writeVersionInfo(skuNewerNamed, "2024.08.01.300000");
+        writeVersionInfo(skuNewerSku, "2026.10.23.334925");
+        check(productDirUnder(skuNewer) == canonicalPath(skuNewerSku),
+              "productDirUnder picks newer FORC-FDEV-DO-1000 over stale elite-dangerous-odyssey-64");
+
+        const std::wstring namedNewer = P(base, L"named-newer");
+        const std::wstring namedNewerNamed = P(namedNewer, L"Products\\elite-dangerous-odyssey-64");
+        const std::wstring namedNewerSku = P(namedNewer, L"Products\\FORC-FDEV-DO-1000");
+        writeAll(P(namedNewerNamed, L"EliteDangerous64.exe"), "x");
+        writeAll(P(namedNewerSku, L"EliteDangerous64.exe"), "x");
+        writeVersionInfo(namedNewerNamed, "2026.10.23.334925");
+        writeVersionInfo(namedNewerSku, "2024.08.01.300000");
+        check(productDirUnder(namedNewer) == canonicalPath(namedNewerNamed),
+              "productDirUnder picks newer elite-dangerous-odyssey-64 over stale FORC-FDEV-DO-1000");
+
+        const std::wstring upperCase = P(base, L"upper-case");
+        const std::wstring upperHorizons = P(upperCase, L"Products\\elite-dangerous-64");
+        const std::wstring upperOdy = P(upperCase, L"Products\\ODYSSEY-64");
+        writeAll(P(upperHorizons, L"EliteDangerous64.exe"), "x");
+        writeAll(P(upperOdy, L"EliteDangerous64.exe"), "x");
+        check(productDirUnder(upperCase) == canonicalPath(upperOdy),
+              "productDirUnder matches Odyssey folder names case-insensitively");
+
+        const std::wstring byMeta = P(base, L"by-versioninfo");
+        const std::wstring metaHorizons = P(byMeta, L"Products\\elite-dangerous-64");
+        const std::wstring metaCustom = P(byMeta, L"Products\\live-custom");
+        writeAll(P(metaHorizons, L"EliteDangerous64.exe"), "x");
+        writeAll(P(metaCustom, L"EliteDangerous64.exe"), "x");
+        writeVersionInfo(metaCustom, "2026.10.23.334925");
+        check(productDirUnder(byMeta) == canonicalPath(metaCustom),
+              "productDirUnder recognises Odyssey via VersionInfo.txt in a non-standard folder name");
+
+        check(productDirUnder(P(base, L"missing")).empty(),
+              "productDirUnder returns empty when no product folder exists");
     }
     check(maskSecrets("a TOKEN b TOKEN c ID", {"TOKEN", "ID", ""}) == "a <masked> b <masked> c <masked>", "maskSecrets removes every occurrence of each secret, and skips an empty one");
     check(contains(fallbackLine("Frontier refused the request (HTTP 403)"), "Frontier refused the request (HTTP 403)") && contains(fallbackLine("x"), "Steam") && contains(fallbackLine("x"), "mode it is set to"),
@@ -4493,7 +5234,7 @@ struct DirectRig {
         dropKeys(keys);
     }
     // Play, with the fake programs' names and quick timing for the Steam route that follows a fallback.
-    void play(const std::wstring& source, bool vr, bool elevated) {
+    void play(const std::wstring& source, bool vr, bool elevated, const PreparePlaySettings& prepare = {}) {
         WatchNames names;
         names.game = kFakeGame;
         names.edlaunch = kFakeEd;
@@ -4501,7 +5242,7 @@ struct DirectRig {
         timing.pollMs = 40;
         timing.startupWaitMs = 300;
         timing.closeWaitMs = 100;
-        session->beginPlay(source, game.product, vr, elevated, rec.ops(), names, timing);
+        session->beginPlay(source, game.product, vr, elevated, rec.ops(), names, timing, {}, prepare);
     }
     bool anyLineLeaks() const {
         for (const std::string& s : seen) {
@@ -5088,6 +5829,42 @@ void testStoreSession() {
         check(!rig.anyLineLeaks() && !treeHasSkipping(rig.base, frontierNeedles(true), L"frontier-login.dat"), "no sentinel in a line or another file");
     }
 
+    // A launcher-only UI language (outside Elite's six) must NEVER reach Frontier's API or /language:
+    // both fall back to the system game language (always one of Elite's six).
+    {
+        const auto isEliteLang = [](const std::string& code) {
+            return code == "en" || code == "de" || code == "es" || code == "fr" || code == "pt-BR" || code == "ru";
+        };
+        const std::string expectedSys = systemGameLanguageCode();
+        check(isEliteLang(expectedSys), "systemGameLanguageCode is always one of Elite's six: " + expectedSys);
+        for (const char* uiOnly : {"ja", "zh-CN", "cs", "it", "uk"}) {
+            DirectRig rig(std::string("store-ui-only-") + uiOnly, "direct_launch=on\n", true);
+            scriptStore(&rig.http, false);
+            saveLogin(rig.loginPath, kPassword, kMachineToken);
+            rig.session->setLanguage(uiOnly);
+            check(rig.session->language() == uiOnly, std::string("launcher session retains UI language ") + uiOnly);
+            rig.play(L"Frontier launcher", false, false);
+            check(rig.ui.pump([&]() { return rig.restored == 1; }), std::string("ui-only language ") + uiOnly + " still starts the game");
+            const HttpRequest* auth = rig.http.nth(kFAuthPath);
+            const std::string sentLang = auth ? queryValue(auth->url, "lang") : std::string();
+            check(auth && isEliteLang(sentLang) && sentLang == expectedSys,
+                  std::string("Frontier auth lang for ui-only ") + uiOnly + " stays one of Elite's six (got " + sentLang + ", expected " + expectedSys + ")");
+            check(!rig.started.empty() && contains(narrowUtf8(rig.started[0].args), "/language " + gameLanguageArgument(L"", expectedSys)),
+                  std::string("game /language arg for ui-only ") + uiOnly + " falls back to system game language");
+        }
+        {
+            DirectRig rig("store-elite-lang-de", "direct_launch=on\n", true);
+            scriptStore(&rig.http, false);
+            saveLogin(rig.loginPath, kPassword, kMachineToken);
+            rig.session->setLanguage("de");
+            rig.play(L"Frontier launcher", false, false);
+            check(rig.ui.pump([&]() { return rig.restored == 1; }), "Elite language de still starts the game");
+            const HttpRequest* auth = rig.http.nth(kFAuthPath);
+            const std::string sentLang = auth ? queryValue(auth->url, "lang") : std::string();
+            check(auth && sentLang == "de", "Frontier auth lang for de stays de (got " + sentLang + ")");
+        }
+    }
+
     // The password was not remembered: the token is, so the window asks for the password only, and no code is needed.
     {
         DirectRig rig("store-forget-password", "direct_launch=on\n", true);
@@ -5167,10 +5944,16 @@ void testStoreSession() {
     {
         DirectRig rig("store-cancel-login", "direct_launch=on\n", true);
         scriptStore(&rig.http, true);
-        rig.play(L"Frontier launcher", true, false);
+        const std::wstring live = settingsPathFor(rig.game.product, "vr");
+        const char* original = "[fix]\nsun_glare = stock\n";
+        const char* preset = "[fix]\nsun_glare = vivid\n";
+        check(writeAll(live, original), "write live settings before attempting sign-in");
+        const auto prepare = [&](std::string*, std::function<void(bool)>*) { return writeAll(live, preset); };
+        rig.play(L"Frontier launcher", true, false, prepare);
         check(rig.ui.pump([&]() { return !rig.session->playing(); }), "cancelling the login ends the launch");
         check(rig.session->playLine() == "Sign-in cancelled." && rig.started.empty() && rig.rec.uris.empty() && rig.rec.spawns.empty() && rig.minimised == 0 && rig.ui.closed == 0, "the line says so, and nothing is started or opened: " + rig.session->playLine());
         check(rig.http.count(kFAuthPath) == 0 && rig.http.count(kFTokenPath) == 0 && rig.http.count(kPurchasesPath) == 0 && !exists(rig.loginPath), "no sign-in call was made and nothing was stored");
+        check(readAll(live) == original, "cancelling sign-in keeps the live settings intact");
     }
     {
         DirectRig rig("store-cancel-code", "direct_launch=on\n", true);
@@ -5702,6 +6485,18 @@ void testArgs() {
     check(!licences.badArg && licences.licenses && launcherHasCommand(licences) && !parse({}).licenses && !parse({}).directDryRun, "--licenses is a command with no window");
     check(parse({L"--channel", L"nightly"}).badArg && parse({L"--payload"}).badArg && parse({L"--data-root"}).badArg, "a bad channel and flags missing their value are refused");
     check(parse({L"--channel", L"stable"}).channel == "stable", "stable is accepted");
+    {
+        const AppArgs prb = parse({L"--probe-openxr", L"--dir", L"D:\\Elite", L"--data-root", L"E:\\root"});
+        check(!prb.badArg && prb.probeOpenXr && prb.dir == L"D:\\Elite" && prb.dataRoot == L"E:\\root",
+              "--probe-openxr takes no DLL path or hash argument and pairs with --dir / --data-root");
+        check(parse({L"--probe-openxr-sha", L"deadbeef"}).badArg,
+              "--probe-openxr-sha is no longer accepted on the command line");
+        const std::string mainSrc = readAll(P(g_repo, L"src\\installer\\main.cpp"));
+        const size_t probeDispatch = mainSrc.find("runOpenXrProbeCommand(args)");
+        const size_t startupCall = mainSrc.find("launcherStartup(args");
+        check(probeDispatch != std::string::npos && startupCall != std::string::npos && probeDispatch < startupCall,
+              "main.cpp dispatches --probe-openxr before launcherStartup");
+    }
     const std::string usage = usageText();
     for (const char* flag : {"--check-update", "--update", "--channel", "--payload", "--data-root", "--unregister", "--direct-dry-run", "--licenses", "<masked>", "ed-up-launcher.exe"})
         check(contains(usage, flag), std::string("the help names ") + flag);
@@ -5718,13 +6513,6 @@ void testArgs() {
 void testLauncherTranslations() {
     section("launcher translations");
     const char* langs[] = {"de", "es", "fr", "pt-BR", "ru"};
-    auto sameAsEnglish = [](const std::wstring& english, const char* lang) {
-        if (english == L"Elite Dangerous") return true;
-        if (english == L"VR" && (std::strcmp(lang, "de") == 0 || std::strcmp(lang, "ru") == 0)) return true;
-        if (english == L"launcher" && std::strcmp(lang, "de") != 0 && std::strcmp(lang, "ru") != 0) return true;
-        if (english == L"Code" && (std::strcmp(lang, "de") == 0 || std::strcmp(lang, "fr") == 0)) return true;
-        return false;
-    };
     auto hex = [](char c) {
         if (c >= '0' && c <= '9') return c - '0';
         if (c >= 'a' && c <= 'f') return c - 'a' + 10;
@@ -5832,39 +6620,19 @@ void testLauncherTranslations() {
         return out;
     };
     auto readRepo = [&](const wchar_t* rel) { return readAll(P(g_repo, rel)); };
-    const std::string catalog = stripComments(readRepo(L"src\\installer\\launcher_l10n.cpp"));
-    check(!catalog.empty(), "launcher_l10n.cpp was read");
-    struct Row { std::wstring en; std::wstring text[5]; };
-    std::vector<Row> rows;
-    for (size_t i = 0; i < catalog.size();) {
-        if (catalog.compare(i, 2, "L\"") != 0) { ++i; continue; }
-        // A catalog row is { L"english", L"de", ... five more }.
-        size_t brace = i;
-        while (brace > 0 && (catalog[brace - 1] == ' ' || catalog[brace - 1] == '\t' || catalog[brace - 1] == '\n' || catalog[brace - 1] == '\r')) --brace;
-        if (brace == 0 || catalog[brace - 1] != '{') { ++i; continue; }
-        Row row;
-        size_t at = i;
-        bool ok = parseString(catalog, at, row.en);
-        for (int n = 0; ok && n < 5; ++n) {
-            while (at < catalog.size() && catalog[at] != 'L' && catalog[at] != '}') ++at;
-            if (at >= catalog.size() || catalog.compare(at, 2, "L\"") != 0) { ok = false; break; }
-            ok = parseString(catalog, at, row.text[n]);
+    size_t langCount = 0;
+    const L10nLanguage* compiledLangs = l10nLanguages(&langCount);
+    check(compiledLangs && langCount >= 6 && std::strcmp(compiledLangs[0].code, "en") == 0,
+          "compiled launcher languages start with English and include all five core languages");
+    for (const char* req : langs) {
+        bool found = false;
+        for (size_t i = 0; i < langCount; ++i) {
+            if (std::strcmp(compiledLangs[i].code, req) == 0 && compiledLangs[i].name && *compiledLangs[i].name) found = true;
         }
-        if (ok) rows.push_back(row);
-        i = at > i ? at : i + 1;
+        check(found, std::string("compiled launcher languages include ") + req);
     }
-    check(rows.size() >= 40, "the translation table has a row per launcher string: " + std::to_string(rows.size()));
-    std::map<std::wstring, Row> byEnglish;
-    for (const Row& row : rows) {
-        check(byEnglish.find(row.en) == byEnglish.end(), "a launcher string is in the table once");
-        for (int n = 0; n < 5; ++n) {
-            if (row.text[n].empty())
-                check(false, "missing " + std::string(langs[n]) + " translation for: " + narrowUtf8(row.en));
-            else if (row.text[n] == row.en && !sameAsEnglish(row.en, langs[n]))
-                check(false, "the " + std::string(langs[n]) + " translation copies the English: " + narrowUtf8(row.en));
-        }
-        byEnglish[row.en] = row;
-    }
+    check(l10nCanonicalCode("DE") == "de" && l10nCanonicalCode("pt-br") == "pt-BR" && l10nCanonicalCode("zz") == "en",
+          "l10nCanonicalCode normalizes compiled codes case-insensitively and falls back to en");
 
     const wchar_t* files[] = {L"src\\installer\\gui.cpp", L"src\\installer\\launcher_gui.inc", L"src\\installer\\launcher_login_dialog.cpp", L"src\\installer\\launcher_l10n.cpp"};
     int uiStrings = 0;
@@ -5900,13 +6668,33 @@ void testLauncherTranslations() {
                             line.find("say(") != std::string::npos || line.find(".title") != std::string::npos || line.find(".body") != std::string::npos;
             if (ui && hasLetter(joined)) {
                 ++uiStrings;
-                const bool known = byEnglish.find(joined) != byEnglish.end();
-                if (!known) check(false, "launcher text has no translation in every language: " + narrowUtf8(joined));
+                check(l10nHasKey(joined.c_str()), "launcher text is registered in launcher.pot: " + narrowUtf8(joined));
+                for (const char* lang : langs) {
+                    l10nSet(lang);
+                    const wchar_t* got = tr(joined.c_str());
+                    if (!got || !*got) {
+                        check(false, "empty " + std::string(lang) + " string for: " + narrowUtf8(joined));
+                    }
+                }
             }
             i = at;
         }
     }
+    l10nSet("de");
+    check(std::wstring(tr(L"Setup")) == L"Einrichtung", "tr returns compiled German translation");
+    check(trLine("ED-UP v1.2.3 is available.") == L"ED-UP v1.2.3 ist verf\u00fcgbar.",
+          "trLine substitutes version into translated status pattern");
+    check(std::wstring(tr(L"__untranslated_probe__")) == L"__untranslated_probe__",
+          "unknown strings fall back to English");
+    l10nSet("en");
+    check(l10nCode() == "en", "l10nSet resets to English");
     check(uiStrings >= 40, "the scan saw the launcher's buttons and labels: " + std::to_string(uiStrings));
+    const std::string language = l10nCode();
+    l10nSet("es");
+    check(trLine("Earlier update expired. Press Download for ED-UP 1.2.0.") ==
+              L"La actualizaci\u00f3n anterior caduc\u00f3. Descarga ED-UP 1.2.0.",
+          "the expiry notice is translated and keeps the newly offered version");
+    l10nSet(language);
 }
 
 void testLauncherFixes() {
@@ -6391,13 +7179,2151 @@ void testSettingsXmlLaunchMode() {
     }
 }
 
+void testVrHeadsetDetection() {
+    section("vr headset detection");
+
+    // 1. Multi-platform OpenXR classification across Windows & Linux ecosystems.
+    check(classifyVrPlatform(L"C:\\Program Files (x86)\\Steam\\steamapps\\common\\SteamVR\\steamxr_win64.json") ==
+              VrPlatform::SteamVr,
+          "SteamVR OpenXR JSON classifies as SteamVr");
+    check(classifyVrPlatform(L"C:\\Program Files\\Virtual Desktop Streamer\\OpenXR\\vdxr_win64.json") ==
+              VrPlatform::VirtualDesktopVdxr,
+          "Virtual Desktop VDXR JSON classifies as VirtualDesktopVdxr");
+    check(classifyVrPlatform(L"C:\\Program Files\\Oculus\\Support\\oculus-runtime\\oculus_openxr_64.json") ==
+              VrPlatform::MetaLink,
+          "Oculus OpenXR JSON classifies as MetaLink");
+    check(classifyVrPlatform(L"C:\\Program Files\\Pimax\\Runtime\\pimax-openxr.json") == VrPlatform::Pimax,
+          "Pimax OpenXR JSON classifies as Pimax");
+    check(classifyVrPlatform(L"C:\\Windows\\System32\\MixedRealityRuntime.json") == VrPlatform::WindowsMixedReality,
+          "WMR OpenXR JSON classifies as WindowsMixedReality");
+    check(classifyVrPlatform(L"C:\\Program Files\\Varjo\\varjo-openxr\\VarjoOpenXR.json") == VrPlatform::Varjo,
+          "Varjo OpenXR JSON classifies as Varjo");
+    check(classifyVrPlatform(L"C:\\Program Files\\VIVE\\Updater\\App\\ViveRuntime\\ViveOpenXR.json") == VrPlatform::Vive,
+          "Vive OpenXR JSON classifies as Vive");
+    check(classifyVrPlatform(L"/usr/share/openxr/1/openxr_wivrn.json") == VrPlatform::Wivrn,
+          "Linux WiVRn JSON classifies as Wivrn");
+    check(classifyVrPlatform(L"/usr/share/openxr/1/openxr_monado.json") == VrPlatform::Monado,
+          "Linux Monado JSON classifies as Monado");
+    check(classifyVrPlatform(L"C:\\Apps\\CustomXR\\my_xr.json") == VrPlatform::Custom,
+          "unknown valid OpenXR JSON classifies as Custom");
+
+    // 2. OpenXR runtime JSON parsing & relative/bare library_path resolution (including UTF-8 BOM).
+    {
+        const std::string json =
+            R"({"file_format_version":"1.0.0","runtime":{"name":"Virtual Desktop XR","library_path":"./vdxr_64.dll"}})";
+        const OpenXrManifestInfo m =
+            parseOpenXrRuntimeJson(json, L"C:\\Program Files\\Virtual Desktop Streamer\\OpenXR\\vdxr_win64.json");
+        check(m.valid && m.runtimeName == L"Virtual Desktop XR" &&
+                  m.libraryPath == L"C:\\Program Files\\Virtual Desktop Streamer\\OpenXR\\./vdxr_64.dll",
+              "parseOpenXrRuntimeJson resolves relative library_path and runtime.name");
+
+        const std::string bomBareJson =
+            std::string("\xEF\xBB\xBF") +
+            R"({"file_format_version":"1.0.0","runtime":{"name":"Monado","library_path":"libopenxr_monado.so"}})";
+        const OpenXrManifestInfo mb =
+            parseOpenXrRuntimeJson(bomBareJson, L"/usr/share/openxr/1/openxr_monado.json");
+        check(mb.valid && mb.runtimeName == L"Monado" && mb.libraryPath == L"libopenxr_monado.so",
+              "parseOpenXrRuntimeJson strips UTF-8 BOM and keeps bare library_path unprefixed per OpenXR spec");
+    }
+    {
+        const std::string vrpath =
+            R"({"external_drivers":["C:\\Program Files\\ALVR\\alvr_driver"],"runtime":["C:\\SteamVR"]})";
+        const std::vector<std::wstring> drivers = parseOpenVrExternalDrivers(vrpath);
+        check(drivers.size() == 1 && drivers[0].find(L"ALVR") != std::wstring::npos,
+              "parseOpenVrExternalDrivers extracts external SteamVR drivers");
+    }
+
+    // 3. USB VID/PID hardware identification (including negative checks for non-VR Valve hardware).
+    check(identifyUsbVrHeadset(L"USB\\VID_28DE&PID_2300\\12345", L"Valve Index HMD").name == L"Valve Index",
+          "Valve Index HMD VID/PID identified");
+    check(identifyUsbVrHeadset(L"USB\\VID_28DE&PID_1205\\12345", L"Steam Deck Controller").name.empty(),
+          "Steam Deck controller is never misidentified as a VR headset");
+    check(identifyUsbVrHeadset(L"USB\\VID_2833&PID_018C\\12345", L"Quest 3").name == L"Meta Quest 3",
+          "Meta Quest 3 USB identified");
+    check(identifyUsbVrHeadset(L"USB\\VID_2833&PID_0186\\12345", L"Quest 2").name == L"Meta Quest 2",
+          "Meta Quest 2 USB identified");
+    check(identifyUsbVrHeadset(L"USB\\VID_35BD&PID_0101\\12345", L"Bigscreen Beyond").name == L"Bigscreen Beyond",
+          "Bigscreen Beyond USB identified");
+    check(identifyUsbVrHeadset(L"USB\\VID_054C&PID_0CDE\\12345", L"PS VR2").name == L"PlayStation VR2",
+          "PlayStation VR2 PC adapter USB identified");
+    check(identifyUsbVrHeadset(L"USB\\VID_03F0&PID_0580\\12345", L"HP Reverb Virtual Reality Headset G2").name ==
+              L"HP Reverb G2",
+          "HP Reverb G2 USB identified");
+    check(identifyUsbVrHeadset(L"USB\\VID_34A4&PID_0012\\12345", L"Pimax Crystal Light").name ==
+              L"Pimax Crystal Light",
+          "Pimax Crystal Light USB identified");
+    check(identifyUsbVrHeadset(L"USB\\VID_0BB4&PID_032B\\12345", L"VIVE Pro 2").name == L"HTC Vive Pro 2",
+          "HTC Vive Pro 2 USB identified");
+
+    // 4. Safety guards: never auto-launch SteamVR, never live-probe while Elite is running anywhere.
+    check(!shouldRunLiveOpenXrProbe(VrPlatform::SteamVr, {}, false, false),
+          "SteamVR is never live-probed when vrserver is not running");
+    check(shouldRunLiveOpenXrProbe(VrPlatform::SteamVr, {"vrserver.exe"}, false, false),
+          "SteamVR is live-probed once vrserver.exe is already running");
+    check(!shouldRunLiveOpenXrProbe(VrPlatform::SteamVr, {"vrserver.exe", "elitedangerous64.exe"}, false, false),
+          "live probe is skipped whenever EliteDangerous64.exe is running anywhere");
+    check(shouldRunLiveOpenXrProbe(VrPlatform::Wivrn, {}, true, true),
+          "Linux/Proton WiVRn with XR_RUNTIME_JSON is safe to probe");
+    check(!shouldRunLiveOpenXrProbe(VrPlatform::Wivrn, {"wivrn-server", "elitedangerous6"}, true, true),
+          "Linux/Proton live probe is skipped when truncated /proc comm elitedangerous6 is running");
+    check(!shouldRunLiveOpenXrProbe(VrPlatform::SteamVr, {}, true, true),
+          "even under Wine with XR_RUNTIME_JSON, SteamVR is never probed without vrserver");
+    check(isPlatformServiceRunning(VrPlatform::Wivrn, {"wivrn-ipc"}) &&
+              shouldRunLiveOpenXrProbe(VrPlatform::Wivrn, {"wivrn-ipc"}, true, false),
+          "WiVRn IPC socket liveness enables live probe even when /proc is PID-namespaced");
+    check(isPlatformServiceRunning(VrPlatform::Monado, {"monado-ipc"}) &&
+              shouldRunLiveOpenXrProbe(VrPlatform::Monado, {"monado-ipc"}, true, false),
+          "Monado IPC socket liveness enables live probe even when /proc is PID-namespaced");
+    check(isEliteRunning({"vrserver.exe", "elitedangerous64.exe"}) && isEliteRunning({"elitedangerous6"}) &&
+              !isEliteRunning({"vrserver.exe", "wivrn-server"}),
+          "isEliteRunning recognizes both Windows exe name and 15-char Linux comm name");
+
+    // 4b. Linux WiVRn / Monado helpers: XDG manifest search order, IPC sockets, wineopenxr bridge, POSIX .so check.
+    {
+        const auto c1 = linuxOpenXrManifestCandidates(L"/home/pilot/.xdg", L"/home/pilot", L"/etc/custom:/opt/xdg");
+        check(c1 == std::vector<std::wstring>{L"Z:\\home\\pilot\\.xdg\\openxr\\1\\active_runtime.x86_64.json",
+                                               L"Z:\\home\\pilot\\.xdg\\openxr\\1\\active_runtime.json",
+                                               L"Z:\\etc\\custom\\openxr\\1\\active_runtime.x86_64.json",
+                                               L"Z:\\etc\\custom\\openxr\\1\\active_runtime.json",
+                                               L"Z:\\opt\\xdg\\openxr\\1\\active_runtime.x86_64.json",
+                                               L"Z:\\opt\\xdg\\openxr\\1\\active_runtime.json"},
+              "native OpenXR searches each XDG directory's x86_64 manifest before its generic manifest");
+        const auto c2 = linuxOpenXrManifestCandidates(L"", L"/home/pilot", L":::");
+        const std::wstring imported =
+            L"Z:\\usr\\lib\\pressure-vessel\\overrides\\etc\\xdg\\openxr\\1\\active_runtime.json";
+        check(c2.size() == 6 &&
+                  c2[1] == L"Z:\\home\\pilot\\.config\\openxr\\1\\active_runtime.json" &&
+                  c2[3] == imported && c2[5] == L"Z:\\etc\\xdg\\openxr\\1\\active_runtime.json",
+              "Linux runtime search uses HOME, the Pressure Vessel import, then /etc/xdg when XDG dirs are absent");
+        // XDG Base Directory spec: relative XDG_CONFIG_HOME / XDG_CONFIG_DIRS / XDG_RUNTIME_DIR must be ignored.
+        const auto cRel = linuxOpenXrManifestCandidates(L"relative/xdg", L"/home/pilot", L"rel/dir:/opt/xdg");
+        check(cRel.size() == 4 &&
+                  cRel[1] == L"Z:\\home\\pilot\\.config\\openxr\\1\\active_runtime.json" &&
+                  cRel[3] == L"Z:\\opt\\xdg\\openxr\\1\\active_runtime.json",
+              "linuxOpenXrManifestCandidates ignores relative XDG_CONFIG_HOME and relative XDG_CONFIG_DIRS entries");
+        const auto cRelAll = linuxOpenXrManifestCandidates(L"relative/xdg", L"relative/home", L"rel/only");
+        check(cRelAll.size() == 4 && cRelAll[1] == imported &&
+                  cRelAll[3] == L"Z:\\etc\\xdg\\openxr\\1\\active_runtime.json",
+              "Linux runtime search ignores relative HOME and checks both system locations when all XDG dirs are relative");
+        const auto mappedHome = linuxOpenXrManifestCandidates(L"", L"Z:\\home\\A Pilot", L"/opt/XR Runtime");
+        check(mappedHome.size() == 4 && mappedHome[0] == L"Z:\\home\\A Pilot\\.config\\openxr\\1\\active_runtime.x86_64.json" &&
+                  mappedHome[2] == L"Z:\\opt\\XR Runtime\\openxr\\1\\active_runtime.x86_64.json",
+              "Linux runtime search accepts a fully qualified mapped home and preserves XDG path case and spaces");
+        const auto relativeDrive = linuxOpenXrManifestCandidates(L"", L"Z:home", L"/opt/xdg");
+        check(relativeDrive.size() == 2 && relativeDrive[0] == L"Z:\\opt\\xdg\\openxr\\1\\active_runtime.x86_64.json",
+              "Linux runtime search ignores drive-relative mapped home hints");
+        const auto ws = linuxCompositorSocketPaths(L"/run/user/1000", VrPlatform::Wivrn);
+        check(ws.size() == 2 &&
+                  ws[0] == L"Z:\\run\\user\\1000\\wivrn\\comp_ipc" &&
+                  ws[1] == L"Z:\\run\\user\\1000\\wivrn_comp_ipc",
+              "linuxCompositorSocketPaths lists both WiVRn IPC socket paths under Z:");
+        const auto ms = linuxCompositorSocketPaths(L"/run/user/1000", VrPlatform::Monado);
+        check(ms.size() == 1 && ms[0] == L"Z:\\run\\user\\1000\\monado_comp_ipc",
+              "linuxCompositorSocketPaths lists Monado IPC socket path under Z:");
+        check(linuxCompositorSocketPaths(L"relative/run", VrPlatform::Wivrn).empty() &&
+                  linuxCompositorSocketPaths(L"relative/run", VrPlatform::Monado).empty(),
+              "linuxCompositorSocketPaths ignores relative XDG_RUNTIME_DIR");
+        check(isWineOpenXrBridgePath(L"C:\\windows\\system32\\wineopenxr64.json") &&
+                  !isWineOpenXrBridgePath(L"C:\\SteamVR\\steamxr_win64.json"),
+              "isWineOpenXrBridgePath recognizes Proton/Wine wineopenxr bridge manifests");
+        check(isPosixSharedLibraryPath(L"/usr/lib/libopenxr_wivrn.so") &&
+                  isPosixSharedLibraryPath(L"/app/lib/libopenxr_monado.so.1") &&
+                  !isPosixSharedLibraryPath(L"C:\\SteamVR\\steamxr.dll"),
+              "isPosixSharedLibraryPath recognizes .so and versioned .so.N paths");
+    }
+    {
+        const std::map<std::wstring, std::wstring> environment = {
+            {L"WINE_HOST_XDG_CONFIG_DIRS", L"/pressure-vessel/xdg"},
+            {L"XDG_CONFIG_DIRS", L"/etc/xdg"},
+            {L"XDG_RUNTIME_DIR", L"/run/user/1000"},
+            {L"HOME", L"not-an-absolute-path"},
+            {L"WINEHOMEDIR", L"\\??\\Z:\\home\\player"},
+        };
+        const auto wine = readWineOpenXrEnvironment([&](const wchar_t* key) {
+            const auto value = environment.find(key);
+            return value == environment.end() ? std::wstring() : value->second;
+        });
+        const auto candidates = linuxOpenXrManifestCandidates(wine.configHome, wine.home, wine.configDirs);
+        check(candidates == std::vector<std::wstring>{
+                  L"Z:\\home\\player\\.config\\openxr\\1\\active_runtime.x86_64.json",
+                  L"Z:\\home\\player\\.config\\openxr\\1\\active_runtime.json",
+                  L"Z:\\pressure-vessel\\xdg\\openxr\\1\\active_runtime.x86_64.json",
+                  L"Z:\\pressure-vessel\\xdg\\openxr\\1\\active_runtime.json"} &&
+                  wine.runtimeDir == L"/run/user/1000",
+              "Wine selects the host XDG directories, the mapped home and a plain runtime-dir fallback");
+        const auto unmapped = linuxOpenXrManifestCandidates(L"", L"\\??\\unix\\home\\player", L"/etc/xdg");
+        check(unmapped == std::vector<std::wstring>{L"Z:\\etc\\xdg\\openxr\\1\\active_runtime.x86_64.json",
+                                                  L"Z:\\etc\\xdg\\openxr\\1\\active_runtime.json"},
+              "an unmapped NT Unix home adds no Windows-readable runtime candidate");
+
+        const std::wstring dir = fresh("linux-openxr-selection");
+        const std::wstring abi = P(dir, L"active_runtime.x86_64.json");
+        const std::wstring generic = P(dir, L"active_runtime.json");
+        check(writeAll(generic, R"({"runtime":{"name":"WiVRn","library_path":"libopenxr_wivrn.so"}})"),
+              "stage the fallback runtime");
+        const auto fallback = readFirstLinuxOpenXrManifest({abi, generic});
+        check(fallback.valid && fallback.jsonPath == generic, "an absent ABI manifest allows the generic runtime");
+        check(writeAll(abi, "broken manifest"), "stage the malformed ABI runtime");
+        const auto malformed = readFirstLinuxOpenXrManifest({abi, generic});
+        check(malformed.jsonExists && !malformed.valid && malformed.jsonPath == abi,
+              "an existing malformed ABI manifest leaves the runtime unverified");
+    }
+    if (runningUnderWine() && g_scratch.compare(0, 3, L"Z:\\") == 0) {
+        VrProbeOptions opts;
+        opts.gameDir = P(g_scratch, L"Wine OpenXR");
+        const std::wstring bridge = P(opts.gameDir, L"wineopenxr64.json");
+        const std::wstring host = P(opts.gameDir, L"Host Config");
+        const std::wstring plain = P(opts.gameDir, L"Win32 Config");
+        const std::wstring hostManifest = P(host, L"openxr\\1\\active_runtime.json");
+        const std::wstring hostAbiManifest = P(host, L"openxr\\1\\active_runtime.x86_64.json");
+        const auto posix = [](const std::wstring& dos) {
+            std::wstring path = dos.substr(2);
+            std::replace(path.begin(), path.end(), L'\\', L'/');
+            return path;
+        };
+        check(writeAll(P(opts.gameDir, L"Openvr\\win64\\edup_openxr.ini"),
+                       "[openxr]\nversion=1\nloader=C:\\loader.dll\ngraphics=C:\\graphics.dll\nseparate_device=1\nruntime=" +
+                           narrowUtf8(bridge) + "\n") &&
+                  writeAll(bridge, R"({"runtime":{"library_path":"wineopenxr.dll"}})") &&
+                  writeAll(hostManifest, R"({"runtime":{"name":"WiVRn","library_path":"libopenxr_wivrn.so"}})") &&
+                  writeAll(P(plain, L"openxr\\1\\active_runtime.json"),
+                           R"({"runtime":{"name":"Monado","library_path":"libopenxr_monado.so"}})"),
+              "Wine host manifest discovery fixture is staged in scratch");
+
+        const std::pair<const wchar_t*, std::wstring> replacements[] = {
+            {L"WINE_HOST_XDG_CONFIG_HOME", posix(P(opts.gameDir, L"Empty Config"))},
+            {L"WINE_HOST_XDG_CONFIG_DIRS", posix(host)},
+            {L"XDG_CONFIG_DIRS", posix(plain)},
+            {L"XR_RUNTIME_JSON", {}},
+        };
+        std::map<std::wstring, std::wstring> savedEnvironment;
+        for (const auto& entry : replacements) {
+            wchar_t oldValue[32768]{};
+            GetEnvironmentVariableW(entry.first, oldValue, _countof(oldValue));
+            savedEnvironment[entry.first] = oldValue;
+            SetEnvironmentVariableW(entry.first, entry.second.empty() ? nullptr : entry.second.c_str());
+        }
+        const auto imported = probeVrHeadset(opts);
+        check(imported.activePlatform == VrPlatform::Wivrn && imported.linuxHostRuntimePath == hostManifest,
+              "Wine probe prefers the host XDG config directories over conflicting Win32 hints");
+        const bool wroteMalformed = writeAll(hostAbiManifest, "broken manifest");
+        const auto malformed = probeVrHeadset(opts);
+        check(wroteMalformed && malformed.status == VrStatusKind::RuntimeUnverified &&
+                  malformed.linuxHostRuntimePath == hostAbiManifest,
+              "Wine probe leaves a malformed higher-priority ABI manifest unverified");
+        for (const auto& entry : savedEnvironment) {
+            SetEnvironmentVariableW(entry.first.c_str(), entry.second.empty() ? nullptr : entry.second.c_str());
+        }
+    }
+
+    // 5. End-to-end status resolution across platforms and states.
+    {
+        VrProbeInputs in;
+        in.activeRuntimePath = L"C:\\VirtualDesktop\\vdxr_win64.json";
+        in.activeManifest = {true, in.activeRuntimePath, L"Virtual Desktop XR", L"C:\\VirtualDesktop\\vdxr.dll",
+                             true, true};
+        in.runningProcesses = {"virtualdesktop.streamer.exe"};
+        in.liveProbe = {true, true, false, true, true, 0, L"Virtual Desktop XR", L"1.0.29", L"Oculus Quest 3"};
+        const VrHeadsetReport r = resolveVrHeadsetStatus(in);
+        check(r.status == VrStatusKind::Ready && r.headsetName == L"Meta Quest 3" &&
+                  r.runtimeDisplayName == L"Virtual Desktop (VDXR)" && r.runtimeVersion == L"1.0.29",
+              "VDXR + Quest 3 live probe resolves to Ready with cleaned Meta Quest 3 name");
+    }
+    {
+        VrProbeInputs in;
+        in.activeRuntimePath = L"C:\\SteamVR\\steamxr_win64.json";
+        in.activeManifest = {true, in.activeRuntimePath, L"SteamVR/OpenXR", L"C:\\SteamVR\\steamxr.dll", true, true};
+        in.runningProcesses = {"vrserver.exe", "alvr_dashboard.exe"};
+        in.liveProbe = {true, true, false, true, true, 0, L"SteamVR/OpenXR", L"2.8.4", L"Oculus Quest 3"};
+        const VrHeadsetReport r = resolveVrHeadsetStatus(in);
+        check(r.status == VrStatusKind::Ready && r.runtimeDisplayName == L"SteamVR" && r.transportName == L"ALVR",
+              "SteamVR + ALVR bridge resolves to Ready with ALVR transport note");
+    }
+    {
+        VrProbeInputs in;
+        in.activeRuntimePath = L"C:\\SteamVR\\steamxr_win64.json";
+        in.activeManifest = {true, in.activeRuntimePath, L"SteamVR/OpenXR", L"C:\\SteamVR\\steamxr.dll", true, true};
+        in.runningProcesses = {"vrserver.exe"};
+        in.liveProbe = {true, true, false, true, false, -35, L"SteamVR/OpenXR", L"2.8.4", L""};
+        const VrHeadsetReport r = resolveVrHeadsetStatus(in);
+        check(r.status == VrStatusKind::Standby && r.hasLiveResult && r.headsetName.empty(),
+              "SteamVR running with XR_ERROR_FORM_FACTOR_UNAVAILABLE resolves to Standby");
+    }
+    {
+        VrProbeInputs in;
+        in.activeRuntimePath = L"C:\\SteamVR\\steamxr_win64.json";
+        in.activeManifest = {true, in.activeRuntimePath, L"SteamVR/OpenXR", L"C:\\SteamVR\\steamxr.dll", true, true};
+        in.usbHeadset = {L"Bigscreen Beyond"};
+        const VrHeadsetReport r = resolveVrHeadsetStatus(in);
+        check(r.status == VrStatusKind::RuntimeInactive && r.headsetName == L"Bigscreen Beyond" && r.headsetFromUsb,
+              "USB-connected headset with inactive SteamVR resolves to RuntimeInactive with hardware name");
+    }
+    // VirtualDesktop.Service.exe runs at boot even when VD is idle: never misattribute wired SteamVR or trigger mismatch.
+    {
+        VrProbeInputs in;
+        in.activeRuntimePath = L"C:\\SteamVR\\steamxr_win64.json";
+        in.activeManifest = {true, in.activeRuntimePath, L"SteamVR/OpenXR", L"C:\\SteamVR\\steamxr.dll", true, true};
+        in.runningProcesses = {"vrserver.exe", "virtualdesktop.service.exe"};
+        in.liveProbe = {true, true, false, true, true, 0, L"SteamVR/OpenXR", L"2.8.4", L"IndexHMD"};
+        const VrHeadsetReport r = resolveVrHeadsetStatus(in);
+        check(r.status == VrStatusKind::Ready && r.transportName.empty() && !r.runtimeMismatch &&
+                  !isPlatformServiceRunning(VrPlatform::VirtualDesktopVdxr, {"virtualdesktop.service.exe"}),
+              "VirtualDesktop.Service.exe alone does not report Virtual Desktop transport or active VDXR service");
+    }
+    // Corrupt/unparseable active OpenXR JSON resolves to Error instead of RuntimeInactive.
+    {
+        VrProbeInputs in;
+        in.activeRuntimePath = L"C:\\Broken\\broken.json";
+        in.activeManifest.jsonExists = true;
+        in.activeManifest.valid = false;
+        const VrHeadsetReport r = resolveVrHeadsetStatus(in);
+        check(r.status == VrStatusKind::Error,
+              "existing but unparseable OpenXR runtime JSON resolves to Error");
+    }
+    {
+        VrProbeInputs in;
+        in.activeRuntimePath = L"C:\\SteamVR\\steamxr_win64.json";
+        in.activeManifest = {true, in.activeRuntimePath, L"SteamVR/OpenXR", L"C:\\SteamVR\\steamxr.dll", true, true};
+        in.runningProcesses = {"ovrserver_x64.exe"};
+        const VrHeadsetReport r = resolveVrHeadsetStatus(in);
+        check(r.status == VrStatusKind::RuntimeInactive && r.runtimeMismatch &&
+                  r.mismatchRuntimeName == L"Meta Horizon Link",
+              "Meta Horizon Link running while SteamVR is active OpenXR flags runtime mismatch");
+    }
+    {
+        VrProbeInputs in;
+        const VrHeadsetReport r = resolveVrHeadsetStatus(in);
+        check(r.status == VrStatusKind::NotConfigured && r.runtimeDisplayName.empty(),
+              "no OpenXR runtime resolves to NotConfigured");
+    }
+    {
+        VrProbeInputs in;
+        in.activeRuntimePath = L"C:\\Missing\\steamxr_win64.json";
+        in.activeManifest.jsonExists = false;
+        const VrHeadsetReport r = resolveVrHeadsetStatus(in);
+        check(r.status == VrStatusKind::NotConfigured && r.activeRuntimeMissingFile,
+              "missing OpenXR runtime JSON resolves to NotConfigured with activeRuntimeMissingFile");
+    }
+    // WiVRn reporting "Monado(XRT)" from xrGetInstanceProperties stays WiVRn with no false mismatch.
+    {
+        VrProbeInputs in;
+        in.underWine = true;
+        in.runtimeSource = EffectiveRuntimeSource::EnvVar;
+        in.activeRuntimePath = L"/usr/share/openxr/1/openxr_wivrn.json";
+        in.activeManifest = {true, in.activeRuntimePath, L"WiVRn", L"/usr/lib/libopenxr_wivrn.so", true, true};
+        in.runningProcesses = {"wivrn-server"};
+        in.liveProbe = {true, true, false, true, true, 0, L"Monado(XRT) 25.0.0", L"25.0.0", L"WiVRn Quest 3"};
+        const VrHeadsetReport r = resolveVrHeadsetStatus(in);
+        check(r.status == VrStatusKind::Ready && r.activePlatform == VrPlatform::Wivrn &&
+                  r.runtimeDisplayName == L"WiVRn" && !r.runtimeMismatch && r.hasLiveResult,
+              "WiVRn reporting Monado(XRT) keeps Wivrn identity and raises no false runtimeMismatch");
+    }
+    // Under Wine with NO Windows active OpenXR runtime, a Linux host XDG runtime is informational only
+    // and must NOT hide NotConfigured or suppress Play VR's NoRuntime pre-flight warning (#261).
+    {
+        VrProbeInputs in;
+        in.underWine = true;
+        in.runtimeSource = EffectiveRuntimeSource::None;
+        in.linuxHostManifest = parseOpenXrRuntimeJson(
+            R"({"runtime":{"name":"WiVRn","library_path":"/usr/lib/libopenxr_wivrn.so"}})",
+            L"Z:\\home\\pilot\\.config\\openxr\\1\\active_runtime.json");
+        in.runningProcesses = {"wivrn-server"};
+        const VrHeadsetReport r = resolveVrHeadsetStatus(in);
+        const std::string hostSnap = formatVrEnvironmentSnapshot(r);
+        check(r.status == VrStatusKind::NotConfigured &&
+                  evaluateVrLaunchPreflight(r) == VrPreflightWarning::NoRuntime &&
+                  r.linuxHostRuntimeName == L"WiVRn" && r.runtimeDisplayName.empty() &&
+                  hostSnap.find("linux_host_runtime: WiVRn") != std::string::npos &&
+                  hostSnap.find("linux_host_runtime_json: Z:\\home\\<user>\\") != std::string::npos &&
+                  hostSnap.find("pilot") == std::string::npos,
+              "Linux host XDG runtime without Windows runtime keeps NotConfigured/NoRuntime and records redacted host hint");
+
+        // Custom Linux host XDG runtime uses parsed runtime.name rather than filename stem ("active_runtime").
+        VrProbeInputs customHost;
+        customHost.underWine = true;
+        customHost.runtimeSource = EffectiveRuntimeSource::None;
+        customHost.linuxHostManifest = parseOpenXrRuntimeJson(
+            R"({"runtime":{"name":"CustomLinuxXR","library_path":"/usr/lib/libcustom_xr.so"}})",
+            in.linuxHostManifest.jsonPath);
+        const VrHeadsetReport chRep = resolveVrHeadsetStatus(customHost);
+        check(chRep.status == VrStatusKind::NotConfigured &&
+                  evaluateVrLaunchPreflight(chRep) == VrPreflightWarning::NoRuntime &&
+                  chRep.linuxHostRuntimeName == L"CustomLinuxXR",
+              "custom Linux host XDG runtime uses parsed runtime.name rather than active_runtime stem");
+    }
+    // Proton wineopenxr64.json backed by Linux host WiVRn manifest classifies as WiVRn.
+    {
+        VrProbeInputs in;
+        in.underWine = true;
+        in.runtimeSource = EffectiveRuntimeSource::Registry;
+        in.activeRuntimePath = L"C:\\windows\\system32\\wineopenxr64.json";
+        in.activeManifest = {true, in.activeRuntimePath, L"", L"C:\\windows\\system32\\wineopenxr.dll", true, true};
+        in.linuxHostManifest = parseOpenXrRuntimeJson(
+            R"({"runtime":{"name":"WiVRn","library_path":"/usr/lib/libopenxr_wivrn.so"}})",
+            L"Z:\\home\\pilot\\.config\\openxr\\1\\active_runtime.json");
+        in.runningProcesses = {"wivrn-ipc"};
+        const VrHeadsetReport r = resolveVrHeadsetStatus(in);
+        check(r.status == VrStatusKind::HeadsetUnverified && r.activePlatform == VrPlatform::Wivrn &&
+                  r.runtimeDisplayName == L"WiVRn" && !r.runtimeMismatch,
+              "Proton wineopenxr64.json with Linux host WiVRn hint classifies as WiVRn with wivrn-ipc active");
+
+        in.liveProbe = {true, true, false, false, false, -51, L"", L"", L""};
+        const VrHeadsetReport unavailable = resolveVrHeadsetStatus(in);
+        check(unavailable.status == VrStatusKind::RuntimeUnverified && unavailable.openXrResult == -51 &&
+                  unavailable.mismatchRuntimeName == L"WiVRn" &&
+                  evaluateVrLaunchPreflight(unavailable) == VrPreflightWarning::None,
+              "a visible WiVRn service does not imply standby when the Proton bridge cannot open its runtime");
+        const auto refreshed = mergeStaticRefreshWithLive(r, unavailable, 5000);
+        check(refreshed.status == VrStatusKind::RuntimeUnverified && refreshed.mismatchRuntimeName == L"WiVRn",
+              "a static refresh keeps the live runtime failure while its evidence is recent");
+        check(mergeStaticRefreshWithLive(r, refreshed, 30000).status == VrStatusKind::HeadsetUnverified,
+              "the bridge's live runtime failure expires under Proton");
+    }
+    {
+        VrProbeInputs in;
+        in.underWine = true;
+        in.runtimeSource = EffectiveRuntimeSource::Registry;
+        in.activeRuntimePath = L"C:\\openxr\\wineopenxr64.json";
+        in.activeManifest = {true, in.activeRuntimePath, L"", L"C:\\windows\\system32\\wineopenxr.dll", true, true};
+        in.runningProcesses = {"wivrn-server"};
+        const VrHeadsetReport r = resolveVrHeadsetStatus(in);
+        check(r.status == VrStatusKind::RuntimeUnverified && !r.runtimeMismatch && !r.hasLiveResult &&
+                  r.mismatchRuntimeName == L"WiVRn" && evaluateVrLaunchPreflight(r) == VrPreflightWarning::None,
+              "a running WiVRn host with an unidentified Proton bridge is informational and leaves Play VR available");
+    }
+    // XR_ERROR_INSTANCE_LOST (-13) on xrCreateInstance resolves to Standby when service is up, RuntimeInactive when off.
+    {
+        VrProbeInputs in;
+        in.underWine = true;
+        in.activeRuntimePath = L"/usr/share/openxr/1/openxr_wivrn.json";
+        in.activeManifest = {true, in.activeRuntimePath, L"WiVRn", L"/usr/lib/libopenxr_wivrn.so", true, true};
+        in.runningProcesses = {"wivrn-ipc"};
+        in.liveProbe = {true, true, false, false, false, -13, L"", L"", L""};
+        const VrHeadsetReport up = resolveVrHeadsetStatus(in);
+        check(up.status == VrStatusKind::Standby && up.openXrResult == -13,
+              "XR_ERROR_INSTANCE_LOST while WiVRn service is active resolves to Standby");
+        in.runningProcesses.clear();
+        const VrHeadsetReport down = resolveVrHeadsetStatus(in);
+        check(down.status == VrStatusKind::RuntimeInactive && down.openXrResult == -13,
+              "XR_ERROR_INSTANCE_LOST when WiVRn service is inactive resolves to RuntimeInactive");
+
+        // XR_ERROR_INSTANCE_LOST (-13) after xrCreateInstance (on xrGetSystem) also resolves cleanly, not Error.
+        in.runningProcesses = {"wivrn-ipc"};
+        in.liveProbe = {true, true, false, true, false, -13, L"Monado(XRT)", L"25.0.0", L""};
+        const VrHeadsetReport getSysLostUp = resolveVrHeadsetStatus(in);
+        check(getSysLostUp.status == VrStatusKind::Standby && getSysLostUp.openXrResult == -13,
+              "XR_ERROR_INSTANCE_LOST from xrGetSystem resolves to Standby when service is up");
+        in.runningProcesses.clear();
+        const VrHeadsetReport getSysLostDown = resolveVrHeadsetStatus(in);
+        check(getSysLostDown.status == VrStatusKind::RuntimeInactive && getSysLostDown.openXrResult == -13,
+              "XR_ERROR_INSTANCE_LOST from xrGetSystem resolves to RuntimeInactive when service is off under Wine");
+
+        // On native Windows (not under Wine), XR_ERROR_INSTANCE_LOST (-13) indicates a runtime fault (Error).
+        VrProbeInputs winLost;
+        winLost.underWine = false;
+        winLost.activeRuntimePath = L"C:\\SteamVR\\steamxr_win64.json";
+        winLost.activeManifest = {true, winLost.activeRuntimePath, L"SteamVR/OpenXR", L"C:\\SteamVR\\steamxr.dll",
+                                  true, true};
+        winLost.runningProcesses = {"vrserver.exe"};
+        winLost.liveProbe = {true, true, false, false, false, -13, L"", L"", L""};
+        check(resolveVrHeadsetStatus(winLost).status == VrStatusKind::Error,
+              "XR_ERROR_INSTANCE_LOST on xrCreateInstance resolves to Error on native Windows");
+        winLost.liveProbe = {true, true, false, true, false, -13, L"SteamVR/OpenXR", L"2.8.4", L""};
+        check(resolveVrHeadsetStatus(winLost).status == VrStatusKind::Error,
+              "XR_ERROR_INSTANCE_LOST on xrGetSystem resolves to Error on native Windows");
+    }
+
+    // 6. Theme mode state round-trip (system / dark / light) and launcher.ini persistence.
+    {
+        ui::setThemeMode(ui::ThemeMode::Dark);
+        check(ui::theme().dark && ui::themeMode() == ui::ThemeMode::Dark, "ThemeMode::Dark forces dark palette");
+        ui::setThemeMode(ui::ThemeMode::Light);
+        check(!ui::theme().dark && ui::themeMode() == ui::ThemeMode::Light, "ThemeMode::Light forces light palette");
+        ui::setThemeMode(ui::ThemeMode::System);
+        check(ui::themeMode() == ui::ThemeMode::System, "ThemeMode::System restores system-following mode");
+
+        const std::wstring themeBase = fresh("vr-theme-persist");
+        const std::wstring iniPath = P(themeBase, L"launcher.ini");
+        std::string terr;
+        {
+            LauncherState st;
+            st.load(iniPath, nullptr);
+            check(st.theme().empty(), "fresh launcher.ini defaults to follow Windows (empty theme)");
+            st.setTheme("dark");
+            check(st.save(&terr), "saves theme=dark: " + terr);
+        }
+        {
+            LauncherState st;
+            st.load(iniPath, nullptr);
+            check(st.theme() == "dark", "theme=dark persists across reload");
+            st.setTheme("light");
+            check(st.save(&terr), "saves theme=light: " + terr);
+        }
+        {
+            LauncherState st;
+            st.load(iniPath, nullptr);
+            check(st.theme() == "light", "theme=light persists across reload");
+            st.setTheme(std::string());
+            check(st.save(&terr), "clears theme back to follow Windows: " + terr);
+            check(readAll(iniPath).find("theme") == std::string::npos,
+                  "returning to follow Windows removes theme= instead of writing an empty line");
+        }
+        {
+            writeAll(iniPath, "theme = neon\r\n");
+            LauncherState st;
+            st.load(iniPath, nullptr);
+            check(st.theme().empty(), "unknown theme value in launcher.ini falls back to follow Windows");
+        }
+    }
+
+    // 7. Runtime selection via EDVR's own native_local_config.h parser:
+    //    system mode, explicit path, invalid file rejected by EDVR, and XR_RUNTIME_JSON disagreeing.
+    {
+        const std::wstring cfgBase = fresh("vr-local-openxr-cfg");
+        const std::wstring sysPath = P(cfgBase, L"sys.ini");
+        const std::wstring expPath = P(cfgBase, L"explicit.ini");
+        const std::wstring badPath = P(cfgBase, L"invalid.ini");
+        writeAll(sysPath,
+                 "[openxr]\r\n"
+                 "version=1\r\n"
+                 "loader=C:\\Game\\Openvr\\win64\\openxr_loader.dll\r\n"
+                 "graphics=C:\\Game\\d3d11.dll\r\n"
+                 "runtime=system\r\n"
+                 "separate_device=1\r\n");
+        writeAll(expPath,
+                 "[openxr]\r\n"
+                 "version=1\r\n"
+                 "loader=C:\\Game\\Openvr\\win64\\openxr_loader.dll\r\n"
+                 "graphics=C:\\Game\\d3d11.dll\r\n"
+                 "runtime=C:\\XR\\vdxr_win64.json\r\n"
+                 "separate_device=1\r\n");
+        // Stray unknown key: native_local_config.h rejects the whole file.
+        writeAll(badPath,
+                 "[openxr]\r\n"
+                 "version=1\r\n"
+                 "loader=C:\\Game\\Openvr\\win64\\openxr_loader.dll\r\n"
+                 "graphics=C:\\Game\\d3d11.dll\r\n"
+                 "runtime=system\r\n"
+                 "separate_device=1\r\n"
+                 "stray_key=1\r\n");
+
+        edvr::openxr::LocalConfig sysCfg;
+        const auto sysRes = edvr::openxr::readLocalConfig(sysPath, sysCfg);
+        check(sysRes == edvr::openxr::LocalConfigResult::Ready &&
+                  edvr::openxr::localConfigUsesSystemRuntime(sysCfg.runtime),
+              "native_local_config.h parses runtime=system as Ready");
+        const EffectiveRuntimeSelection selSys = resolveEffectiveOpenXrRuntime(
+            sysRes, sysCfg, L"", L"C:\\SteamVR\\steamxr_win64.json", false);
+        check(selSys.source == EffectiveRuntimeSource::Registry &&
+                  selSys.activeRuntimePath == L"C:\\SteamVR\\steamxr_win64.json" &&
+                  selSys.childEnvAction == ChildXrEnvAction::Inherit && !selSys.envDisagreesWithLocal,
+              "system mode without env selects registry ActiveRuntime");
+        // System mode WITH a disagreeing XR_RUNTIME_JSON: Elite clears XR_RUNTIME_JSON, so child must clear it too!
+        const EffectiveRuntimeSelection selSysEnv = resolveEffectiveOpenXrRuntime(
+            sysRes, sysCfg, L"C:\\Other\\vdxr.json", L"C:\\SteamVR\\steamxr_win64.json", false);
+        check(selSysEnv.source == EffectiveRuntimeSource::Registry &&
+                  selSysEnv.activeRuntimePath == L"C:\\SteamVR\\steamxr_win64.json" &&
+                  selSysEnv.envDisagreesWithLocal &&
+                  selSysEnv.childEnvAction == ChildXrEnvAction::ClearXrRuntimeJson,
+              "system mode with disagreeing XR_RUNTIME_JSON uses registry and clears XR_RUNTIME_JSON for probe child");
+
+        // Under Wine/Proton with wineopenxr64.json in registry and a Linux POSIX XR_RUNTIME_JSON,
+        // keep XR_RUNTIME_JSON inherited so wineopenxr can forward to the Linux host runtime (WiVRn/Monado).
+        const EffectiveRuntimeSelection selWineBridge = resolveEffectiveOpenXrRuntime(
+            sysRes, sysCfg, L"/usr/share/openxr/1/openxr_wivrn.json",
+            L"C:\\windows\\system32\\wineopenxr64.json", true);
+        check(selWineBridge.source == EffectiveRuntimeSource::Registry &&
+                  selWineBridge.childEnvAction == ChildXrEnvAction::Inherit &&
+                  !selWineBridge.envDisagreesWithLocal,
+              "Wine wineopenxr64.json with POSIX XR_RUNTIME_JSON inherits XR_RUNTIME_JSON for host runtime");
+
+        // Under Wine in system mode with NO Windows registry ActiveRuntime, a POSIX XR_RUNTIME_JSON
+        // must NOT be promoted to an active Windows runtime (otherwise it masks NoRuntime, #261).
+        const EffectiveRuntimeSelection selWineNoReg = resolveEffectiveOpenXrRuntime(
+            sysRes, sysCfg, L"/usr/share/openxr/1/openxr_wivrn.json", L"", true);
+        check(selWineNoReg.source == EffectiveRuntimeSource::None && selWineNoReg.activeRuntimePath.empty(),
+              "Wine system mode with empty registry does not promote POSIX XR_RUNTIME_JSON to active runtime");
+
+        // envDisagreesWithLocal propagates into VrHeadsetReport and formatVrEnvironmentSnapshot.
+        VrProbeInputs disIn;
+        disIn.runtimeSource = EffectiveRuntimeSource::Registry;
+        disIn.activeRuntimePath = L"C:\\SteamVR\\steamxr_win64.json";
+        disIn.activeManifest = {true, disIn.activeRuntimePath, L"SteamVR/OpenXR", L"C:\\SteamVR\\steamxr.dll",
+                                true, true};
+        disIn.envDisagreesWithLocal = true;
+        const VrHeadsetReport disRep = resolveVrHeadsetStatus(disIn);
+        check(disRep.envDisagreesWithLocal &&
+                  formatVrEnvironmentSnapshot(disRep).find("env_disagrees_with_local: yes") != std::string::npos,
+              "env_disagrees_with_local propagates to report and VR environment snapshot");
+
+        edvr::openxr::LocalConfig expCfg;
+        const auto expRes = edvr::openxr::readLocalConfig(expPath, expCfg);
+        check(expRes == edvr::openxr::LocalConfigResult::Ready &&
+                  expCfg.runtime == L"C:\\XR\\vdxr_win64.json",
+              "native_local_config.h parses explicit runtime path as Ready");
+        // Explicit path without XR_RUNTIME_JSON: passes XR_RUNTIME_JSON=<explicit> to child probe!
+        const EffectiveRuntimeSelection selExp = resolveEffectiveOpenXrRuntime(
+            expRes, expCfg, L"", L"C:\\SteamVR\\steamxr_win64.json", false);
+        check(selExp.source == EffectiveRuntimeSource::LocalExplicit &&
+                  selExp.activeRuntimePath == L"C:\\XR\\vdxr_win64.json" &&
+                  selExp.childEnvAction == ChildXrEnvAction::SetXrRuntimeJson &&
+                  selExp.childEnvRuntimePath == L"C:\\XR\\vdxr_win64.json",
+              "explicit path mode without env selects explicit manifest and sets XR_RUNTIME_JSON for probe child");
+        // Explicit path WITH a disagreeing XR_RUNTIME_JSON: ScopedRuntimeManifest keeps env var.
+        const EffectiveRuntimeSelection selExpEnv = resolveEffectiveOpenXrRuntime(
+            expRes, expCfg, L"C:\\Env\\oculus.json", L"C:\\SteamVR\\steamxr_win64.json", false);
+        check(selExpEnv.source == EffectiveRuntimeSource::EnvVar &&
+                  selExpEnv.activeRuntimePath == L"C:\\Env\\oculus.json" &&
+                  selExpEnv.activeRuntimeFromEnv && selExpEnv.envDisagreesWithLocal &&
+                  selExpEnv.childEnvAction == ChildXrEnvAction::Inherit,
+              "explicit path mode with disagreeing XR_RUNTIME_JSON follows env override matching ScopedRuntimeManifest");
+
+        // Absent edup_openxr.ini uses EDVR's packaged default (system mode, native_module.cpp:381-389):
+        // prefers Windows registry ActiveRuntime and clears any disagreeing XR_RUNTIME_JSON.
+        edvr::openxr::LocalConfig emptyCfg;
+        const EffectiveRuntimeSelection selAbsent = resolveEffectiveOpenXrRuntime(
+            edvr::openxr::LocalConfigResult::Absent, emptyCfg, L"C:\\Other\\vdxr.json",
+            L"C:\\SteamVR\\steamxr_win64.json", false);
+        check(selAbsent.source == EffectiveRuntimeSource::Registry &&
+                  selAbsent.activeRuntimePath == L"C:\\SteamVR\\steamxr_win64.json" &&
+                  selAbsent.envDisagreesWithLocal &&
+                  selAbsent.childEnvAction == ChildXrEnvAction::ClearXrRuntimeJson,
+              "absent edup_openxr.ini matches packaged system default (registry wins, clears XR_RUNTIME_JSON)");
+
+        // Stray key rejected by EDVR's native_local_config.h must NOT report Ready, and DOES trigger preflight warning.
+        edvr::openxr::LocalConfig badCfg;
+        const auto badRes = edvr::openxr::readLocalConfig(badPath, badCfg);
+        check(badRes == edvr::openxr::LocalConfigResult::Invalid,
+              "native_local_config.h rejects edup_openxr.ini with stray key");
+        const EffectiveRuntimeSelection selBad = resolveEffectiveOpenXrRuntime(
+            badRes, badCfg, L"", L"C:\\SteamVR\\steamxr_win64.json", false);
+        check(selBad.localConfigInvalid && selBad.source == EffectiveRuntimeSource::LocalConfigInvalid,
+              "invalid edup_openxr.ini flags localConfigInvalid instead of falling back to registry");
+        VrProbeInputs badIn;
+        badIn.localConfigInvalid = true;
+        badIn.runtimeSource = EffectiveRuntimeSource::LocalConfigInvalid;
+        const VrHeadsetReport badRep = resolveVrHeadsetStatus(badIn);
+        check(badRep.status == VrStatusKind::Error && badRep.localConfigInvalid &&
+                  evaluateVrLaunchPreflight(badRep) == VrPreflightWarning::InvalidLocalConfig &&
+                  formatVrEnvironmentSnapshot(badRep).find("preflight_warning: invalid_local_config") !=
+                      std::string::npos,
+              "invalid edup_openxr.ini resolves to Error in card and triggers InvalidLocalConfig preflight warning");
+    }
+
+    // 8. Probe scheduling policy: never live while playing/gameRunning/elevated/after timeout;
+    //    explicit triggers still run static-only while Elite runs so install switching never sticks on Checking.
+    {
+        const VrProbeDecision playOpen =
+            decideVrProbe(VrProbeTrigger::PlayTabOpened, true, false, true, false, false, false);
+        const VrProbeDecision playSwitch =
+            decideVrProbe(VrProbeTrigger::InstallSelected, true, false, true, false, false, false);
+        const VrProbeDecision playRefresh =
+            decideVrProbe(VrProbeTrigger::ManualRefresh, true, false, true, false, false, false);
+        check(playOpen.shouldRun && !playOpen.allowLiveProbe &&
+                  playSwitch.shouldRun && !playSwitch.allowLiveProbe &&
+                  playRefresh.shouldRun && !playRefresh.allowLiveProbe,
+              "explicit triggers run static-only while Elite is playing so switching installs never sticks on Checking");
+        check(!decideVrProbe(VrProbeTrigger::PeriodicTimer, true, false, true, false, false, false).shouldRun &&
+                  !decideVrProbe(VrProbeTrigger::PeriodicTimer, true, false, false, true, false, false).shouldRun,
+              "periodic 5 s timer does not run while Elite is playing or running");
+        const VrProbeDecision runningSwitch =
+            decideVrProbe(VrProbeTrigger::InstallSelected, true, false, false, true, false, false);
+        check(runningSwitch.shouldRun && !runningSwitch.allowLiveProbe,
+              "InstallSelected while gameRunning is true runs static-only without live OpenXR probe");
+        const VrProbeDecision timerDec =
+            decideVrProbe(VrProbeTrigger::PeriodicTimer, true, false, false, false, false, false);
+        check(timerDec.shouldRun && !timerDec.allowLiveProbe,
+              "periodic 5 s timer runs static-only and never invokes live OpenXR probe");
+        check(!decideVrProbe(VrProbeTrigger::PeriodicTimer, true, true, false, false, false, false).shouldRun &&
+                  !decideVrProbe(VrProbeTrigger::PeriodicTimer, false, false, false, false, false, false).shouldRun,
+              "periodic timer skips when minimized or off Play tab");
+        const VrProbeDecision openDec =
+            decideVrProbe(VrProbeTrigger::PlayTabOpened, true, false, false, false, false, false);
+        check(openDec.shouldRun && openDec.allowLiveProbe,
+              "PlayTabOpened runs live probe when unelevated, idle, and not timed out");
+        const VrProbeDecision elevDec =
+            decideVrProbe(VrProbeTrigger::ManualRefresh, true, false, false, false, true, false);
+        check(elevDec.shouldRun && !elevDec.allowLiveProbe,
+              "elevated launcher never runs live OpenXR probe even on Refresh");
+        const VrProbeDecision afterTimeoutDec =
+            decideVrProbe(VrProbeTrigger::ManualRefresh, true, false, false, false, false, true);
+        check(afterTimeoutDec.shouldRun && !afterTimeoutDec.allowLiveProbe,
+              "after one live probe timeout, further live probes are disabled for the session");
+    }
+
+    // 8b. Carrying live probe fields forward across static refreshes (5 s timer must not wipe Ready or timeout).
+    {
+        VrProbeInputs liveIn;
+        liveIn.runtimeSource = EffectiveRuntimeSource::Registry;
+        liveIn.activeRuntimePath = L"C:\\VirtualDesktop\\vdxr_win64.json";
+        liveIn.activeManifest = {true, liveIn.activeRuntimePath, L"Virtual Desktop XR", L"C:\\VirtualDesktop\\vdxr.dll",
+                                 true, true};
+        liveIn.runningProcesses = {"virtualdesktop.streamer.exe"};
+        liveIn.liveProbe = {true, true, false, true, true, 0, L"Virtual Desktop XR", L"1.0.29", L"Oculus Quest 3"};
+        const VrHeadsetReport liveReady = resolveVrHeadsetStatus(liveIn);
+
+        // Static refresh while service is still running preserves Ready, headset name, and runtime version.
+        VrProbeInputs staticStillUp = liveIn;
+        staticStillUp.liveProbe = {};
+        const VrHeadsetReport mergedUp =
+            mergeStaticRefreshWithLive(resolveVrHeadsetStatus(staticStillUp), liveReady, 5000);
+        check(mergedUp.status == VrStatusKind::Ready && mergedUp.hasLiveResult &&
+                  mergedUp.headsetName == L"Meta Quest 3" && !mergedUp.headsetFromUsb &&
+                  mergedUp.runtimeDisplayName == L"Virtual Desktop (VDXR)" && mergedUp.runtimeVersion == L"1.0.29",
+              "static refresh while service stays up preserves Ready, headset name, and runtime version");
+
+        const VrHeadsetReport windowsAfterInterval =
+            mergeStaticRefreshWithLive(resolveVrHeadsetStatus(staticStillUp), mergedUp, 30000);
+        check(windowsAfterInterval.status == VrStatusKind::Ready && windowsAfterInterval.hasLiveResult &&
+                  windowsAfterInterval.headsetName == L"Meta Quest 3",
+              "native Windows keeps a verified headset while its runtime stays active");
+
+        // Static refresh after user closes VR runtime drops cleanly to RuntimeInactive.
+        VrProbeInputs staticClosed = staticStillUp;
+        staticClosed.runningProcesses.clear();
+        const VrHeadsetReport mergedDown =
+            mergeStaticRefreshWithLive(resolveVrHeadsetStatus(staticClosed), liveReady, 5000);
+        check(mergedDown.status == VrStatusKind::RuntimeInactive && !mergedDown.hasLiveResult &&
+                  mergedDown.headsetName.empty(),
+              "static refresh after VR service stops drops Ready to RuntimeInactive");
+
+        // Static refresh after active OpenXR runtime switches resets old live fields.
+        VrProbeInputs staticSwitched = staticStillUp;
+        staticSwitched.activeRuntimePath = L"C:\\SteamVR\\steamxr_win64.json";
+        staticSwitched.activeManifest = {true, staticSwitched.activeRuntimePath, L"SteamVR/OpenXR",
+                                         L"C:\\SteamVR\\steamxr.dll", true, true};
+        staticSwitched.runningProcesses = {"vrserver.exe"};
+        const VrHeadsetReport mergedSwitch =
+            mergeStaticRefreshWithLive(resolveVrHeadsetStatus(staticSwitched), liveReady, 5000);
+        check(mergedSwitch.status == VrStatusKind::Standby && !mergedSwitch.hasLiveResult &&
+                  mergedSwitch.runtimeDisplayName == L"SteamVR",
+              "static refresh discards old live fields when active runtime path changes");
+
+        // A latched live probe timeout survives static refreshes while the service stays up.
+        VrProbeInputs timeoutIn = liveIn;
+        timeoutIn.liveProbe = {true, true, true, false, false, -997, L"", L"", L""};
+        const VrHeadsetReport liveTimedOut = resolveVrHeadsetStatus(timeoutIn);
+        const VrHeadsetReport mergedTimeout =
+            mergeStaticRefreshWithLive(resolveVrHeadsetStatus(staticStillUp), liveTimedOut, 5000);
+        check(mergedTimeout.status == VrStatusKind::Error && mergedTimeout.liveProbeTimedOut &&
+                  mergedTimeout.hasLiveResult && mergedTimeout.openXrResult == -997,
+              "static refresh preserves a latched live probe timeout");
+
+        // ...and is dropped once the runtime's service stops.
+        const VrHeadsetReport timeoutClosed =
+            mergeStaticRefreshWithLive(resolveVrHeadsetStatus(staticClosed), liveTimedOut, 5000);
+        check(timeoutClosed.status == VrStatusKind::RuntimeInactive && !timeoutClosed.liveProbeTimedOut &&
+                  !timeoutClosed.hasLiveResult,
+              "static refresh drops a live probe timeout once the VR service stops");
+
+        // Under Wine with XR_RUNTIME_JSON pointing to WiVRn (non-SteamVR), static refresh with
+        // PID-namespaced empty process list still preserves Ready instead of dropping to RuntimeInactive.
+        VrProbeInputs wineWivrn;
+        wineWivrn.underWine = true;
+        wineWivrn.activeRuntimeFromEnv = true;
+        wineWivrn.runtimeSource = EffectiveRuntimeSource::EnvVar;
+        wineWivrn.activeRuntimePath = L"/usr/share/openxr/1/openxr_wivrn.json";
+        wineWivrn.activeManifest = {true, wineWivrn.activeRuntimePath, L"WiVRn", L"/usr/lib/libopenxr_wivrn.so",
+                                    true, true};
+        wineWivrn.liveProbe = {true, true, false, true, true, 0, L"Monado(XRT)", L"25.0.0", L"Oculus Quest 3"};
+        const VrHeadsetReport wineReady = resolveVrHeadsetStatus(wineWivrn);
+        VrProbeInputs wineStatic = wineWivrn;
+        wineStatic.liveProbe = {};
+        const VrHeadsetReport wineMerged =
+            mergeStaticRefreshWithLive(resolveVrHeadsetStatus(wineStatic), wineReady, 5000);
+        check(wineMerged.status == VrStatusKind::Ready && wineMerged.activePlatform == VrPlatform::Wivrn &&
+                  wineMerged.headsetName == L"Meta Quest 3",
+              "Wine XR_RUNTIME_JSON WiVRn preserves Ready across static refresh even when /proc is hidden");
+
+        // If the active runtime JSON becomes unparseable (fresh static Error), mergeStaticRefreshWithLive
+        // must NOT mask it with a stale cached Ready under Wine + XR_RUNTIME_JSON.
+        VrProbeInputs wineCorrupt = wineStatic;
+        wineCorrupt.activeManifest.valid = false;
+        const VrHeadsetReport wineCorruptMerged =
+            mergeStaticRefreshWithLive(resolveVrHeadsetStatus(wineCorrupt), wineReady, 5000);
+        check(wineCorruptMerged.status == VrStatusKind::Error && !wineCorruptMerged.hasLiveResult,
+              "mergeStaticRefreshWithLive does not mask fresh static Error (corrupt JSON) with stale Ready");
+
+        // A newly started runtime invalidates the previous inactive result.
+        VrProbeInputs liveDownIn = liveIn;
+        liveDownIn.runningProcesses.clear();
+        liveDownIn.liveProbe = {true, true, false, false, false, -51, L"", L"", L""};
+        const VrHeadsetReport liveDown = resolveVrHeadsetStatus(liveDownIn);
+        const VrHeadsetReport freshStarted =
+            mergeStaticRefreshWithLive(resolveVrHeadsetStatus(staticStillUp), liveDown, 5000);
+        check(freshStarted.status == VrStatusKind::Standby && !freshStarted.hasLiveResult,
+              "starting the VR service clears a prior inactive result without verifying the headset");
+
+        VrProbeInputs bridgeWivrn = wineWivrn;
+        bridgeWivrn.activeRuntimeFromEnv = false;
+        bridgeWivrn.runtimeSource = EffectiveRuntimeSource::Registry;
+        bridgeWivrn.activeRuntimePath = L"C:\\windows\\system32\\wineopenxr64.json";
+        bridgeWivrn.activeManifest = {true, bridgeWivrn.activeRuntimePath, L"", L"wineopenxr.dll", true, true};
+        bridgeWivrn.linuxHostManifest = parseOpenXrRuntimeJson(
+            R"({"runtime":{"name":"WiVRn","library_path":"/usr/lib/libopenxr_wivrn.so"}})",
+            L"Z:\\home\\pilot\\.config\\openxr\\1\\active_runtime.json");
+        bridgeWivrn.runningProcesses = {"wivrn-ipc"};
+        const VrHeadsetReport bridgeReady = resolveVrHeadsetStatus(bridgeWivrn);
+
+        bridgeWivrn.liveProbe = {};
+        const VrHeadsetReport freshWivrn = resolveVrHeadsetStatus(bridgeWivrn);
+        const VrHeadsetReport mergedWivrn = mergeStaticRefreshWithLive(freshWivrn, bridgeReady, 29999);
+        check(mergedWivrn.status == VrStatusKind::Ready && mergedWivrn.headsetName == L"Meta Quest 3",
+              "static refresh keeps a recent live headset response for the same Proton native manifest");
+
+        const VrHeadsetReport expired =
+            mergeStaticRefreshWithLive(freshWivrn, mergedWivrn, 30000);
+        check(formatVrEnvironmentSnapshot(expired).find("status: headset_unverified\r\n") != std::string::npos &&
+                  !expired.hasLiveResult && expired.headsetName.empty() && expired.runtimeVersion.empty(),
+              "Wine/Proton expires old headset evidence while the runtime's service remains active");
+        const VrHeadsetReport stillUnverified = mergeStaticRefreshWithLive(freshWivrn, expired, 35000);
+        check(stillUnverified.status == VrStatusKind::HeadsetUnverified && !stillUnverified.hasLiveResult,
+              "later static polls keep the Wine/Proton headset unverified until it is probed again");
+
+        VrProbeInputs bridgeMonado = bridgeWivrn;
+        bridgeMonado.linuxHostManifest = parseOpenXrRuntimeJson(
+            R"({"runtime":{"name":"Monado","library_path":"/usr/lib/libopenxr_monado.so"}})",
+            bridgeWivrn.linuxHostManifest.jsonPath);
+        bridgeMonado.runningProcesses = {"monado-ipc"};
+        const VrHeadsetReport freshMonado = resolveVrHeadsetStatus(bridgeMonado);
+        const VrHeadsetReport mergedMonado = mergeStaticRefreshWithLive(freshMonado, bridgeReady, 5000);
+        check(mergedMonado.status == VrStatusKind::HeadsetUnverified && mergedMonado.activePlatform == VrPlatform::Monado &&
+                  !mergedMonado.hasLiveResult && mergedMonado.headsetName.empty(),
+              "switching the native runtime behind the same Proton manifest paths drops the old headset");
+
+        VrProbeInputs updatedWivrn = bridgeWivrn;
+        updatedWivrn.linuxHostManifest = parseOpenXrRuntimeJson(
+            R"({"runtime":{"name":"WiVRn","library_path":"/app/lib/libopenxr_wivrn.so"}})",
+            bridgeWivrn.linuxHostManifest.jsonPath);
+        const VrHeadsetReport switchedLibrary =
+            mergeStaticRefreshWithLive(resolveVrHeadsetStatus(updatedWivrn), bridgeReady, 5000);
+        check(switchedLibrary.status == VrStatusKind::HeadsetUnverified && !switchedLibrary.hasLiveResult,
+              "changing the native library behind one Proton manifest drops the live result even for the same platform");
+
+        VrProbeInputs bridgeUnverified = bridgeWivrn;
+        bridgeUnverified.linuxHostManifest = {};
+        bridgeUnverified.liveProbe = {true, true, false, false, false, -51, L"", L"", L""};
+        const VrHeadsetReport freshBridge =
+            mergeStaticRefreshWithLive(freshMonado, resolveVrHeadsetStatus(bridgeUnverified), 5000);
+        check(freshBridge.status == VrStatusKind::HeadsetUnverified && !freshBridge.hasLiveResult,
+              "identifying the runtime clears a prior unverified bridge result without verifying the headset");
+    }
+
+    // 9. Signed-manifest loader verification + real runOpenXrProbeHelper + out-of-process probe runner.
+    {
+        // 9a. Timeout kill, stdout parsing, and child XR_RUNTIME_JSON env override/clear.
+        const ULONGLONG t0 = GetTickCount64();
+        const OpenXrLiveProbe slowRes = runOpenXrProbeSubprocess(
+            g_self, L"\"" + g_self + L"\" --test-slow-probe", ChildXrEnvAction::Inherit, L"", 150);
+        const ULONGLONG elapsed = GetTickCount64() - t0;
+        check(slowRes.attempted && slowRes.timedOut && slowRes.resultCode == -997 && elapsed < 3000,
+              "out-of-process live probe kills stalled child on timeout and sets timedOut=true");
+
+        SetEnvironmentVariableW(L"XR_RUNTIME_JSON", L"C:\\Parent\\stale.json");
+        const OpenXrLiveProbe setEnvRes = runOpenXrProbeSubprocess(
+            g_self, L"\"" + g_self + L"\" --test-ok-probe", ChildXrEnvAction::SetXrRuntimeJson,
+            L"C:\\Explicit\\vdxr.json", 3000);
+        check(setEnvRes.attempted && setEnvRes.loaderFound && setEnvRes.instanceCreated &&
+                  setEnvRes.headsetPresent && setEnvRes.runtimeName == L"SteamVR/OpenXR" &&
+                  setEnvRes.runtimeVersion == L"2.8.4" &&
+                  setEnvRes.systemName == L"C:\\Explicit\\vdxr.json",
+              "out-of-process probe parses stdout and passes SetXrRuntimeJson override to child");
+
+        const OpenXrLiveProbe clearEnvRes = runOpenXrProbeSubprocess(
+            g_self, L"\"" + g_self + L"\" --test-ok-probe", ChildXrEnvAction::ClearXrRuntimeJson, L"", 3000);
+        SetEnvironmentVariableW(L"XR_RUNTIME_JSON", nullptr);
+        check(clearEnvRes.attempted && clearEnvRes.instanceCreated && clearEnvRes.systemName == L"(unset)",
+              "out-of-process probe clears inherited XR_RUNTIME_JSON in system mode");
+
+        // Environment block builder sorts strictly by variable name (prefix before prefix(x86)).
+        SetEnvironmentVariableW(L"EDUP_SORT_TEST", L"1");
+        SetEnvironmentVariableW(L"EDUP_SORT_TEST(x86)", L"2");
+        {
+            bool envOk = false;
+            const std::vector<wchar_t> blk =
+                buildChildEnvironment(ChildXrEnvAction::SetXrRuntimeJson, L"C:\\Explicit\\vdxr.json", &envOk);
+            int idxPlain = -1;
+            int idxX86 = -1;
+            bool sorted = envOk && blk.size() >= 2 && blk.back() == L'\0';
+            bool sawSetXr = false;
+            std::wstring prevName;
+            int idx = 0;
+            for (size_t pos = 0; pos < blk.size() && blk[pos] != L'\0'; ++idx) {
+                const std::wstring entry(&blk[pos]);
+                pos += entry.size() + 1;
+                const size_t eq = entry.find(L'=', entry[0] == L'=' ? 1 : 0);
+                const std::wstring name = eq == std::wstring::npos ? entry : entry.substr(0, eq);
+                if (idx > 0 && CompareStringOrdinal(prevName.c_str(), static_cast<int>(prevName.size()), name.c_str(),
+                                                    static_cast<int>(name.size()), TRUE) == CSTR_GREATER_THAN) {
+                    sorted = false;
+                }
+                if (_wcsicmp(name.c_str(), L"EDUP_SORT_TEST") == 0) idxPlain = idx;
+                if (_wcsicmp(name.c_str(), L"EDUP_SORT_TEST(x86)") == 0) idxX86 = idx;
+                if (entry == L"XR_RUNTIME_JSON=C:\\Explicit\\vdxr.json") sawSetXr = true;
+                prevName = name;
+            }
+            check(sorted && sawSetXr && idxPlain >= 0 && idxX86 > idxPlain,
+                  "buildChildEnvironment sorts Unicode env block by name only (prefix before prefix(x86))");
+        }
+        SetEnvironmentVariableW(L"EDUP_SORT_TEST", nullptr);
+        SetEnvironmentVariableW(L"EDUP_SORT_TEST(x86)", nullptr);
+
+        // Abnormal child exit (crash before writing marker) surfaces as loaderFound=true, resultCode=-999 -> Error.
+        const OpenXrLiveProbe crashRes = runOpenXrProbeSubprocess(
+            g_self, L"\"" + g_self + L"\" --test-crash-probe", ChildXrEnvAction::Inherit, L"", 3000);
+        VrProbeInputs crashIn;
+        crashIn.activeRuntimePath = L"C:\\SteamVR\\steamxr_win64.json";
+        crashIn.activeManifest = {true, crashIn.activeRuntimePath, L"SteamVR/OpenXR", L"C:\\SteamVR\\steamxr.dll",
+                                  true, true};
+        crashIn.runningProcesses = {"vrserver.exe"};
+        crashIn.liveProbe = crashRes;
+        const VrHeadsetReport crashRep = resolveVrHeadsetStatus(crashIn);
+        check(crashRes.attempted && crashRes.loaderFound && crashRes.resultCode == -999 &&
+                  crashRep.status == VrStatusKind::Error && crashRep.hasLiveResult && crashRep.openXrResult == -999,
+              "abnormal probe child crash reports loaderFound=true and resultCode=-999 as Error");
+
+        // 9b. Real runOpenXrProbeHelper + resolveSignedOpenXrLoader against signed relOpenXr + fake openxr_loader.dll.
+        const std::wstring oxrBase = fresh("vr-signed-probe-helper");
+        const LauncherRoots oxrRoots = launcherRoots(oxrBase);
+        const std::wstring oxrGame = P(oxrBase, L"Game");
+        createDirectories(oxrRoots.launcherDir());
+        createDirectories(oxrRoots.cacheDir());
+        createDirectories(P(oxrRoots.launcherDir(), L"manifests"));
+        createDirectories(P(oxrGame, L"Openvr\\win64"));
+
+        // Empty root (no adopted manifest): helper refuses to load anything.
+        {
+            const std::wstring cmd = L"\"" + g_self + L"\" --test-probe-helper \"" + oxrBase + L"\" \"" +
+                                     oxrGame + L"\" " + widenUtf8(g_testKey);
+            const OpenXrLiveProbe noMan =
+                runOpenXrProbeSubprocess(g_self, cmd, ChildXrEnvAction::Inherit, L"", 3000);
+            check(noMan.attempted && !noMan.loaderFound && !noMan.instanceCreated,
+                  "runOpenXrProbeHelper loads nothing when no signed manifest is adopted");
+        }
+
+        // Adopt signed relOpenXr manifest + copy fake openxr_loader.dll into game dir.
+        const Rel relOxr = loadRel("relOpenXr");
+        const std::string manifestSha = sha256Bytes(relOxr.manifestBytes.data(), relOxr.manifestBytes.size());
+        writeAll(P(P(oxrRoots.launcherDir(), L"manifests"), widenUtf8(manifestSha) + L".json"), relOxr.manifestBytes);
+        writeAll(P(P(oxrRoots.launcherDir(), L"manifests"), widenUtf8(manifestSha) + L".sig"), relOxr.sigText);
+        {
+            LauncherState st;
+            st.load(P(oxrRoots.launcherDir(), L"launcher.ini"), nullptr);
+            st.setCurrentManifest(manifestSha);
+            st.save(nullptr);
+        }
+
+        std::string loaderSha;
+        for (const ManifestFile& f : relOxr.manifest.files) {
+            if (f.id == "openxr_loader") loaderSha = f.sha256;
+        }
+        const std::wstring fakeLoaderSrc = P(g_fakes, L"openxr_loader.dll");
+        const std::wstring gameLoaderDst = P(oxrGame, L"Openvr\\win64\\openxr_loader.dll");
+        check(!loaderSha.empty() && exists(fakeLoaderSrc), "relOpenXr fixture provides signed fake openxr_loader.dll");
+
+        // Tampered DLL (and directory at the loader path) in gameDir with empty cache are refused.
+        writeAll(gameLoaderDst, "tampered-not-signed");
+        {
+            std::wstring gotPath;
+            std::string gotSha;
+            check(!resolveSignedOpenXrLoader(oxrRoots, oxrGame, g_testKeys, &gotPath, &gotSha),
+                  "resolveSignedOpenXrLoader refuses tampered openxr_loader.dll in game dir");
+        }
+        DeleteFileW(gameLoaderDst.c_str());
+        CreateDirectoryW(gameLoaderDst.c_str(), nullptr);
+        {
+            std::wstring gotPath;
+            std::string gotSha;
+            check(!resolveSignedOpenXrLoader(oxrRoots, oxrGame, g_testKeys, &gotPath, &gotSha),
+                  "resolveSignedOpenXrLoader refuses a directory at openxr_loader.dll");
+        }
+        RemoveDirectoryW(gameLoaderDst.c_str());
+
+        // Put genuine signed fake loader into gameDir; wrong signing key still refuses it.
+        const std::string fakeLoaderBytes = readAll(fakeLoaderSrc);
+        writeAll(gameLoaderDst, fakeLoaderBytes);
+        {
+            const char* wrongKeys[2] = {g_otherKey.c_str(), nullptr};
+            std::wstring gotPath;
+            std::string gotSha;
+            check(!resolveSignedOpenXrLoader(oxrRoots, oxrGame, wrongKeys, &gotPath, &gotSha),
+                  "resolveSignedOpenXrLoader refuses manifest signed by an untrusted key");
+            check(resolveSignedOpenXrLoader(oxrRoots, oxrGame, g_testKeys, &gotPath, &gotSha) &&
+                      gotPath == gameLoaderDst && gotSha == loaderSha,
+                  "resolveSignedOpenXrLoader accepts verified openxr_loader.dll in game dir");
+        }
+
+        // Drive runOpenXrProbeHelper end-to-end via subprocess with the real signed fake loader!
+        {
+            const std::wstring cmd = L"\"" + g_self + L"\" --test-probe-helper \"" + oxrBase + L"\" \"" +
+                                     oxrGame + L"\" " + widenUtf8(g_testKey);
+            SetEnvironmentVariableW(L"EDUP_FAKE_OPENXR_MODE", L"ready");
+            SetEnvironmentVariableW(L"EDUP_FAKE_OPENXR_RUNTIME", L"Monado(XRT) 25.0.0");
+            SetEnvironmentVariableW(L"EDUP_FAKE_OPENXR_SYSTEM", L"Oculus Quest 3");
+            const OpenXrLiveProbe okRes = runOpenXrProbeSubprocess(
+                g_self, cmd, ChildXrEnvAction::SetXrRuntimeJson, L"C:\\Test\\wivrn.json", 3000);
+            check(okRes.attempted && okRes.loaderFound && okRes.instanceCreated && okRes.headsetPresent &&
+                      okRes.resultCode == 0 && okRes.runtimeName == L"Monado(XRT) 25.0.0" &&
+                      okRes.runtimeVersion == L"2.8.4" && okRes.systemName == L"Oculus Quest 3",
+                  "runOpenXrProbeHelper loads signed openxr_loader.dll and queries runtime/system properties");
+
+            // The same signed loader is refused when the launcher is explicitly elevated.
+            const OpenXrLiveProbe elevatedRes = runOpenXrProbeSubprocess(
+                g_self, cmd + L" elevated", ChildXrEnvAction::Inherit, L"", 3000);
+            check(elevatedRes.attempted && !elevatedRes.loaderFound && !elevatedRes.instanceCreated,
+                  "runOpenXrProbeHelper loads nothing in an explicitly elevated launcher");
+
+            // Standby (-35) and InstanceLost (-13) through real runOpenXrProbeHelper.
+            SetEnvironmentVariableW(L"EDUP_FAKE_OPENXR_MODE", L"standby");
+            const OpenXrLiveProbe standbyRes =
+                runOpenXrProbeSubprocess(g_self, cmd, ChildXrEnvAction::Inherit, L"", 3000);
+            check(standbyRes.loaderFound && standbyRes.instanceCreated && !standbyRes.headsetPresent &&
+                      standbyRes.resultCode == -35,
+                  "runOpenXrProbeHelper reports XR_ERROR_FORM_FACTOR_UNAVAILABLE (-35) as standby");
+
+            SetEnvironmentVariableW(L"EDUP_FAKE_OPENXR_MODE", L"instance_lost");
+            const OpenXrLiveProbe lostRes =
+                runOpenXrProbeSubprocess(g_self, cmd, ChildXrEnvAction::Inherit, L"", 3000);
+            check(lostRes.loaderFound && !lostRes.instanceCreated && !lostRes.headsetPresent &&
+                      lostRes.resultCode == -13,
+                  "runOpenXrProbeHelper reports XR_ERROR_INSTANCE_LOST (-13)");
+
+            // Cache fallback: tamper gameDir copy, populate payload cache -> helper falls back to verified cache copy.
+            writeAll(gameLoaderDst, "tampered-copy");
+            const PayloadCache oxrCache(oxrRoots.cacheDir());
+            writeAll(oxrCache.pathFor(loaderSha), fakeLoaderBytes);
+            SetEnvironmentVariableW(L"EDUP_FAKE_OPENXR_MODE", L"ready");
+            SetEnvironmentVariableW(L"EDUP_FAKE_OPENXR_RUNTIME", L"SteamVR/OpenXR");
+            SetEnvironmentVariableW(L"EDUP_FAKE_OPENXR_SYSTEM", L"");
+            const OpenXrLiveProbe cacheRes = runOpenXrProbeSubprocess(
+                g_self, cmd, ChildXrEnvAction::SetXrRuntimeJson, L"C:\\Explicit\\rt.json", 3000);
+            check(cacheRes.loaderFound && cacheRes.instanceCreated && cacheRes.headsetPresent &&
+                      cacheRes.systemName == L"C:\\Explicit\\rt.json",
+                  "runOpenXrProbeHelper falls back to signed payload cache when gameDir loader is tampered");
+
+            // When both payload cache and gameDir hold valid signed copies, prefer user-private payload cache.
+            writeAll(gameLoaderDst, fakeLoaderBytes);
+            {
+                std::wstring gotPath;
+                std::string gotSha;
+                check(resolveSignedOpenXrLoader(oxrRoots, oxrGame, g_testKeys, &gotPath, &gotSha) &&
+                          gotPath == oxrCache.pathFor(loaderSha) && gotSha == loaderSha,
+                      "resolveSignedOpenXrLoader prefers verified payload cache over shared gameDir copy");
+            }
+
+            // Under Wine/Proton, runOpenXrProbeHelper clears a POSIX XR_RUNTIME_JSON (starting with '/')
+            // from the Win32 PEB in-process so Windows openxr_loader.dll falls back to wineopenxr64.json.
+            const OpenXrLiveProbe posixEnvRes = runOpenXrProbeSubprocess(
+                g_self, cmd, ChildXrEnvAction::SetXrRuntimeJson, L"/usr/share/openxr/1/openxr_wivrn.json", 3000);
+            const std::wstring expectedPosixSys =
+                runningUnderWine() ? L"Oculus Quest 3" : L"/usr/share/openxr/1/openxr_wivrn.json";
+            check(posixEnvRes.loaderFound && posixEnvRes.instanceCreated && posixEnvRes.headsetPresent &&
+                      posixEnvRes.systemName == expectedPosixSys,
+                  "runOpenXrProbeHelper clears POSIX XR_RUNTIME_JSON from Win32 PEB under Wine");
+
+            // Wrong signing key through subprocess refuses to load DLL.
+            const std::wstring badCmd = L"\"" + g_self + L"\" --test-probe-helper \"" + oxrBase + L"\" \"" +
+                                        oxrGame + L"\" " + widenUtf8(g_otherKey);
+            const OpenXrLiveProbe badKeyRes =
+                runOpenXrProbeSubprocess(g_self, badCmd, ChildXrEnvAction::Inherit, L"", 3000);
+            check(badKeyRes.attempted && !badKeyRes.loaderFound && !badKeyRes.instanceCreated,
+                  "runOpenXrProbeHelper refuses to load DLL when manifest signature fails verification");
+
+            // Missing subprocess executable returns loaderFound=false (not misattributed to runtime Error).
+            const OpenXrLiveProbe badSpawn = runOpenXrProbeSubprocess(
+                P(oxrBase, L"nonexistent-probe.exe"), L"\"nonexistent-probe.exe\" --probe-openxr",
+                ChildXrEnvAction::Inherit, L"", 1000);
+            check(badSpawn.attempted && !badSpawn.loaderFound && badSpawn.resultCode == -998,
+                  "subprocess spawn failure leaves loaderFound=false with resultCode=-998");
+
+            // Pre-signaled cancelEvent aborts probe immediately with attempted=false.
+            HANDLE cancelEv = CreateEventW(nullptr, TRUE, TRUE, nullptr);
+            const OpenXrLiveProbe cancelledRes = runOpenXrProbeSubprocess(
+                g_self, L"\"" + g_self + L"\" --test-slow-probe", ChildXrEnvAction::Inherit, L"", 3000, cancelEv);
+            CloseHandle(cancelEv);
+            check(!cancelledRes.attempted && !cancelledRes.timedOut,
+                  "signaled cancelEvent stops live probe child promptly with attempted=false");
+
+            SetEnvironmentVariableW(L"EDUP_FAKE_OPENXR_MODE", nullptr);
+            SetEnvironmentVariableW(L"EDUP_FAKE_OPENXR_RUNTIME", nullptr);
+            SetEnvironmentVariableW(L"EDUP_FAKE_OPENXR_SYSTEM", nullptr);
+        }
+    }
+
+    // 10. Play VR pre-flight guard (warns ONLY on NoRuntime, MissingRuntimeFile, MissingRuntimeLibrary),
+    //     OpenComposite non-warning info, post-guard ordering, and log bundle in-memory zip entry.
+    {
+        VrProbeInputs readyIn;
+        readyIn.runtimeSource = EffectiveRuntimeSource::Registry;
+        readyIn.activeRuntimePath = L"C:\\SteamVR\\steamxr_win64.json";
+        readyIn.activeManifest = {true, readyIn.activeRuntimePath, L"SteamVR/OpenXR", L"C:\\SteamVR\\steamxr.dll",
+                                  true, true};
+        readyIn.runningProcesses = {"vrserver.exe", "notepad.exe", "secret_app.exe"};
+        readyIn.liveProbe = {true, true, false, true, true, 0, L"SteamVR/OpenXR", L"2.8.4", L"IndexHMD"};
+        const VrHeadsetReport ready = resolveVrHeadsetStatus(readyIn);
+        check(evaluateVrLaunchPreflight(ready) == VrPreflightWarning::None,
+              "Ready state triggers no Play VR pre-flight warning");
+        const std::string snap = formatVrEnvironmentSnapshot(ready);
+        check(snap.find("status: ready") != std::string::npos &&
+                  snap.find("headset: Valve Index") != std::string::npos &&
+                  snap.find("running_vr_services: vrserver.exe") != std::string::npos &&
+                  snap.find("secret_app.exe") == std::string::npos &&
+                  snap.find("notepad.exe") == std::string::npos,
+              "VR environment snapshot captures VR services only and never leaks arbitrary processes");
+
+        VrProbeInputs offIn;
+        offIn.runtimeSource = EffectiveRuntimeSource::Registry;
+        offIn.activeRuntimePath = L"C:\\SteamVR\\steamxr_win64.json";
+        offIn.activeManifest = {true, offIn.activeRuntimePath, L"SteamVR/OpenXR", L"C:\\SteamVR\\steamxr.dll",
+                                true, true};
+        check(evaluateVrLaunchPreflight(resolveVrHeadsetStatus(offIn)) == VrPreflightWarning::None,
+              "normal RuntimeInactive (SteamVR not started yet) does not block or warn Play VR");
+
+        // Runtime mismatch is shown in the card but does NOT trigger a Play VR pre-flight popup.
+        VrProbeInputs mismatchIn = offIn;
+        mismatchIn.runningProcesses = {"ovrserver_x64.exe"};
+        const VrHeadsetReport mismatch = resolveVrHeadsetStatus(mismatchIn);
+        check(mismatch.runtimeMismatch && evaluateVrLaunchPreflight(mismatch) == VrPreflightWarning::None,
+              "runtime mismatch shows in card without triggering Play VR pre-flight warning");
+
+        // OpenComposite path as OpenXR JSON is NOT treated as an OpenComposite OpenXR runtime.
+        check(classifyVrPlatform(L"C:\\OpenComposite\\opencomposite.json") == VrPlatform::Custom,
+              "OpenComposite/XRizer paths are not misclassified as an OpenXR active runtime");
+
+        // OpenComposite openvr_api.dll in Elite's folder is informational only (no pre-flight warning).
+        VrProbeInputs ocShimIn = readyIn;
+        ocShimIn.openVrShimIsOpenComposite = true;
+        const VrHeadsetReport ocShim = resolveVrHeadsetStatus(ocShimIn);
+        check(ocShim.openCompositeInstalled && evaluateVrLaunchPreflight(ocShim) == VrPreflightWarning::None,
+              "OpenComposite openvr_api.dll is recorded in report without triggering Play VR pre-flight warning");
+
+        // The 3 allowed pre-flight warnings: NoRuntime, MissingRuntimeFile, MissingRuntimeLibrary.
+        VrProbeInputs noneIn;
+        check(evaluateVrLaunchPreflight(resolveVrHeadsetStatus(noneIn)) == VrPreflightWarning::NoRuntime,
+              "missing OpenXR runtime triggers NoRuntime pre-flight warning");
+
+        VrProbeInputs missingFileIn;
+        missingFileIn.activeRuntimePath = L"C:\\Gone\\vdxr.json";
+        missingFileIn.activeManifest.jsonExists = false;
+        check(evaluateVrLaunchPreflight(resolveVrHeadsetStatus(missingFileIn)) == VrPreflightWarning::MissingRuntimeFile,
+              "missing OpenXR runtime JSON triggers MissingRuntimeFile pre-flight warning");
+
+        VrProbeInputs missingLibIn = offIn;
+        missingLibIn.activeManifest.libraryExists = false;
+        const VrHeadsetReport missingLib = resolveVrHeadsetStatus(missingLibIn);
+        check(missingLib.status == VrStatusKind::Error && missingLib.activeLibraryMissingFile &&
+                  evaluateVrLaunchPreflight(missingLib) == VrPreflightWarning::MissingRuntimeLibrary,
+              "missing OpenXR runtime library triggers MissingRuntimeLibrary pre-flight warning");
+
+        // Live probe errors and timeouts resolve to Error in card, but do NOT trigger Play VR pre-flight popup.
+        VrProbeInputs errIn = readyIn;
+        errIn.liveProbe = {true, true, false, true, false, -2, L"SteamVR/OpenXR", L"2.8.4", L""};
+        const VrHeadsetReport errRep = resolveVrHeadsetStatus(errIn);
+        check(errRep.status == VrStatusKind::Error && evaluateVrLaunchPreflight(errRep) == VrPreflightWarning::None,
+              "xrGetSystem XR_ERROR_INITIALIZATION_FAILED resolves to Error in card without Play VR pre-flight popup");
+
+        VrProbeInputs toIn = readyIn;
+        toIn.liveProbe = {true, true, true, false, false, -997, L"", L"", L""};
+        const VrHeadsetReport timedOut = resolveVrHeadsetStatus(toIn);
+        check(timedOut.status == VrStatusKind::Error && timedOut.liveProbeTimedOut &&
+                  evaluateVrLaunchPreflight(timedOut) == VrPreflightWarning::None &&
+                  formatVrEnvironmentSnapshot(timedOut).find("live_probe_timeout: yes") != std::string::npos,
+              "timed-out OpenXR probe resolves to Error with live_probe_timeout in snapshot and no pre-flight popup");
+
+        // Pre-flight callback in LauncherSession::beginPlay:
+        //  (a) runs AFTER elevation guard;
+        //  (b) returning false (user answered No) stops a valid non-elevated launch;
+        //  (c) returning true (user answered Yes) proceeds with the launch.
+        {
+            const std::wstring baseP = fresh("vr-preflight-order");
+            SessionEnv envP;
+            envP.roots = launcherRoots(baseP);
+            envP.post = [](std::function<void()> fn) { fn(); };
+            LauncherSession sess(envP);
+            int confirmCalls = 0;
+            RouteOps noopOps;
+            sess.beginPlay(L"Steam", P(baseP, L"Game"), true, /*elevated=*/true, noopOps, WatchNames(),
+                           WatchTiming(), [&]() {
+                               ++confirmCalls;
+                               return false;
+                           });
+            check(confirmCalls == 0 && !sess.playing() && !sess.playLine().empty(),
+                  "beginPlay elevation guard refuses before invoking VR pre-flight confirmation");
+
+            DirectRig noRig("vr-preflight-no", std::string());
+            WatchNames names;
+            names.game = kFakeGame;
+            names.edlaunch = kFakeEd;
+            WatchTiming timing;
+            timing.pollMs = 40;
+            timing.startupWaitMs = 200;
+            timing.closeWaitMs = 100;
+            int noCalls = 0;
+            int prepared = 0;
+            noRig.session->beginPlay(L"Steam", noRig.game.product, true, /*elevated=*/false, noRig.rec.ops(),
+                                     names, timing, [&]() {
+                                         ++noCalls;
+                                         return false;
+                                     }, [&](std::string*, std::function<void(bool)>*) {
+                                         ++prepared;
+                                         return true;
+                                     });
+            check(noCalls == 1 && !noRig.session->playing() && noRig.rec.uris.empty() && noRig.rec.spawns.empty() &&
+                      noRig.started.empty() && noRig.http.requests.empty() && prepared == 0,
+                  "declining VR pre-flight leaves settings untouched and starts nothing");
+
+            noRig.session->beginPlay(L"Steam", noRig.game.product, true, false, noRig.rec.ops(), names, timing, {},
+                                    [&](std::string* error, std::function<void(bool)>*) {
+                                        ++prepared;
+                                        *error = "The selected preset is unreadable.";
+                                        return false;
+                                    });
+            check(prepared == 1 && noRig.session->playLine() == "The selected preset is unreadable." &&
+                      !noRig.session->playing() && noRig.rec.uris.empty() && noRig.rec.spawns.empty(),
+                  "a failed preset activation reports the error and starts nothing");
+
+            int yesCalls = 0;
+            noRig.session->beginPlay(L"Steam", noRig.game.product, true, /*elevated=*/false, noRig.rec.ops(),
+                                     names, timing, [&]() {
+                                         ++yesCalls;
+                                         return true;
+                                     });
+            check(noRig.ui.pump([&]() { return !noRig.session->playing(); }) && yesCalls == 1 &&
+                      noRig.rec.uris.size() == 1,
+                  "answering Yes in VR pre-flight prompt proceeds with launch");
+        }
+
+        // Log bundle zip with in-memory vr-environment.txt entry: verify archive integrity, entry presence, and exact bytes.
+        {
+            const std::wstring zBase = fresh("vr-zip-memory-entry");
+            const std::wstring zGame = P(zBase, L"Game");
+            const std::wstring zOut = P(zBase, L"out");
+            createDirectories(zGame);
+            createDirectories(zOut);
+            writeAll(P(zGame, L"EliteDangerous64.exe"), "x");
+            writeAll(P(zGame, L"edup_logs\\edvr_vr_20261123_120000.log"), "LOG-LINE\n");
+            const DumpSearch noDumps{P(zBase, L"nd1"), P(zBase, L"nd2")};
+            std::vector<MemoryBundleEntry> extras;
+            extras.push_back({L"vr-environment.txt", snap});
+            const LogBundle bundle = collectLogs(zGame, zOut, &noDumps, &extras);
+            check(bundle.ok && exists(bundle.zipPath),
+                  "collectLogs with in-memory vr-environment.txt writes zip: " + bundle.error);
+            ZipReader zr;
+            std::string zerr;
+            std::vector<unsigned char> extracted;
+            check(zr.openFile(bundle.zipPath, &zerr) && zr.has("vr-environment.txt") &&
+                      zr.extract("vr-environment.txt", snap.size(), &extracted, &zerr) &&
+                      std::string(extracted.begin(), extracted.end()) == snap,
+                  "collectLogs zip contains valid CRC-verified vr-environment.txt matching snapshot bytes: " + zerr);
+
+            // collectLogs succeeds with ONLY extraEntries when no disk logs exist yet, and deduplicates names.
+            const std::wstring zEmptyGame = P(zBase, L"EmptyGame");
+            const std::wstring zEmptyOut = P(zBase, L"empty-out");
+            createDirectories(zEmptyGame);
+            createDirectories(zEmptyOut);
+            writeAll(P(zEmptyGame, L"EliteDangerous64.exe"), "x");
+            std::vector<MemoryBundleEntry> dupExtras;
+            dupExtras.push_back({L"vr-environment.txt", snap});
+            dupExtras.push_back({L"VR-ENVIRONMENT.TXT", "duplicate-ignored"});
+            const LogBundle emptyBundle = collectLogs(zEmptyGame, zEmptyOut, &noDumps, &dupExtras);
+            check(emptyBundle.ok && emptyBundle.included.size() == 1 &&
+                      emptyBundle.included[0] == L"vr-environment.txt",
+                  "collectLogs packages extraEntries even with zero disk logs and deduplicates duplicate names: " +
+                      emptyBundle.error);
+
+            // CLI --collect-logs --dry-run exits 0 and writes nothing to disk.
+            AppArgs cliArgs;
+            cliArgs.action = AppArgs::Act::CollectLogs;
+            cliArgs.dir = zEmptyGame;
+            cliArgs.dryRun = true;
+            cliArgs.dataRoot = P(zBase, L"cli-data");
+            check(runConsole(cliArgs) == 0 && !exists(P(zBase, L"cli-data")),
+                  "CLI --collect-logs --dry-run succeeds and writes nothing");
+        }
+
+        // User path redaction for public support ZIP (Windows, Linux, immutable Linux, Wine drive_c, UNC, WSL, NT).
+        check(redactUserPath(L"C:\\Users\\Alice\\AppData\\Local\\vdxr.json") ==
+                  L"C:\\Users\\<user>\\AppData\\Local\\vdxr.json",
+              "Windows user profile path segment is redacted");
+        check(redactUserPath(L"C:\\Users\\\\Alice\\AppData\\Local\\vdxr.json") ==
+                  L"C:\\Users\\\\<user>\\AppData\\Local\\vdxr.json",
+              "Windows user profile path with doubled separator is redacted");
+        check(redactUserPath(L"C:/Users\\Alice/AppData/Local/vdxr.json") ==
+                  L"C:/Users\\<user>/AppData/Local/vdxr.json",
+              "Windows user profile path with mixed separators is redacted");
+        check(redactUserPath(L"/home/bob/.config/openxr/1/active_runtime.json") ==
+                  L"/home/<user>/.config/openxr/1/active_runtime.json",
+              "Linux home path segment is redacted");
+        check(redactUserPath(L"Z:\\home\\bob\\.config\\openxr\\1\\active_runtime.json") ==
+                  L"Z:\\home\\<user>\\.config\\openxr\\1\\active_runtime.json",
+              "Wine Z:\\home\\<user> path segment is redacted");
+        check(redactUserPath(L"Z:\\var\\home\\deck\\.config\\openxr\\1\\active_runtime.json") ==
+                  L"Z:\\var\\home\\<user>\\.config\\openxr\\1\\active_runtime.json",
+              "immutable Linux Z:\\var\\home\\<user> path segment is redacted");
+        check(redactUserPath(L"Z:\\home\\alice\\.wine\\drive_c\\users\\alice\\AppData\\Local\\rt.json") ==
+                  L"Z:\\home\\<user>\\.wine\\drive_c\\users\\<user>\\AppData\\Local\\rt.json",
+              "Wine prefix path redacts both Linux home and drive_c\\users username occurrences");
+        check(redactUserPath(L"Z:\\mnt\\games\\pfx\\drive_c\\users\\alice\\AppData\\Local\\rt.json") ==
+                  L"Z:\\mnt\\games\\pfx\\drive_c\\users\\<user>\\AppData\\Local\\rt.json",
+              "Wine prefix outside /home still redacts drive_c\\users username");
+        check(redactUserPath(L"\\\\server\\Users\\Alice\\rt.json") == L"\\\\server\\Users\\<user>\\rt.json" &&
+                  redactUserPath(L"\\\\?\\UNC\\server\\Users\\Alice\\rt.json") ==
+                      L"\\\\?\\UNC\\server\\Users\\<user>\\rt.json",
+              "UNC and extended-UNC Users paths redact username");
+        check(redactUserPath(L"\\\\wsl.localhost\\Ubuntu\\home\\alice\\.config\\rt.json") ==
+                  L"\\\\wsl.localhost\\Ubuntu\\home\\<user>\\.config\\rt.json",
+              "WSL home path redacts username");
+        check(redactUserPath(L"\\??\\Z:\\home\\alice\\.config\\rt.json") ==
+                  L"\\??\\Z:\\home\\<user>\\.config\\rt.json",
+              "NT object path \\??\\Z:\\home\\<user> redacts username");
+        check(redactUserPath(L"D:\\Games\\Home\\Elite\\rt.json") == L"D:\\Games\\Home\\Elite\\rt.json",
+              "non-profile Home subdirectory is not falsely redacted");
+        VrProbeInputs piiIn = readyIn;
+        piiIn.activeRuntimePath = L"C:\\Users\\Alice\\AppData\\Local\\OpenXR\\vdxr.json";
+        piiIn.activeManifest.libraryPath = L"C:\\Users\\Alice\\AppData\\Local\\OpenXR\\vdxr.dll";
+        piiIn.availableRuntimePaths = {L"/home/bob/.local/share/openxr/wivrn.json"};
+        const std::string redactedSnap = formatVrEnvironmentSnapshot(resolveVrHeadsetStatus(piiIn));
+        check(redactedSnap.find("Alice") == std::string::npos && redactedSnap.find("bob") == std::string::npos &&
+                  redactedSnap.find("<user>") != std::string::npos,
+              "VR environment snapshot redacts usernames from all runtime paths");
+    }
+}
+
 }  // namespace
 
+void testEdhm2dMigoto() {
+    section("edhm 2dmigoto");
+    // 1. LauncherState persistence: default off, round-trips on/off.
+    {
+        const std::wstring base = fresh("edhm-state");
+        const std::wstring ini = P(P(base, L"launcher"), L"launcher.ini");
+        createDirectories(P(base, L"launcher"));
+        LauncherState st;
+        std::string err;
+        check(st.load(ini, &err) && !st.edhm2dMigoto(), "edhm_2dmigoto defaults to off");
+        st.setEdhm2dMigoto(true);
+        check(st.save(&err), "saves edhm_2dmigoto=on: " + err);
+        LauncherState again;
+        check(again.load(ini, &err) && again.edhm2dMigoto(), "reloads edhm_2dmigoto=on");
+        again.setEdhm2dMigoto(false);
+        check(again.save(&err), "saves edhm_2dmigoto=off");
+        LauncherState off;
+        check(off.load(ini, &err) && !off.edhm2dMigoto(), "reloads edhm_2dmigoto=off");
+    }
+
+    // 2. LauncherSession confirmation gate, persistence, and warning state.
+    {
+        const std::wstring base = fresh("edhm-session");
+        ScriptedHttp http;
+        Ui ui;
+        const std::wstring self = P(base, L"self.exe");
+        writeAll(self, "the running launcher");
+        LauncherSession session(envFor(&ui, &http, base, true, self));
+        check(!session.edhm2dMigoto(), "session starts with edhm2dMigoto off");
+        int prompts = 0;
+        check(!session.setEdhm2dMigoto(true, [&]() { ++prompts; return false; }),
+              "declining confirmation leaves edhm2dMigoto off");
+        check(prompts == 1 && !session.edhm2dMigoto(), "prompt ran once and setting stayed off");
+        check(!session.setEdhm2dMigoto(true, nullptr), "null confirmation cannot turn edhm2dMigoto on");
+        session.setEdhmWarning(kEdhmInterferenceWarning);
+        check(session.edhmWarning() == kEdhmInterferenceWarning, "antivirus warning is stored");
+        check(session.setEdhm2dMigoto(true, [&]() { ++prompts; return true; }),
+              "accepting confirmation turns edhm2dMigoto on");
+        check(prompts == 2 && session.edhm2dMigoto() && session.edhmWarning().empty(),
+              "turning on persists and clears any stale warning");
+        // Reload in a fresh session to confirm persistence.
+        LauncherSession reloaded(envFor(&ui, &http, base, true, self));
+        check(reloaded.edhm2dMigoto(), "reloaded session remembers edhm2dMigoto=on");
+        check(!reloaded.setEdhm2dMigoto(false, nullptr) && !reloaded.edhm2dMigoto(),
+              "turning off needs no confirmation and persists off");
+    }
+
+    // 3. PlanFile carries edhm_2dmigoto cleanly (omitted when false, 1 when true, invalid rejected).
+    {
+        const std::wstring base = fresh("edhm-planfile");
+        createDirectories(base);
+        PlanFile p;
+        p.action = "install";
+        p.dir = L"C:\\Games\\Elite";
+        p.source = L"Steam";
+        p.scope = "both";
+        p.manifestSha = std::string(64, 'a');
+        p.edhm2dMigoto = true;
+        std::string err;
+        const std::wstring path = P(base, L"plan.txt");
+        check(writePlanFile(path, p, &err), "writePlanFile with edhm_2dmigoto=1: " + err);
+        PlanFile loaded;
+        check(readPlanFile(path, &loaded, &err) && loaded.edhm2dMigoto, "readPlanFile reads edhm_2dmigoto=1: " + err);
+        p.edhm2dMigoto = false;
+        check(writePlanFile(path, p, &err) && readPlanFile(path, &loaded, &err) && !loaded.edhm2dMigoto,
+              "edhm_2dmigoto=0 round-trips cleanly");
+        writeAll(path, readAll(path) + "edhm_2dmigoto=maybe\n");
+        check(!readPlanFile(path, &loaded, &err), "bad edhm_2dmigoto value in plan file is refused");
+    }
+
+    // 4. Schema-3 --payload folder carrying opt_in d3d11_edhm.dll + notices parses and loads.
+    {
+        const std::wstring dir = fresh("edhm-payload");
+        writeAll(P(dir, L"d3d11.dll"), "gfx");
+        writeAll(P(dir, L"edup.ini"), "[fix]\n");
+        writeAll(P(dir, L"edhm_2dmigoto\\d3d11_edhm.dll"), "2dmigoto-dll");
+        writeAll(P(dir, L"edhm_2dmigoto\\EDHM-2DMIGOTO-LICENSE.txt"), "GPLv3");
+        writeAll(P(dir, L"edhm_2dmigoto\\EDHM-2DMIGOTO-THIRD-PARTY.txt"), "PCRE2+DirectXTK");
+        auto fileJson = [&](const std::string& id, const std::string& path, const std::string& targetPath,
+                            const std::string& when, const std::string& existing, const std::string& bytes) {
+            return std::string("{\"id\":\"") + id + "\",\"asset\":\"core.zip\",\"path\":\"" + path +
+                   "\",\"sha256\":\"" + sha(bytes) + "\",\"size\":" + std::to_string(bytes.size()) +
+                   ",\"target\":{\"root\":\"game\",\"path\":\"" + targetPath + "\"},\"when\":" + when +
+                   ",\"existing\":\"" + existing + "\"}";
+        };
+        const std::string m =
+            std::string("{\"schema\":3,\"version\":\"1.0.0\",\"build\":\"v1.0.0\",\"tag\":\"v1.0.0\",\"issued\":1794000000,") +
+            "\"assets\":[{\"name\":\"core.zip\",\"sha256\":\"" + std::string(64, '0') + "\",\"size\":1}]," +
+            "\"files\":[" +
+            fileJson("graphics", "d3d11.dll", "d3d11.dll", "{\"profile\":[\"vr\",\"flat\"]}", "chain", "gfx") + "," +
+            fileJson("settings_vr", "edup.ini", "edvr.ini", "{\"profile\":[\"vr\"]}", "settings", "[fix]\n") + "," +
+            fileJson("edhm_2dmigoto", "edhm_2dmigoto/d3d11_edhm.dll", "d3d11_edhm.dll",
+                     "{\"option\":\"edhm_2dmigoto\"}", "opt_in", "2dmigoto-dll") + "," +
+            fileJson("edhm_2dmigoto_license", "edhm_2dmigoto/EDHM-2DMIGOTO-LICENSE.txt", "EDHM-2DMIGOTO-LICENSE.txt",
+                     "{\"option\":\"edhm_2dmigoto\"}", "owned", "GPLv3") + "," +
+            fileJson("edhm_2dmigoto_third_party", "edhm_2dmigoto/EDHM-2DMIGOTO-THIRD-PARTY.txt",
+                     "EDHM-2DMIGOTO-THIRD-PARTY.txt", "{\"option\":\"edhm_2dmigoto\"}", "owned", "PCRE2+DirectXTK") +
+            "]}";
+        writeAll(P(dir, L"ed-up-manifest-v3.json"), m);
+        Manifest mf;
+        std::vector<PayloadFile> files;
+        std::string err;
+        check(listPayloadFolder(dir, &mf, &files, &err) && files.size() == 5,
+              "schema-3 payload folder with edhm_2dmigoto opt_in parses and lists all 5 files: " + err);
+    }
+
+    // 5. Updater fallback: a release offering only ed-up-manifest-v2.json (schema 2) is still accepted.
+    {
+        const Rel a = loadRel("relA");
+        // Verify loadVerifiedManifest accepts a signed schema-2 release via v2 asset fallback by
+        // reading a schema-2 shape fixture signed by the test key.
+        std::string v2Json, v2Sig;
+        WIN32_FIND_DATAW fd{};
+        HANDLE h = FindFirstFileW(P(P(g_fixtures, L"shapes"), L"*-schema-2.json").c_str(), &fd);
+        if (h != INVALID_HANDLE_VALUE) {
+            const std::wstring stem = std::wstring(fd.cFileName).substr(0, std::wcslen(fd.cFileName) - 5);
+            v2Json = readAll(P(P(g_fixtures, L"shapes"), stem + L".json"));
+            v2Sig = readAll(P(P(g_fixtures, L"shapes"), stem + L".sig"));
+            FindClose(h);
+        }
+        check(!v2Json.empty() && !v2Sig.empty(), "found signed schema-2 fixture");
+        if (!v2Json.empty()) {
+            ScriptedHttp http;
+            const std::string relJson =
+                std::string("{\"url\":\"https://api.example.invalid/x\",\"tag_name\":\"v1.0.0\",\"draft\":false,\"prerelease\":false,\"assets\":[") +
+                "{\"name\":\"ed-up-manifest-v2.json\",\"browser_download_url\":\"https://dl.example.invalid/v2/ed-up-manifest-v2.json\",\"size\":" +
+                std::to_string(v2Json.size()) + ",\"digest\":\"sha256:" + sha(v2Json) + "\"}," +
+                "{\"name\":\"ed-up-manifest-v2.json.sig\",\"browser_download_url\":\"https://dl.example.invalid/v2/ed-up-manifest-v2.json.sig\",\"size\":" +
+                std::to_string(v2Sig.size()) + ",\"digest\":\"sha256:" + sha(v2Sig) + "\"}" +
+                "]}";
+            http.replies[latestUrl()] = ok(relJson);
+            http.replies["https://dl.example.invalid/v2/ed-up-manifest-v2.json"] = ok(v2Json);
+            http.replies["https://dl.example.invalid/v2/ed-up-manifest-v2.json.sig"] = ok(v2Sig);
+            Updater up(http, settingsFor(fresh("up-v2-fallback")));
+            const UpdateCheck c = up.check();
+            check(c.outcome == UpdateOutcome::Available && c.signatureVerified && c.tag == "v1.0.0",
+                  "updater falls back to signed ed-up-manifest-v2.json for pre-v3 releases: " + c.message);
+        }
+        (void)a;
+    }
+
+    // 6. End-to-end elevated applyPlanFile with signed schema-3 release carrying edhm_2dmigoto:
+    //    opted-out adoption skips ed-up-edhm-*.zip completely; opting in fetches it on demand;
+    //    opt-in backs up standard d3d11_edhm.dll & installs 2DMigoto + notices;
+    //    opt-out restores original standard d3d11_edhm.dll; AV-missing fallback restores it too.
+    {
+        const Rel rel = loadRel("relEdhm");
+        const std::wstring base = fresh("edhm-elev-e2e");
+        const LauncherRoots roots = launcherRoots(base);
+        ScriptedHttp http;
+        http.replies[latestUrl()] = ok(releaseJson(rel), "\"etag-edhm\"");
+        serveRelease(&http, rel);
+        Updater up(http, settingsFor(base));
+        std::string err;
+
+        // With edhm_2dmigoto off (default), adoption skips the opt-in ed-up-edhm zip completely.
+        {
+            const UpdateCheck cOff = up.check();
+            check(cOff.outcome == UpdateOutcome::Available && adopt(&up, cOff, &err),
+                  "opted-out adoption of schema-3 release succeeds without opt-in EDHM zip: " + err);
+            bool fetchedEdhmZip = false;
+            for (const HttpRequest& req : http.requests) {
+                if (contains(req.url, "ed-up-edhm")) fetchedEdhmZip = true;
+            }
+            check(!fetchedEdhmZip, "opted-out adoption never downloads ed-up-edhm-*.zip");
+            Manifest mOff;
+            std::vector<PayloadFile> filesOff;
+            check(up.loadCurrentManifest(&mOff, &filesOff, &err),
+                  "opted-out loadCurrentManifest succeeds with core files only: " + err);
+            bool loadedEdhm = false;
+            for (const PayloadFile& pf : filesOff) if (pf.id == "edhm_2dmigoto") loadedEdhm = true;
+            check(!loadedEdhm, "opted-out payload does not contain edhm_2dmigoto");
+            const UpdateCheck cUpToDate = up.check();
+            check(cUpToDate.outcome == UpdateOutcome::UpToDate,
+                  "opted-out user stays UpToDate without downloading opt-in EDHM asset");
+            check(readAll(P(roots.launcherDir(), L"launcher.ini")).find("edhm_optin_failed_manifest") == std::string::npos,
+                  "opted-out adoption does not write an empty edhm_optin_failed_manifest line into launcher.ini");
+        }
+
+        // Turning edhm_2dmigoto on makes the updater offer the release and fetch ed-up-edhm-*.zip on demand.
+        {
+            LauncherState st;
+            st.load(P(roots.launcherDir(), L"launcher.ini"), nullptr);
+            st.setEdhm2dMigoto(true);
+            check(st.save(&err), "saves edhm_2dmigoto=on before opting in: " + err);
+            const UpdateCheck cOn = up.check();
+            check(cOn.outcome == UpdateOutcome::Available && adopt(&up, cOn, &err),
+                  "opting in fetches ed-up-edhm-*.zip on demand: " + err);
+            bool fetchedEdhmZip = false;
+            for (const HttpRequest& req : http.requests) {
+                if (contains(req.url, "ed-up-edhm")) fetchedEdhmZip = true;
+            }
+            check(fetchedEdhmZip, "opted-in adoption downloads ed-up-edhm-*.zip");
+        }
+        const std::wstring game = fakeGameFolder("edhm-elev-game");
+        // Valid minimal x64 PE (no EDVR exports -> probeDll classifies it as Foreign).
+        std::string stdEdhm(512, '\0');
+        stdEdhm[0] = 'M'; stdEdhm[1] = 'Z';
+        stdEdhm[0x3C] = '\x80';
+        stdEdhm[0x80] = 'P'; stdEdhm[0x81] = 'E';
+        stdEdhm[0x84] = '\x64'; stdEdhm[0x85] = '\x86';
+        stdEdhm[0x94] = '\xF0';  // SizeOfOptionalHeader
+        stdEdhm[0x98] = '\x0B'; stdEdhm[0x99] = '\x02';  // PE32+ magic
+        stdEdhm[0x98 + 108] = 16;  // NumberOfRvaAndSizes
+        stdEdhm += "STD-EDHM-ORIGINAL-BYTES";
+        writeAll(P(game, L"d3d11_edhm.dll"), stdEdhm);
+        writeAll(P(game, L"d3dx.ini"),
+                 "[Logging]\r\nshow_reload_message = 1\r\nshow_warnings = 1\r\n\r\n"
+                 "[System]\r\nload_library_redirect = 2\r\nallow_platform_update = 0\r\n\r\n"
+                 "[Device]\r\nupscaling = 1\r\n");
+        const std::wstring planPath = P(roots.launcherDir(), L"plan-99-1.txt");
+        const std::wstring resultPath = P(roots.launcherDir(), L"result-99-1.txt");
+
+        auto runElev = [&](bool enable2dm, ApplyOutcome* out) {
+            DeleteFileW(resultPath.c_str());
+            PlanFile pf;
+            pf.action = "install";
+            pf.dir = game;
+            pf.source = L"Folder you chose";
+            pf.scope = "flat";
+            pf.manifestSha = sha(rel.manifestBytes);
+            pf.edhm2dMigoto = enable2dm;
+            std::string e;
+            writePlanFile(planPath, pf, &e);
+            const int code = applyPlanFile(planPath, g_testKeys);
+            std::string rerr;
+            const bool have = readResultFile(resultPath, out, &rerr);
+            return std::make_pair(code, have);
+        };
+
+        ApplyOutcome out;
+        auto r = runElev(true, &out);
+        std::string detail1;
+        for (const std::string& l : out.lines) detail1 += l + " | ";
+        check(r.second && r.first == 0 && out.status == ApplyOutcome::Status::Done,
+              "elevated applyPlanFile installs signed 2DMigoto with edhm2dMigoto=true: code=" + std::to_string(r.first) + " " + detail1);
+        check(contains(readAll(P(game, L"d3d11_edhm.dll")), "2DMIGOTO-SIGNED-DLL-1.5.0"),
+              "elevated applyPlanFile placed signed 2DMigoto d3d11_edhm.dll");
+        check(exists(P(game, L"EDHM-2DMIGOTO-LICENSE.txt")) && exists(P(game, L"EDHM-2DMIGOTO-THIRD-PARTY.txt")),
+              "elevated applyPlanFile placed both 2DMigoto notices");
+        {
+            const std::string ini = readAll(P(game, L"d3dx.ini"));
+            check(readD3dxKey(ini, "System", "load_library_redirect").value == "2" &&
+                      readD3dxKey(ini, "System", "allow_platform_update").value == "1" &&
+                      readD3dxKey(ini, "Device", "upscaling").value == "0",
+                  "elevated applyPlanFile leaves load_library_redirect=2 untouched and patches allow_platform_update=1, upscaling=0");
+        }
+
+        // Elevated edhm_logging action toggles [Logging] show_reload_message & show_warnings cleanly.
+        auto runLogging = [&](const char* keyName, bool hideFlag, ApplyOutcome* outPtr) {
+            PlanFile pf;
+            pf.action = "edhm_logging";
+            pf.dir = game;
+            pf.source = L"Folder you chose";
+            pf.d3dxLoggingKey = keyName;
+            pf.d3dxHideFlag = hideFlag;
+            const std::wstring pfPath = P(roots.launcherDir(), L"plan-9000-2.txt");
+            const std::wstring resPath = P(roots.launcherDir(), L"result-9000-2.txt");
+            DeleteFileW(resPath.c_str());
+            std::string werr;
+            writePlanFile(pfPath, pf, &werr);
+            const int code = applyPlanFile(pfPath, g_testKeys);
+            std::string rerr;
+            const bool okRes = readResultFile(resPath, outPtr, &rerr);
+            DeleteFileW(pfPath.c_str());
+            DeleteFileW(resPath.c_str());
+            return std::make_pair(code, okRes);
+        };
+        {
+            ApplyOutcome lo;
+            auto lr = runLogging("show_reload_message", true, &lo);
+            check(lr.second && lr.first == 0 && lo.status == ApplyOutcome::Status::Done &&
+                      readEdhmHideReloadMessages(readAll(P(game, L"d3dx.ini"))),
+                  "elevated edhm_logging sets show_reload_message = 0");
+            lr = runLogging("show_warnings", true, &lo);
+            check(lr.second && lr.first == 0 && lo.status == ApplyOutcome::Status::Done &&
+                      readEdhmHideWarnings(readAll(P(game, L"d3dx.ini"))),
+                  "elevated edhm_logging sets show_warnings = 0");
+            // Unknown logging key is refused by readPlanFile.
+            PlanFile bad;
+            bad.action = "edhm_logging";
+            bad.dir = game;
+            bad.source = L"Steam";
+            bad.d3dxLoggingKey = "arbitrary_key";
+            bad.d3dxHideFlag = true;
+            const std::wstring badPath = P(roots.launcherDir(), L"plan-9000-3.txt");
+            std::string berr;
+            writePlanFile(badPath, bad, &berr);
+            PlanFile parsedBad;
+            check(!readPlanFile(badPath, &parsedBad, &berr),
+                  "readPlanFile refuses unknown d3dx_logging_key");
+            DeleteFileW(badPath.c_str());
+        }
+
+        // Opt-out via elevated applyPlanFile restores exact original standard d3d11_edhm.dll and d3dx.ini compat keys.
+        r = runElev(false, &out);
+        check(r.second && r.first == 0 && out.status == ApplyOutcome::Status::Done,
+              "elevated applyPlanFile opt-out succeeds");
+        check(readAll(P(game, L"d3d11_edhm.dll")) == stdEdhm,
+              "elevated applyPlanFile opt-out restored exact original standard d3d11_edhm.dll");
+        check(!exists(P(game, L"EDHM-2DMIGOTO-LICENSE.txt")) && !exists(P(game, L"EDHM-2DMIGOTO-THIRD-PARTY.txt")),
+              "elevated applyPlanFile opt-out removed 2DMigoto notices");
+        {
+            const std::string ini = readAll(P(game, L"d3dx.ini"));
+            check(readD3dxKey(ini, "System", "load_library_redirect").value == "2" &&
+                      readD3dxKey(ini, "System", "allow_platform_update").value == "0" &&
+                      readD3dxKey(ini, "Device", "upscaling").value == "1" &&
+                      !readEdhmHideReloadMessages(ini) && !readEdhmHideWarnings(ini) &&
+                      readD3dxKey(ini, "Logging", "show_warnings").value == "1",
+                  "elevated opt-out restored original d3dx.ini compat and backed-up [Logging] keys");
+        }
+        {
+            ApplyOutcome blockedLog;
+            auto lr = runLogging("show_reload_message", true, &blockedLog);
+            check(lr.second && lr.first == 1 && blockedLog.status == ApplyOutcome::Status::Blocked,
+                  "elevated edhm_logging blocks when 2DMigoto is not active");
+        }
+
+        // Re-enable via elevated edhm_apply, simulate AV deleting d3d11_edhm.dll, then payload-free elevated edhm_restore restores both DLL & d3dx.ini!
+        {
+            PlanFile pfApply;
+            pfApply.action = "edhm_apply";
+            pfApply.dir = game;
+            pfApply.source = L"Folder you chose";
+            pfApply.manifestSha = sha(rel.manifestBytes);
+            pfApply.edhm2dMigoto = true;
+            const std::wstring paPath = P(roots.launcherDir(), L"plan-9000-4.txt");
+            const std::wstring raPath = P(roots.launcherDir(), L"result-9000-4.txt");
+            DeleteFileW(raPath.c_str());
+            std::string aerr;
+            writePlanFile(paPath, pfApply, &aerr);
+            const int acode = applyPlanFile(paPath, g_testKeys);
+            ApplyOutcome aout;
+            check(acode == 0 && readResultFile(raPath, &aout, &aerr) && aout.status == ApplyOutcome::Status::Done &&
+                      contains(readAll(P(game, L"d3d11_edhm.dll")), "2DMIGOTO-SIGNED-DLL-1.5.0") &&
+                      readD3dxKey(readAll(P(game, L"d3dx.ini")), "System", "load_library_redirect").value == "2" &&
+                      readD3dxKey(readAll(P(game, L"d3dx.ini")), "System", "allow_platform_update").value == "1" &&
+                      readD3dxKey(readAll(P(game, L"d3dx.ini")), "Device", "upscaling").value == "0",
+                  "elevated edhm_apply placed 2DMigoto and patched incompatible d3dx.ini keys");
+            DeleteFileW(paPath.c_str());
+            DeleteFileW(raPath.c_str());
+
+            DeleteFileW(P(game, L"d3d11_edhm.dll").c_str());
+            // Finding #10: payload-free elevated edhm_restore (no manifestSha!) restores DLL and d3dx.ini.
+            PlanFile pfRest;
+            pfRest.action = "edhm_restore";
+            pfRest.dir = game;
+            pfRest.source = L"Folder you chose";
+            const std::wstring prPath = P(roots.launcherDir(), L"plan-9000-5.txt");
+            const std::wstring rrPath = P(roots.launcherDir(), L"result-9000-5.txt");
+            DeleteFileW(rrPath.c_str());
+            writePlanFile(prPath, pfRest, &aerr);
+            const int rcode = applyPlanFile(prPath, g_testKeys);
+            ApplyOutcome rout;
+            check(rcode == 0 && readResultFile(rrPath, &rout, &aerr) && rout.status == ApplyOutcome::Status::Done &&
+                      readAll(P(game, L"d3d11_edhm.dll")) == stdEdhm &&
+                      readD3dxKey(readAll(P(game, L"d3dx.ini")), "System", "load_library_redirect").value == "2" &&
+                      readD3dxKey(readAll(P(game, L"d3dx.ini")), "System", "allow_platform_update").value == "0" &&
+                      readD3dxKey(readAll(P(game, L"d3dx.ini")), "Device", "upscaling").value == "1",
+                  "payload-free elevated edhm_restore restored standard DLL and backed-up d3dx.ini keys");
+            DeleteFileW(prPath.c_str());
+            DeleteFileW(rrPath.c_str());
+        }
+
+        // Finding #9: losing ONLY the cached opt-in EDHM file (e.g. AV quarantine before restart)
+        // does not break core loadCurrentManifest, and updater.check() offers the release for
+        // cache repair rather than reporting UpToDate. Uses a fresh data root whose cache files
+        // are not memory-mapped by this test process's earlier usePayloadFiles call.
+        {
+            const std::wstring base9 = fresh("edhm-cache-loss");
+            const LauncherRoots roots9 = launcherRoots(base9);
+            std::string err9;
+            {
+                CreateDirectoryW(roots9.launcherDir().c_str(), nullptr);
+                LauncherState st9;
+                st9.load(P(roots9.launcherDir(), L"launcher.ini"), nullptr);
+                st9.setEdhm2dMigoto(true);
+                check(st9.save(&err9), "saves edhm_2dmigoto=on for cache-loss test: " + err9);
+            }
+            ScriptedHttp http9;
+            http9.replies[latestUrl()] = ok(releaseJson(rel), "\"etag-edhm-9\"");
+            serveRelease(&http9, rel);
+            Updater up9(http9, settingsFor(base9));
+            const UpdateCheck c9 = up9.check();
+            check(c9.outcome == UpdateOutcome::Available && adopt(&up9, c9, &err9),
+                  "fresh schema-3 release adopts cleanly for cache-loss test: " + err9);
+            check(readAll(P(roots9.launcherDir(), L"launcher.ini")).find("edhm_optin_failed_manifest") == std::string::npos,
+                  "clean opted-in adoption does not write an empty edhm_optin_failed_manifest line into launcher.ini");
+            Manifest m;
+            std::vector<PayloadFile> files;
+            check(up9.loadCurrentManifest(&m, &files, &err9), "manifest loads before deleting cached EDHM file");
+            std::wstring cachedEdhm;
+            for (const PayloadFile& pf : files) {
+                if (pf.id == "edhm_2dmigoto") { cachedEdhm = pf.path; break; }
+            }
+            check(!cachedEdhm.empty() && DeleteFileW(cachedEdhm.c_str()) != 0,
+                  "deleted only cached edhm_2dmigoto blob to simulate AV quarantine");
+            Manifest m2;
+            std::vector<PayloadFile> files2;
+            check(up9.loadCurrentManifest(&m2, &files2, &err9),
+                  "loadCurrentManifest still succeeds for core files when opt-in EDHM cache file is missing: " + err9);
+            bool foundEdhm = false;
+            for (const PayloadFile& pf : files2) if (pf.id == "edhm_2dmigoto") foundEdhm = true;
+            check(!foundEdhm, "missing opt-in EDHM cache file is omitted from loaded payload list");
+            const UpdateCheck repairCheck = up9.check();
+            check(repairCheck.outcome == UpdateOutcome::Available,
+                  "updater.check() offers release to repair missing opt-in cache file instead of UpToDate");
+            // Turning edhm_2dmigoto off stops asking to re-download the missing opt-in blob.
+            {
+                LauncherState st9off;
+                st9off.load(P(roots9.launcherDir(), L"launcher.ini"), nullptr);
+                st9off.setEdhm2dMigoto(false);
+                check(st9off.save(&err9), "saves edhm_2dmigoto=off after cache loss: " + err9);
+            }
+            const UpdateCheck offCheck = up9.check();
+            check(offCheck.outcome == UpdateOutcome::UpToDate,
+                  "updater.check() reports UpToDate once opted out even when opt-in cache file is absent");
+            // Kilo #5: same-length corrupt opt-in cache file does not poison core payload when opted in OR opted out,
+            // and when opted in updater.check() offers Available to repair it instead of reporting UpToDate.
+            {
+                std::string origBytes;
+                for (const ManifestFile& mf : m.files) {
+                    if (mf.id == "edhm_2dmigoto") { origBytes.assign(static_cast<size_t>(mf.size), 'X'); break; }
+                }
+                writeAll(cachedEdhm, origBytes);
+                Manifest mOffCorrupt;
+                std::vector<PayloadFile> fOffCorrupt;
+                check(up9.loadCurrentManifest(&mOffCorrupt, &fOffCorrupt, &err9),
+                      "opted-out loadCurrentManifest ignores same-length corrupt opt-in cache file: " + err9);
+                bool hasEdhmOff = false;
+                for (const PayloadFile& pf : fOffCorrupt) if (pf.id == "edhm_2dmigoto") hasEdhmOff = true;
+                check(!hasEdhmOff, "opted-out loadCurrentManifest skips corrupt opt-in file");
+                LauncherState st9on;
+                st9on.load(P(roots9.launcherDir(), L"launcher.ini"), nullptr);
+                st9on.setEdhm2dMigoto(true);
+                check(st9on.save(&err9), "re-enables edhm_2dmigoto=on for corrupt-cache test");
+                Manifest mOnCorrupt;
+                std::vector<PayloadFile> fOnCorrupt;
+                check(up9.loadCurrentManifest(&mOnCorrupt, &fOnCorrupt, &err9),
+                      "opted-in loadCurrentManifest still loads core files when opt-in cache file is corrupt: " + err9);
+                bool hasEdhmOn = false;
+                for (const PayloadFile& pf : fOnCorrupt) if (pf.id == "edhm_2dmigoto") hasEdhmOn = true;
+                check(!hasEdhmOn, "opted-in loadCurrentManifest omits corrupt opt-in cache file instead of breaking core");
+                const UpdateCheck corruptCheck = up9.check();
+                check(corruptCheck.outcome == UpdateOutcome::Available,
+                      "updater.check() offers Available when opted-in cache file is same-length corrupt");
+            }
+        }
+
+        // Sean #6: opted-in user whose optional EDHM zip download/verification fails (e.g. AV quarantine)
+        // STILL downloads and adopts the core ED-UP update cleanly, surfacing a non-fatal warning.
+        {
+            const std::wstring base6 = fresh("edhm-optin-nonfatal-update");
+            const LauncherRoots roots6 = launcherRoots(base6);
+            std::string err6;
+            {
+                CreateDirectoryW(roots6.launcherDir().c_str(), nullptr);
+                LauncherState st6;
+                st6.load(P(roots6.launcherDir(), L"launcher.ini"), nullptr);
+                st6.setEdhm2dMigoto(true);
+                check(st6.save(&err6), "saves edhm_2dmigoto=on for non-fatal opt-in update test: " + err6);
+            }
+            ScriptedHttp http6;
+            http6.replies[latestUrl()] = ok(releaseJson(rel), "\"etag-edhm-6\"");
+            serveRelease(&http6, rel);
+            // Break ONLY the optional EDHM asset download (simulating AV/network failure on that zip).
+            std::string edhmAssetName;
+            for (const ManifestAsset& a : rel.manifest.assets) {
+                if (a.name.rfind("ed-up-edhm-", 0) == 0) { edhmAssetName = a.name; break; }
+            }
+            check(!edhmAssetName.empty(), "schema-3 fixture has ed-up-edhm-* asset");
+            Reply brokenOptIn;
+            brokenOptIn.status = 500;
+            http6.replies[kDownloads + rel.name + "/" + edhmAssetName] = brokenOptIn;
+            Updater up6(http6, settingsFor(base6));
+            const UpdateCheck c6 = up6.check();
+            check(c6.outcome == UpdateOutcome::Available, "check sees schema-3 release with broken EDHM asset");
+            std::string optInWarn6;
+            check(up6.downloadUpdate(c6, nullptr, {}, &err6, nullptr, &optInWarn6),
+                  "downloadUpdate still succeeds for core files when opt-in EDHM asset fails: " + err6);
+            check(!optInWarn6.empty(),
+                  "downloadUpdate reports non-fatal opt-in warning when EDHM asset fails");
+            check(up6.commitManifest(c6, &err6),
+                  "commitManifest adopts core ED-UP release even when opt-in EDHM blob is missing: " + err6);
+            Manifest m6;
+            std::vector<PayloadFile> f6;
+            check(up6.loadCurrentManifest(&m6, &f6, &err6),
+                  "loadCurrentManifest succeeds for core files after non-fatal opt-in failure: " + err6);
+            bool hasCore6 = false;
+            bool hasEdhm6 = false;
+            for (const PayloadFile& pf : f6) {
+                if (pf.id == "graphics") hasCore6 = true;
+                if (pf.id == "edhm_2dmigoto") hasEdhm6 = true;
+            }
+            check(hasCore6 && !hasEdhm6,
+                  "adopted release has core files ready and omits unavailable opt-in EDHM file");
+            // Follow-up smaller #3 + final smaller #2/#3: routine check() does NOT loop re-offering the same
+            // release whose opt-in asset just failed, while a missing core cache file OR a newer manifest still
+            // reports UpdateOutcome::Available, and clearing edhm_optin_failed_manifest removes the key cleanly.
+            const UpdateCheck afterFailCheck = up6.check();
+            check(afterFailCheck.outcome == UpdateOutcome::UpToDate,
+                  "updater.check() reports UpToDate instead of looping after opt-in failure on adopted release");
+            // Missing core file still reports Available while edhm_optin_failed_manifest is set.
+            {
+                std::wstring coreBlob;
+                for (const PayloadFile& pf : f6) {
+                    if (pf.id == "graphics") { coreBlob = pf.path; break; }
+                }
+                const std::string savedCore = readAll(coreBlob);
+                check(!coreBlob.empty() && DeleteFileW(coreBlob.c_str()) != 0,
+                      "temporarily removed core graphics blob while edhm_optin_failed_manifest is set");
+                check(up6.check().outcome == UpdateOutcome::Available,
+                      "missing core cache file still returns UpdateOutcome::Available while edhm_optin_failed_manifest is set");
+                writeAll(coreBlob, savedCore);
+                check(up6.check().outcome == UpdateOutcome::UpToDate,
+                      "restoring core graphics blob returns to UpToDate while edhm_optin_failed_manifest is set");
+            }
+            // A newer manifest (relEdhmNext, v1.6.0) still reports Available while edhm_optin_failed_manifest is set.
+            {
+                const Rel newerRel = loadRel("relEdhmNext");
+                http6.replies[latestUrl()] = ok(releaseJson(newerRel), "\"etag-edhm-6-newer\"");
+                serveRelease(&http6, newerRel);
+                check(up6.check().outcome == UpdateOutcome::Available,
+                      "newer manifest still returns UpdateOutcome::Available while edhm_optin_failed_manifest is set");
+                http6.replies[latestUrl()] = ok(releaseJson(rel), "\"etag-edhm-6\"");
+            }
+            {
+                LauncherState st6retry;
+                st6retry.load(P(roots6.launcherDir(), L"launcher.ini"), nullptr);
+                check(!st6retry.edhmOptInFailedManifest().empty(),
+                      "launcher.ini records edhm_optin_failed_manifest for the failed opt-in release");
+                st6retry.setEdhmOptInFailedManifest(std::string());
+                check(st6retry.save(&err6), "clears edhm_optin_failed_manifest for explicit retry");
+                check(readAll(P(roots6.launcherDir(), L"launcher.ini")).find("edhm_optin_failed_manifest") == std::string::npos,
+                      "clearing edhm_optin_failed_manifest removes the key from launcher.ini instead of leaving it empty");
+            }
+            check(up6.check().outcome == UpdateOutcome::Available,
+                  "clearing edhm_optin_failed_manifest allows explicit retry to fetch the opt-in asset");
+        }
+
+        // Issue #258-5: after a launcher restart following an opt-in download failure, the warning
+        // is restored (not lost in memory) while startup check stays UpToDate (no retry loop).
+        {
+            const std::wstring base258 = fresh("edhm-restart-retry");
+            const LauncherRoots roots258 = launcherRoots(base258);
+            const std::wstring self258 = P(base258, L"self.exe");
+            writeAll(self258, "the running launcher");
+            CreateDirectoryW(roots258.launcherDir().c_str(), nullptr);
+            {
+                LauncherState st;
+                std::string serr;
+                st.load(P(roots258.launcherDir(), L"launcher.ini"), nullptr);
+                st.setEdhm2dMigoto(true);
+                check(st.save(&serr), "issue258-5: saves edhm_2dmigoto=on before session failure test");
+            }
+            ScriptedHttp http258;
+            http258.replies[latestUrl()] = ok(releaseJson(rel), "\"etag-edhm-258\"");
+            serveRelease(&http258, rel);
+            std::string edhmAssetName;
+            for (const ManifestAsset& a : rel.manifest.assets) {
+                if (a.name.rfind("ed-up-edhm-", 0) == 0) { edhmAssetName = a.name; break; }
+            }
+            const Reply goodOptIn = http258.replies[kDownloads + rel.name + "/" + edhmAssetName];
+            Reply brokenOptIn;
+            brokenOptIn.status = 500;
+            http258.replies[kDownloads + rel.name + "/" + edhmAssetName] = brokenOptIn;
+
+            // Session 1: core update succeeds while opt-in EDHM asset fails.
+            {
+                Ui ui1;
+                LauncherSession s1(envFor(&ui1, &http258, base258, true, self258));
+                s1.start();
+                check(ui1.pump([&]() {
+                          return s1.payloadState() != PayloadState::Loading &&
+                                 s1.checkState() == CheckState::Available;
+                      }),
+                      "issue258-5: session 1 sees schema-3 release available");
+                s1.beginUpdate();
+                check(ui1.pump([&]() { return !s1.updating(); }),
+                      "issue258-5: session 1 finishes core update despite failed opt-in asset");
+                check(!s1.edhmWarning().empty() && s1.checkState() == CheckState::UpToDate,
+                      "issue258-5: session 1 surfaces opt-in warning and settles UpToDate");
+                s1.shutdown();
+            }
+            // Session 2 (restart): warning persists and startup check stays UpToDate (no loop).
+            {
+                Ui ui2;
+                LauncherSession s2(envFor(&ui2, &http258, base258, true, self258));
+                s2.start();
+                check(ui2.pump([&]() {
+                          return s2.payloadState() != PayloadState::Loading &&
+                                 s2.checkState() != CheckState::Checking &&
+                                 s2.checkState() != CheckState::NotYet;
+                      }),
+                      "issue258-5: restarted session finishes startup check and payload load");
+                check(s2.checkState() == CheckState::UpToDate,
+                      "issue258-5: restarted session stays UpToDate without looping on failed opt-in");
+                check(s2.edhmOptInDownloadFailed() && !s2.edhmWarning().empty(),
+                      "issue258-5: restarted session surfaces failed opt-in state and warning");
+                // A retry that still fails (HTTP 500) keeps warning & failed state and does NOT fire payloadSwitched.
+                const int switchedBeforeFailedRetry = ui2.switched;
+                s2.retryEdhmOptInDownload();
+                check(ui2.pump([&]() {
+                          return !s2.updating() && s2.checkState() == CheckState::UpToDate &&
+                                 s2.edhmOptInDownloadFailed();
+                      }),
+                      "issue258-5: failing retryEdhmOptInDownload settles back to UpToDate with failed opt-in state");
+                check(!s2.edhmWarning().empty() && ui2.switched == switchedBeforeFailedRetry,
+                      "issue258-5: failing retry keeps warning visible without switching away from Settings");
+                // Explicit retry once asset recovers downloads ONLY the missing opt-in asset without toggling edhm_2dmigoto.
+                http258.replies[kDownloads + rel.name + "/" + edhmAssetName] = goodOptIn;
+                s2.retryEdhmOptInDownload();
+                check(ui2.pump([&]() {
+                          return !s2.updating() && s2.checkState() != CheckState::Checking &&
+                                 payloadInfo().find("edhm_2dmigoto") != nullptr;
+                      }),
+                      "issue258-5: retryEdhmOptInDownload fetches missing opt-in asset after restart without toggling");
+                check(s2.edhm2dMigoto() && !s2.edhmOptInDownloadFailed() && s2.edhmWarning().empty(),
+                      "issue258-5: successful retry clears failed opt-in state and warning while keeping opt-in on");
+                check(readAll(P(roots258.launcherDir(), L"launcher.ini")).find("edhm_optin_failed_manifest") == std::string::npos,
+                      "issue258-5: successful retry removes edhm_optin_failed_manifest from launcher.ini");
+                s2.shutdown();
+            }
+            // Session 3: when opt-in is turned OFF with an AV-interference warning set before payloadLoaded
+            // completes, payloadLoaded must preserve that warning instead of clearing it.
+            {
+                Ui ui3;
+                LauncherSession s3(envFor(&ui3, &http258, base258, true, self258));
+                s3.start();
+                s3.setEdhm2dMigoto(false, nullptr);
+                s3.setEdhmWarning(kEdhmInterferenceWarning);
+                check(ui3.pump([&]() {
+                          return s3.payloadState() != PayloadState::Loading &&
+                                 s3.checkState() != CheckState::Checking &&
+                                 s3.checkState() != CheckState::NotYet;
+                      }),
+                      "issue258-5: session 3 finishes startup payload load after AV fallback opt-out");
+                check(s3.edhmWarning() == kEdhmInterferenceWarning,
+                      "issue258-5: payloadLoaded preserves AV-interference warning when edhm_2dmigoto is off");
+                s3.shutdown();
+            }
+        }
+    }
+}
+
+void testControlRepaint() {
+    section("control repaint");
+    const ui::ThemeMode previousMode = ui::themeMode();
+    ui::setThemeMode(ui::ThemeMode::Dark);
+    ui::buildFonts(96);
+    const ui::Theme& t = ui::theme();
+
+    HWND parent = CreateWindowExW(WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW, L"STATIC", L"", WS_POPUP,
+                                  0, 0, 320, 160, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
+    check(parent != nullptr, "creates hidden host window for control repaint checks");
+    if (!parent) {
+        ui::setThemeMode(previousMode);
+        return;
+    }
+
+    constexpr int kSurfaceW = 220;
+    constexpr int kSurfaceH = 60;
+    constexpr COLORREF kSentinel = RGB(255, 0, 255);
+    BITMAPINFO bmi{};
+    bmi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+    bmi.bmiHeader.biWidth = kSurfaceW;
+    bmi.bmiHeader.biHeight = -kSurfaceH;
+    bmi.bmiHeader.biPlanes = 1;
+    bmi.bmiHeader.biBitCount = 32;
+    bmi.bmiHeader.biCompression = BI_RGB;
+    void* bits = nullptr;
+    HDC memDc = CreateCompatibleDC(nullptr);
+    HBITMAP bitmap = memDc ? CreateDIBSection(memDc, &bmi, DIB_RGB_COLORS, &bits, nullptr, 0) : nullptr;
+    HGDIOBJ oldBitmap = (memDc && bitmap) ? SelectObject(memDc, bitmap) : nullptr;
+    check(memDc != nullptr && bitmap != nullptr, "creates offscreen 32-bit DIB for paint verification");
+
+    auto fillSurface = [&](COLORREF colour) {
+        RECT full{0, 0, kSurfaceW, kSurfaceH};
+        ui::fillRect(memDc, full, colour);
+    };
+
+    if (memDc && bitmap) {
+        HWND button = ui::makeButton(parent, L"Install", 101, ui::ButtonStyle::Primary, ui::fonts().body);
+        HWND checkbox = ui::makeCheckbox(parent, L"Keep settings", 102, false, ui::fonts().body);
+        check(button != nullptr && checkbox != nullptr, "creates owner-drawn button and checkbox");
+        if (button && checkbox) {
+            MoveWindow(button, 0, 0, 120, 32, FALSE);
+            MoveWindow(checkbox, 0, 40, 180, 22, FALSE);
+            check(SendMessageW(button, WM_ERASEBKGND, reinterpret_cast<WPARAM>(memDc), 0) == 1,
+                  "owner-drawn button suppresses system WM_ERASEBKGND");
+            check(SendMessageW(checkbox, WM_ERASEBKGND, reinterpret_cast<WPARAM>(memDc), 0) == 1,
+                  "owner-drawn checkbox suppresses system WM_ERASEBKGND");
+            ui::setButtonStyle(button, ui::ButtonStyle::Primary);
+            ui::setButtonStyle(button, ui::ButtonStyle::Secondary);
+            DRAWITEMSTRUCT buttonItem{};
+            buttonItem.CtlType = ODT_BUTTON;
+            buttonItem.hwndItem = button;
+            buttonItem.hDC = memDc;
+            buttonItem.rcItem = RECT{0, 0, 120, 32};
+            fillSurface(kSentinel);
+            check(ui::drawOwnerDrawn(&buttonItem, 96), "drawOwnerDrawn paints restyled button");
+            check(GetPixel(memDc, 0, 0) == t.cardBg && GetPixel(memDc, 6, 16) == t.control,
+                  "restyled secondary button paints card surface and themed control face");
+            check(!ui::hasStyledComboField(button) && !ui::hasStyledComboField(nullptr),
+                  "hasStyledComboField is false for buttons and null handles");
+        }
+
+        HWND combo = ui::makeCombo(parent, 103, 96, true);
+        check(combo != nullptr, "creates an owner-drawn dropdown");
+        if (combo) {
+            const bool wine = runningUnderWine();
+            check(ui::hasStyledComboField(combo) == wine,
+                  "dropdown uses buffered chrome on Wine and native chrome on Windows");
+            MoveWindow(combo, 0, 0, 200, 120, FALSE);
+            SendMessageW(combo, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"Alpha"));
+            SendMessageW(combo, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"Beta"));
+            SendMessageW(combo, CB_SETCURSEL, 0, 0);
+            if (wine) {
+                check(SendMessageW(combo, WM_ERASEBKGND, reinterpret_cast<WPARAM>(memDc), 0) == 1,
+                      "styled combo skips default WM_ERASEBKGND");
+                RECT client{};
+                GetClientRect(combo, &client);
+                fillSurface(kSentinel);
+                SendMessageW(combo, WM_PRINTCLIENT, reinterpret_cast<WPARAM>(memDc), PRF_CLIENT);
+                check(GetPixel(memDc, 0, 0) == t.cardBg && GetPixel(memDc, 5, client.bottom / 2) == t.control,
+                      "WM_PRINTCLIENT paints the closed combo field with card surface and control fill");
+                COMBOBOXINFO info{};
+                info.cbSize = sizeof(info);
+                check(GetComboBoxInfo(combo, &info) != FALSE && info.hwndList != nullptr,
+                      "styled combo exposes its popup listbox handle");
+                if (info.hwndList) {
+                    fillSurface(kSentinel);
+                    check(SendMessageW(info.hwndList, WM_ERASEBKGND, reinterpret_cast<WPARAM>(memDc), 0) == 1 &&
+                          GetPixel(memDc, 1, 1) == t.cardBg,
+                          "styled combo popup paints the card background during WM_ERASEBKGND");
+                }
+            }
+
+            DRAWITEMSTRUCT comboItem{};
+            comboItem.CtlType = ODT_COMBOBOX;
+            comboItem.hwndItem = combo;
+            comboItem.hDC = memDc;
+            comboItem.rcItem = RECT{0, 0, 180, 24};
+            comboItem.itemID = 0;
+            comboItem.itemState = ODS_COMBOBOXEDIT;
+            fillSurface(kSentinel);
+            ui::drawComboItem(&comboItem, 96);
+            check(GetPixel(memDc, 1, 1) == (wine ? kSentinel : t.cardBg),
+                  "native dropdown paints its selection through WM_DRAWITEM; Wine paints the field as a unit");
+
+            comboItem.itemState = 0;
+            fillSurface(kSentinel);
+            ui::drawComboItem(&comboItem, 96);
+            check(GetPixel(memDc, 1, 1) == t.cardBg,
+                  "drawComboItem paints unselected popup rows with the card background");
+
+            comboItem.itemID = 1;
+            comboItem.itemState = ODS_SELECTED;
+            fillSurface(kSentinel);
+            ui::drawComboItem(&comboItem, 96);
+            check(GetPixel(memDc, 1, 1) == t.controlHover,
+                  "drawComboItem paints selected popup rows with the hover background");
+
+            ui::styleCombo(combo, 144, false);
+            check(ui::hasStyledComboField(combo) == wine, "a DPI change preserves the dropdown's paint path");
+            if (wine) {
+                fillSurface(kSentinel);
+                SendMessageW(combo, WM_PRINTCLIENT, reinterpret_cast<WPARAM>(memDc), PRF_CLIENT);
+                check(GetPixel(memDc, 0, 0) == t.windowBg,
+                      "styleCombo updates the closed field outer surface when moved off a card");
+            }
+        }
+    }
+
+    if (memDc && oldBitmap) SelectObject(memDc, oldBitmap);
+    if (bitmap) DeleteObject(bitmap);
+    if (memDc) DeleteDC(memDc);
+    DestroyWindow(parent);
+    ui::setThemeMode(previousMode);
+}
+
 int main(int argc, char** argv) {
+    if (argc == 3 && std::strcmp(argv[1], "--test-stalled-replacement") == 0) {
+        const std::wstring readyName = widenUtf8(argv[2]);
+        HANDLE reservation = OpenEventW(SYNCHRONIZE, FALSE, kInstanceHandoffEvent);
+        HANDLE ready = OpenEventW(EVENT_MODIFY_STATE, FALSE, readyName.c_str());
+        if (reservation && ready) {
+            SetEvent(ready);
+            WaitForSingleObject(reservation, 5000);
+        }
+        if (ready) CloseHandle(ready);
+        if (reservation) CloseHandle(reservation);
+        return 0;
+    }
+    if (argc == 3 && std::strcmp(argv[1], "--test-approved-replacement") == 0) {
+        if (!takeInstanceMutex(4000, true)) return 1;
+        HANDLE ready = OpenEventW(EVENT_MODIFY_STATE, FALSE, widenUtf8(argv[2]).c_str());
+        releaseInstanceMutex();
+        if (!ready) return 1;
+        SetEvent(ready);
+        CloseHandle(ready);
+        return 0;
+    }
     // The stand-in for the elevated copy: applyElevated starts this program with --apply-plan.
     if (argc == 5 && std::strcmp(argv[1], "--apply-plan") == 0 && std::strcmp(argv[3], "--key") == 0) {
         const char* keys[2] = {argv[4], nullptr};
         return applyPlanFile(widenUtf8(argv[2]), keys);
+    }
+    if (argc == 2 && std::strcmp(argv[1], "--test-slow-probe") == 0) {
+        Sleep(10000);
+        return 0;
+    }
+    if (argc == 2 && std::strcmp(argv[1], "--test-ok-probe") == 0) {
+        wchar_t envBuf[1024]{};
+        const DWORD n = GetEnvironmentVariableW(L"XR_RUNTIME_JSON", envBuf, 1024);
+        const std::string xrEnv = (n > 0 && n < 1024) ? narrowUtf8(std::wstring(envBuf, n)) : "(unset)";
+        std::printf("edup_openxr_probe=1\nloader_loaded=1\ninstance_created=1\nheadset_present=1\n"
+                    "result_code=0\nruntime_name=SteamVR/OpenXR\nruntime_version=2.8.4\nsystem_name=%s\n",
+                    xrEnv.c_str());
+        std::fflush(stdout);
+        return 0;
+    }
+    if (argc == 2 && std::strcmp(argv[1], "--test-crash-probe") == 0) {
+        return 42;
+    }
+    if ((argc == 5 || argc == 6) && std::strcmp(argv[1], "--test-probe-helper") == 0) {
+        // The elevation is passed in, so the result does not depend on how the runner's token looks
+        // (GitHub's Windows runners are UAC-disabled admins: TokenIsElevated=1).
+        const std::wstring root = widenUtf8(argv[2]);
+        const std::wstring game = std::strcmp(argv[3], "-") == 0 ? std::wstring() : widenUtf8(argv[3]);
+        const char* keys[2] = {argv[4], nullptr};
+        const bool elevated = argc == 6 && std::strcmp(argv[5], "elevated") == 0;
+        return runOpenXrProbeHelper(launcherRoots(root), game, elevated, keys);
     }
     if (argc < 5) {
         std::printf("usage: launcher_test <repo root> <fixtures dir> <scratch dir> <fakes dir>\n");
@@ -6441,6 +9367,8 @@ int main(int argc, char** argv) {
     testPayload();
     testHttp();
     testCore();
+    testSettingsFolder();
+    testInstanceHandoff();
     testRegister();
     testSelfUpdate();
     testPlanFile();
@@ -6464,6 +9392,9 @@ int main(int argc, char** argv) {
     testArgs();
     testLauncherFixes();
     testSettingsXmlLaunchMode();
+    testEdhm2dMigoto();
+    testVrHeadsetDetection();
+    testControlRepaint();
     endFakes();
     SetEnvironmentVariableW(L"EDUP_FAKE_STEAM_LOG", nullptr);
 

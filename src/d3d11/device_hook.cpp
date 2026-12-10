@@ -3,6 +3,7 @@
 #include "ui_layer.h"
 #include "gpu_timing.h"
 #include "gpu_frame_timing.h"
+#include "flat_cpu_trace.h"   // the flat profile's CPU markers: event 5 per owned Present, spans 0x200-0x207
 #include "gpu_census.h"   // gpuCensusFrameWorkOpen/End: the frame's GPU work span's door end (2026-10-14)
 #include "native_timing.h"
 #include "../common/native_present_trace.h"
@@ -36,6 +37,8 @@ extern "C" IMAGE_DOS_HEADER __ImageBase;
 #include "../common/d3d11_device_slots.h"   // kDevSlotCheckFormatSupport / kDevSlotCheckFeatureSupport
 #include "../common/format_query_log.h"     // formatHooksInstalledLine: the one line that says the hooks went on
 #include "../common/temporal_mode.h"
+#include "../common/texture_lod_bias.h"
+#include "texture_lod_bias_reader.h"
 #include "../common/runtime_profile.h"
 #include "../common/frame_flag.h"
 #include "hmd_reset_press.h"   // hmdResetPressFrame: the players HMD recentre key, watched for the seat memory
@@ -102,8 +105,10 @@ extern "C" IMAGE_DOS_HEADER __ImageBase;
 #include "mem_tick.h"        // memWatchTick: the process memory watch, once per owned Present (one atomic read; its thread does the sampling)
 #include "vertex_resync_hook.h"   // vertexResyncInstall at startup, vertexResyncPoll once a second: the f3d vertex-buffer cache repair (both profiles)
 #include "light_grid_cache_hook.h"   // lightGridCacheInstall at startup, lightGridCachePoll once a second, lightGridCacheNoteFrame per Present: the fragment-culling grid cache (both profiles)
+#include "stream_boost.h"            // streamBoostInstall at startup, streamBoostNoteFrame per Present, streamBoostPoll once a second: system-adaptive asset streaming boost (both profiles)
 #include "vehicle_rig.h"   // vehicleRigInstall at startup, vehicleRigPoll once a second (the vehicle frame's rigs, issue 186)
 #include "terrain_cull_cover_hook.h"   // terrainCullCoverInstall at startup, terrainCullCoverPoll once a second: the terrain cull frustum cover (VR)
+#include "carrier_door_occlusion_hook.h"   // carrierDoorOcclusionInstall at startup, carrierDoorOcclusionPoll once a second: Fleet Carrier bulkhead doorway occlusion exemption (both profiles, issue #343)
 #include "cross_profile_cost.h"   // the flat hooks' and the creation captures' cost while VR is active (log only)
 #include "frame_ticks.h"     // g_frameTicks: what the Present hook's own work cost, by name
 #include "boundary_tick.h"   // one fault budget per frame-boundary tick
@@ -958,6 +963,8 @@ HRESULT STDMETHODCALLTYPE hookedCreateTexture2D(ID3D11Device* self,
         if (shrunk) desc = &netDesc;
     }
     const HRESULT hr = createTexture2DForwarded(self, desc, init, out);
+    // The Map hook's memo forgets the new texture's address, as hookedDevCreate does for the other resource creates.
+    if (SUCCEEDED(hr) && out && *out) vScreenMapMemoForget(*out);
     if (self == g_state->device) {
         if (FAILED(hr)) {
             noteDeviceCreateFailure(kDevCreateTexture2D, hr, desc, init, false);
@@ -1144,6 +1151,12 @@ template <size_t Slot, bool FirstIsResource>
 HRESULT STDMETHODCALLTYPE hookedDevCreate(ID3D11Device* self, const void* first,
                                           const void* second, void** out) {
     const HRESULT hr = g_state->realDevCreate[Slot](self, first, second, out);
+    // A new buffer or texture may sit where a destroyed resource lived: the Map hook's memo forgets the address
+    // (vscreen.h, vScreenMapMemoForget). Every device, not only ours: it is a load and a compare, and it leaves no
+    // address memoised across a create whatever device made it. Views are not resources and are never mapped.
+    if constexpr (Slot == kDevCreateBuffer || Slot == kDevCreateTexture1D || Slot == kDevCreateTexture3D) {
+        if (SUCCEEDED(hr) && out && *out) vScreenMapMemoForget(*out);
+    }
     // Patching in place hooks the CLASS, so another device sharing the table
     // arrives here too. It gets the same forward; only ours gets the line.
     if (self == g_state->device) {
@@ -1414,7 +1427,7 @@ void tickHotkeys() {
         ++g_state->missedDumpNotes;
         Log::get().note(
             "the camera history key was pressed, but another window had "
-            "focus, so nothing was written. EDVR only acts on its hotkeys "
+            "focus, so nothing was written. ED-UP only acts on its hotkeys "
             "while Elite itself is the active window -- otherwise a key "
             "typed in a browser would reach it. Click on the game window "
             "(the flat one on your desktop) and press it again. Said at most "
@@ -1595,7 +1608,7 @@ void tickMtSample() {
                     "multithread protection CHANGED to %s (change #%u, "
                     "frame %llu). Every one of these makes Windows re-lay "
                     "the context's entire function table, which is what "
-                    "removes EDVR's hooks from it. Reported for the first "
+                    "removes ED-UP's hooks from it. Reported for the first "
                     "few and then at doublings.",
                     now ? "ON" : "off", n,
                     static_cast<unsigned long long>(g_state->mtFrames));
@@ -1632,10 +1645,10 @@ void tickFrameFlagPeer() {
                 Log::get().note(
                     "frame_flag: LAYOUT MISMATCH -- this d3d11.dll was built with the "
                     "shared channel's v%u, the VR runtime half beside it with v%u. They "
-                    "come from different EDVR builds, so the channel between them is "
+                    "come from different ED-UP builds, so the channel between them is "
                     "refused: everything that crosses it (the transition-flash hold, "
                     "the on-foot camera, the intro recentre, the "
-                    "settings menu's door) is absent this session. Reinstall EDVR so "
+                    "settings menu's door) is absent this session. Reinstall ED-UP so "
                     "both halves match.",
                     kFrameFlagVersion, theirs);
             }
@@ -1716,7 +1729,7 @@ void presentFrameBoundary() {
     // The optimized station's tick: the setting, the seal and release rules, the held cell in the pad's frame, the 30 s summary.
     tkOptimizedStation.run([] { optimizedStationFrame(static_cast<uint32_t>(g_state->frameCounter)); });
     tkConcoursePane.run([] { concoursePaneTick(g_state->device, static_cast<uint32_t>(g_state->frameCounter), GetTickCount64()); });
-    tkLightGridCache.run([] { lightGridCacheNoteFrame(g_state->frameCounter); });   // the frame count for the grid cache's 30 s line
+    tkLightGridCache.run([] { lightGridCacheNoteFrame(g_state->frameCounter); streamBoostNoteFrame(runtimeFlatProfile()); });   // the frame count for the grid cache's 30 s line and frame-time EMA for the streaming boost
     tkHotkeys.run(tickHotkeys);
     tkIntroSkipFlat.run([] { introSkipTickFlat(); });
     tkAaCompare.run([] { aaCompareTick(); });
@@ -1808,10 +1821,13 @@ void presentFrameBoundary() {
             // The vertex-buffer resync's 60 s count and its ten-minute heartbeat: it needs no vScreen State, so it is asked here, after the reload, in both profiles.
             vertexResyncPoll(stampMs());
             lightGridCachePoll(stampMs());
+            streamBoostPoll();
             // The vehicle rig's 30 s health line (issue 186).
             vehicleRigPoll(stampMs());
             // The terrain cull cover's ten-minute heartbeat (written while its hook is live, zero counts included).
             terrainCullCoverPoll(stampMs());
+            // The Fleet Carrier bulkhead doorway occlusion exemption (activates on foot aboard a Fleet Carrier, ten-minute heartbeat while active).
+            carrierDoorOcclusionPoll(stampMs());
             // The three diagnostic keys follow the file too (the menu's Hotkeys page).
             configureDiagnosticHotkeys();
             g_state->fssModeLatchWanted = true;
@@ -1893,6 +1909,20 @@ HRESULT STDMETHODCALLTYPE hookedPresent(IDXGISwapChain* self, UINT syncInterval,
     // (nativeTimingPresentBegin / NotePresent, renderBoundaryNoteOwnedPresent / Present, vramAdapterOf) are null-safe
     // and are not skipped. v0.17.0 .. v0.19.1 dereferenced it unguarded here: first Present, 0xC0000005.
     ID3D11Device* const dev = g_state->device;
+    // The flat CPU markers (flat_cpu_trace.h). Started once here, so a session that begins before vScreen binds still
+    // gets the provider; the start is idempotent. The sequence and the first command are read now, before the boundary.
+    static bool cpuTraceStarted = false;
+    if (!cpuTraceStarted) {
+        cpuTraceStarted = true;
+        const bool registered = openxr::NativeCpuTrace::get().start();
+        Log::get().note("cpu trace: provider D3885FA1 registered=%u externally_enabled=%u error=%lu",
+                        registered ? 1u : 0u, openxr::NativeCpuTrace::get().enabled() ? 1u : 0u,
+                        static_cast<unsigned long>(openxr::NativeCpuTrace::get().counters().lastError));
+    }
+    const bool flatTrace = flatCpuTraceOn();
+    const uint64_t flatSequence = g_state->frameCounter;
+    const uint64_t flatFirstCommandUs = flatTrace ? flatTraceTakeFirstCommandUs() : 0;
+    if (!flatTrace) g_flatCpuTraceFrame.prevHookReturnUs = 0;
     vrSsaaGateNotePresent();  // log only: the first Present's place in the order of the Supersampling lines
     // The frame-tick chain starts here (frame_ticks.h): what follows, to this
     // hook's return, is EDVR's or the driver's; what came before it is the game's.
@@ -1921,6 +1951,7 @@ HRESULT STDMETHODCALLTYPE hookedPresent(IDXGISwapChain* self, UINT syncInterval,
     // the game's own context. Before this call, so the pair is still inside the census scope that the boundary after the Present closes.
     ID3D11DeviceContext* workContext = nullptr;
     if (dev) dev->GetImmediateContext(&workContext);
+    ID3D11DeviceContext* const flatContext = workContext;   // identity only: the first-command stamp is armed with it after the Present
     if (workContext && gpuCensusFrameWorkOpen()) {
         gpuCensusFrameWorkEnd(workContext);
     }
@@ -1935,6 +1966,7 @@ HRESULT STDMETHODCALLTYPE hookedPresent(IDXGISwapChain* self, UINT syncInterval,
         Log::get().note("%s", line);
     }
     if (flatProfileNow && !(flags & DXGI_PRESENT_TEST)) concoursePaneBakePresent(self);   // TEMPORARY (the concourse bake): keeps the back buffer, or puts the kept image back. One load otherwise
+    if (flatProfileNow && !xessFgOwns(self)) xessFgDebugViewUnbridged();   // advanced.xess_fg_debug_view: with no bridge, the log says once why the debug view does nothing
     const int64_t presentT0 = qpcNow();
     // A bridged swap chain (xess_fg.h) lives on a hidden window and is never presented: its frame goes to the XeSS-FG proxy.
     const HRESULT hr = xessFgOwns(self) ? xessFgPresent(self, presentSync, flags)
@@ -2008,7 +2040,11 @@ HRESULT STDMETHODCALLTYPE hookedPresent(IDXGISwapChain* self, UINT syncInterval,
     g_frameTicks.markAt("present_post", boundaryT0);
     g_frameTicks.boundary(true);
     // Each tick runs under a budget of its own (boundary_tick.h).
-    presentFrameBoundary();
+    {
+        openxr::NativeCpuTraceSpan span(EdvrCpuFlatFrameBoundary, flatTrace);
+        presentFrameBoundary();
+        span.finishVoid(0);
+    }
     const int64_t boundaryT1 = qpcNow();
     // Whatever the boundary did after its last tick (all of it, when
     // graphicsRuntimeDisabled cut it short), and the end of the boundary's ticks.
@@ -2030,7 +2066,39 @@ HRESULT STDMETHODCALLTYPE hookedPresent(IDXGISwapChain* self, UINT syncInterval,
     nativeTimingNotePresent(dev, traceToken, trace);
     frameTick("timing_note");
     // XeLL's frame start for the bridged swap chain: its latency sleep, the last thing before Elite starts the next frame.
-    if (xessFgOwns(self)) xessFgFrameStart();
+    const bool bridged = xessFgOwns(self);
+    if (bridged) xessFgFrameStart();
+    // The flat CPU markers' one event per owned Present. The hook's return is read after XeLL's frame start, the last thing here.
+    if (flatTrace) {
+        const uint64_t hookReturnUs = edvrNativeTraceNowUs();
+        const DWORD threadId = GetCurrentThreadId();
+        const bool prevValid = g_flatCpuTraceFrame.prevHookReturnUs != 0 && g_flatCpuTraceFrame.prevThread == threadId;
+        const uint64_t firstCommandUs = prevValid ? flatFirstCommandUs : 0;
+        EdvrNativePresentFramePayload payload{};
+        payload.timestampUs = hookReturnUs;
+        payload.sequence = flatSequence;
+        payload.prevHookReturnUs = prevValid ? g_flatCpuTraceFrame.prevHookReturnUs : 0;
+        payload.firstCommandUs = firstCommandUs;
+        payload.hookEnterUs = trace.beginUs;
+        payload.presentBeginUs = trace.realBeginUs;
+        payload.presentEndUs = trace.realEndUs;
+        payload.callbackEndUs = trace.endUs;
+        payload.hookReturnUs = hookReturnUs;
+        payload.thread = static_cast<uint32_t>(threadId);
+        payload.result = static_cast<int32_t>(hr);
+        payload.syncInterval = presentSync;
+        payload.presentFlags = flags;
+        payload.flags = static_cast<uint16_t>(
+            (prevValid ? EdvrPresentPrevValid : 0) |
+            (firstCommandUs != 0 ? EdvrPresentFirstCommandValid : 0) |
+            (bridged ? EdvrPresentBridged : 0) |
+            ((flags & DXGI_PRESENT_TEST) != 0 ? EdvrPresentTest : 0));
+        payload.generatedFrames = static_cast<uint16_t>(xessFgActiveGeneratedFrames());
+        openxr::NativeCpuTrace::get().emitPresentFrame(payload);
+        g_flatCpuTraceFrame.prevHookReturnUs = hookReturnUs;
+        g_flatCpuTraceFrame.prevThread = threadId;
+        if (flatContext) flatTraceArmFirstCommand(flatContext);
+    }
     return hr;
 }
 
@@ -2266,7 +2334,7 @@ void configureDiagnosticHotkeys() {
         {&s.blendProbeKey, &s.blendProbeKeyText, Config::get().getString("hotkey.blend_probe", ""),
          "hotkey.blend_probe", "blend probe",
          "hotkey: blend_probe is set but bound nothing, so the blend probe cannot be armed this session.",
-         " Captures 3 frames (the draws that blend or write no depth at the view centre, and the temporal pass's motion grid) to the log. Costs nothing until pressed."},
+         " Captures 3 frames (the draws that blend or write no depth at the view centre; in VR also the temporal pass's motion grid) to the log. Costs nothing until pressed."},
         // The eye dump key: both eyes as the headset receives them, to edvr_logs\eyes as BMP --
         // what the player sees, readable off the desk (asked for 2026-09-09, with a debug view
         // up). The census key's shape: empty is off, and a bind is said.
@@ -2489,7 +2557,7 @@ void logContextTableVariants(void** table, size_t span, const char* who) {
     Log::get().note(
         "context table at install (%s): slot 12 (DrawIndexed) = %s; slot 50 "
         "(ClearRenderTargetView) = %s. These are the entries the runtime had "
-        "selected when EDVR arrived -- quote them beside any later line about "
+        "selected when ED-UP arrived -- quote them beside any later line about "
         "entries changing, because a changed entry only means something next to "
         "the one it changed FROM.",
         who ? who : "?", vtableOwnerModuleName(drawIndexed, a, sizeof(a)),
@@ -2753,7 +2821,7 @@ void hookDevice(ID3D11Device* device) {
         if (++extra <= 4) {
             D3D_FEATURE_LEVEL fl = device->GetFeatureLevel();
             Log::get().note(
-                "a SECOND D3D11 device (%p, featureLevel=0x%04X) was created; EDVR "
+                "a SECOND D3D11 device (%p, featureLevel=0x%04X) was created; ED-UP "
                 "hooks the first one only (%p) and this one is not hooked. Ordinary "
                 "for a capability probe or another tool. If the game renders through "
                 "it, every fix in d3d11.dll is blind to that rendering -- the "
@@ -2806,7 +2874,7 @@ void hookDevice(ID3D11Device* device) {
                 "all inert, and the game renders as it would without this half "
                 "installed. What is still hooked is the swapchain's Present and "
                 "the DXGI factory, which carry the frame boundary the openvr half "
-                "runs on. Submit-side graphics processing and the EDVR menu are "
+                "runs on. Submit-side graphics processing and the ED-UP menu are "
                 "also disabled. If a crash survives this setting, please report "
                 "both logs. Set it back to 1 and restart to try the fixes again.");
         }
@@ -2833,7 +2901,7 @@ void hookDevice(ID3D11Device* device) {
             "d3d11.dll is off for THIS session only, on every device, and it will try again next "
             "launch: the black void, the panel distance, the exposure share, the "
             "transition flash fix and native on foot. The game "
-            "renders without EDVR's graphics treatments; the EDVR menu is unavailable "
+            "renders without ED-UP's graphics treatments; the ED-UP menu is unavailable "
             "until the next launch. The OpenVR half has its own recovery guard.\n"
             "  If this keeps happening, the hooks really are crashing and the log is "
             "worth reporting. To force them on anyway, set ignore_sentinel = 1 under "
@@ -2900,41 +2968,27 @@ void hookDevice(ID3D11Device* device) {
     vrSsaaGateStartup();  // log only: the 3D mode file, the .fxcfg's Supersampling and HMD Quality, once per process
     {
         const int aniso = sentinelCfg.getIntInRange("advanced.texture_anisotropy", 0, 0, 16);
-        const bool temporal = temporalModeEnabledFor(sentinelCfg.getString("fix.temporal_aa", "off"), runtimeFlatProfile());
-        const std::string biasKey = sentinelCfg.getString("advanced.texture_lod_bias", temporal ? "auto" : "0");
-        float bias = 0.0f;
-        if (_stricmp(biasKey.c_str(), "auto") == 0) {
-            float mult = 0.0f, ssaa = 0.0f;
-            char file[80] = {};
-            if (eliteHmdMultiplier(&mult, &ssaa, file, sizeof(file))) {
-                bias = log2f(mult);
-                s.samplerBiasAuto = true;
-                s.samplerBiasMult = mult;
-                snprintf(s.samplerBiasWhy, sizeof(s.samplerBiasWhy),
-                         "auto: Elite renders at %.3f of the size the runtime recommends "
-                         "(HMDRenderTargetMultiplier in %s; its SSAAMultiplier is %.3f), and "
-                         "log2 of that is the bias the mips want",
-                         static_cast<double>(mult), file[0] ? file : "its graphics preset",
-                         static_cast<double>(ssaa));
-            } else {
-                // Say it here rather than leave it to the sampler line: a
-                // failed auto leaves the bias at zero, which switches the
-                // whole override off, which would print nothing at all.
-                Log::get().note(
-                    "texture filtering: advanced.texture_lod_bias = auto, but Elite's graphics "
-                    "preset gave no HMDRenderTargetMultiplier (Options\\Graphics\\*.fxcfg under "
-                    "%%LOCALAPPDATA%%\\Frontier Developments\\Elite Dangerous). No bias is applied. "
-                    "Set a number instead, or check the game has written its settings once.");
-            }
-        } else {
-            bias = static_cast<float>(atof(biasKey.c_str()));
-            snprintf(s.samplerBiasWhy, sizeof(s.samplerBiasWhy),
-                     "advanced.texture_lod_bias = %s", biasKey.c_str());
+        const bool flat = runtimeFlatProfile();
+        const std::string biasKey = readTextureLodBiasKey(sentinelCfg, flat);
+        const TextureLodBiasPreset preset = isAutomaticTextureLodBias(biasKey)
+            ? readTextureLodBiasPreset(flat) : TextureLodBiasPreset{};
+        const TextureLodBiasResult resolved =
+            resolveTextureLodBias(flat, biasKey, preset.hmd, preset.ssaa, preset.source);
+        if (resolved.autoMissing) {
+            // Say it here rather than leave it to the sampler line: a
+            // failed auto leaves the bias at zero, which switches the
+            // whole override off, which would print nothing at all.
+            Log::get().note(
+                "texture filtering: advanced.texture_lod_bias = auto, but Elite's graphics "
+                "preset gave no usable %s. No bias is applied. "
+                "Set a number instead, or check the game has written its settings once.",
+                flat ? "SSAAMultiplier" : "HMDRenderTargetMultiplier");
         }
-        if (!(bias > -4.0f)) bias = -4.0f;
-        if (!(bias < 4.0f)) bias = 4.0f;
+        s.samplerBiasAuto = resolved.isAuto;
+        s.samplerBiasMult = resolved.activeMult;
+        snprintf(s.samplerBiasWhy, sizeof(s.samplerBiasWhy), "%s", resolved.why);
         s.samplerAniso = aniso;
-        s.samplerBias = bias;
+        s.samplerBias = resolved.bias;
     }
     s.deviceHook.replace(kDevCreateSamplerState, &hookedCreateSamplerState,
                          reinterpret_cast<void**>(&s.realCreateSamplerState));
@@ -3007,7 +3061,7 @@ void hookDevice(ID3D11Device* device) {
                     "of two complete sets of context methods this device "
                     "dispatches through -- the protected set takes the "
                     "runtime's lock in every call -- and switching it makes "
-                    "Windows rewrite the context's whole function table. EDVR "
+                    "Windows rewrite the context's whole function table. ED-UP "
                     "only reads it; every change is reported below. If it never "
                     "changes and the table is still being rewritten, the cause "
                     "is something else and that is worth knowing.",
@@ -3078,10 +3132,10 @@ void hookDevice(ID3D11Device* device) {
                 Log::get().note(
                     swapped
                         ? "LIVE-ONLY PROBE: the immediate context now dispatches "
-                          "through a private table of EDVR's in which every entry "
+                          "through a private table of ED-UP's in which every entry "
                           "is a jump stub that reads the context's OWN slot at "
                           "the moment of the call. Nothing is patched, neither "
-                          "context installer ran, and no EDVR code is in the path "
+                          "context installer ran, and no ED-UP code is in the path "
                           "of any context call -- so every d3d11 fix is off this "
                           "session. The only thing not stock is WHERE the vptr "
                           "points. If this dies the way the private-copy mode "
@@ -3100,7 +3154,7 @@ void hookDevice(ID3D11Device* device) {
                         ? "SWAP-ONLY PROBE: the immediate context now dispatches "
                           "through a byte-identical private copy of its table, with "
                           "NOTHING patched in it and neither context installer run. "
-                          "No EDVR code is in the path of any context call. Every "
+                          "No ED-UP code is in the path of any context call. Every "
                           "d3d11 fix is therefore off this session. If this session "
                           "dies the way the normal private-copy mode does, the vptr "
                           "swap is fatal on its own; if it survives, the swap is "
@@ -3143,16 +3197,20 @@ void hookDevice(ID3D11Device* device) {
             if (runtimeFlatProfile()) introSkipConfigure(Config::get());
             flatTemporalStart(device);
             // The game's own vertex-buffer cache repair (vertex_resync_hook.cpp): a CodeHook on Frontier's input-assembler flush, once, in BOTH profiles -- the stale
-            // cache is the game's, not VR's. A build that is not 334925 is one log line and nothing patched.
+            // cache is the game's, not VR's. A build that is not 337337 is one log line and nothing patched.
             vertexResyncInstall();
             // The light grid cache (light_grid_cache_hook.cpp; docs/light-grid-cache-2026-10-13.md): a CodeHook on the game's fragment-culling cluster builder, once, in BOTH
-            // profiles -- the builder is the game's. No key: exact, and verified against the game's own rebuild while it runs. A build that is not 334925 is one log line.
+            // profiles -- the builder is the game's. No key: exact, and verified against the game's own rebuild while it runs. A build that is not 337337 is one log line.
             lightGridCacheInstall();
-            // The vehicle rig (vehicle_rig.cpp, issue 186): a hook on the camera's SetTarget that reads the player vehicle's rigs and supplies the flat profile's vehicle frame, both profiles; no key. A build that is not 334925 is one log line.
+            // System-adaptive asset streaming boost (stream_boost.cpp): lifts the build-337337 StreamLoad cap, fResStreamPool cap, and backlog pump budget scaled to host storage, CPU, RAM, profile, and VRAM headroom.
+            streamBoostInstall();
+            // The vehicle rig (vehicle_rig.cpp, issue 186): a hook on the camera's SetTarget that reads the player vehicle's rigs and supplies the flat profile's vehicle frame, both profiles; no key. A build that is not 337337 is one log line.
             vehicleRigInstall();
             // The terrain cull cover (terrain_cull_cover_hook.cpp; docs/terrain-culling.md): a CodeHook on the game's cull-plane builder, always on for a scope with VR (the flat
-            // profile passes through per call). A build that is not 334925 is scanned for the call site; anything short of one match is one log line and nothing patched.
+            // profile passes through per call). A build that is not 337337 is scanned for the call site; anything short of one match is one log line and nothing patched.
             terrainCullCoverInstall(!runtimeScopeIncludesVr());
+            // Fleet Carrier bulkhead doorway occlusion exemption (carrier_door_occlusion_hook.cpp, issue #343): CodeHooks on TestBox and TestSphere, idle until on foot aboard a Fleet Carrier in either VR or flat.
+            carrierDoorOcclusionInstall();
             // The optimized station (optimized_station.cpp): reads fix.optimized_stations; its hooks attach while it is on (VR by default; flat off).
             optimizedStationInstall(runtimeFlatProfile());
             // The blend probe (TEMPORARY, blend_probe.cpp): armed by key only; nothing is observed until then. One line: whether the key is bound.
@@ -3541,6 +3599,7 @@ void shutdownDeviceHooks() {
     uiPanelScaleShutdown();  // fix.ui_quality's four operands, back to the game's
     vrSsaaHoldShutdown();    // the Supersampling hold's loader slot, back to the game's
     vertexResyncShutdown();  // the vertex-buffer resync's session line (the hook itself stays; the game's process exit says the line through Log::setExitLine)
+    streamBoostShutdown();
     shutdownGlitchFrameFix();
     transitionFlashEyeBaseShutdown();
     shutdownVScreenFixes();

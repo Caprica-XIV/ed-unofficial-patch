@@ -33,7 +33,7 @@ using hdr_route_test::tok;
 
 constexpr uint64_t kGlowVs = 0xCFA91824129ECBBCull, kGlowPs = 0xDFCBA0EC70B03C9Bull;     // the HDR image copy
 constexpr uint64_t kImageVs = 0xCFA91824129ECBBCull, kImagePs = 0x07B3F82100F29401ull;    // the camera-independent image pass
-constexpr uint64_t kQuadVs = 0x525D47E3D5E2EFF4ull, kQuadPs = 0xF0BAE053476F8730ull;      // the hologram quad: inert
+constexpr uint64_t kQuadVs = 0x525D47E3D5E2EFF4ull, kQuadPs = 0x34E6C6448C83257Cull;      // the hologram quad: inert
 constexpr uint64_t kToneVs = 0xCFA91824129ECBBCull, kTonePs = 0x9270C355389DA302ull;      // the bloom composite tone (HDR at slot 0)
 
 // One frame of the screen, each option a way it can differ.
@@ -227,7 +227,7 @@ inline int flatNoSceneSpatialTests() {
         const FlatMonoFrame latched = verdictOf(b, policy(true, FlatMonoResolveMode::Dlss, true), &diag);
         expect(latched.reason == FlatMonoReason::NoScene, "...and with the route latched off");
         const FlatMonoFrame taa = verdictOf(b, policy(true, FlatMonoResolveMode::Taa), &diag);
-        expect(taa.reason == FlatMonoReason::NoScene, "...and for EDVR's TAA");
+        expect(taa.reason == FlatMonoReason::NoScene, "...and for ED-UP's TAA");
     }
     {
         // A selected scene with a world is never touched: the maps' frames and every frame the whitelist selects with a source.

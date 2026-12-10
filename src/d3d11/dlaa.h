@@ -13,7 +13,7 @@
 //
 // This file is the NGX glue and nothing else. It compiles with the calls
 // only when the build has NVIDIA's SDK (EDVR_HAVE_NGX, set by build.bat
-// when EDVR_NGX_SDK names the SDK's directory); without it, every entry
+// when EDUP_NGX_SDK names the SDK's directory); without it, every entry
 // answers "not built in" and the temporal pass runs its own history as
 // before. The runtime DLL (nvngx_dlss.dll) must sit beside the game's
 // executable, where NGX looks for it; its absence is also a plain answer.
@@ -46,6 +46,30 @@ inline const char* upscalerSlotLabel(int slot) {
         default: return "an unknown upscaler slot";
     }
 }
+
+// 1-in-16 frame sampling gate for DLAA/DLSS GPU timing queries. Stereo eyes
+// (slots 0 and 1) share eyeFrameSeq advancing on slot 0 so both eyes sample
+// the same frame; the VR world route's slot 2 runs without eye 0 when the
+// door is layer-only (vr_world_route.h), so slot 2 keeps its own stride.
+struct DlaaTimingSampler {
+    static constexpr uint32_t kStrideMask = 15u;
+    uint32_t eyeFrameSeq = 0;
+    uint32_t worldFrameSeq = 0;
+
+    bool shouldSample(int slot) noexcept {
+        if (slot == 2) {
+            ++worldFrameSeq;
+            return ((worldFrameSeq - 1u) & kStrideMask) == 0u;
+        }
+        if (slot == 0) ++eyeFrameSeq;
+        return eyeFrameSeq != 0u && ((eyeFrameSeq - 1u) & kStrideMask) == 0u;
+    }
+
+    void reset() noexcept {
+        eyeFrameSeq = 0;
+        worldFrameSeq = 0;
+    }
+};
 
 // The DLSS quality-mode ladder's pure decision, factored out of the NGX
 // glue below so a rig with no SDK and no device (tools/dlaa_mode_test)
