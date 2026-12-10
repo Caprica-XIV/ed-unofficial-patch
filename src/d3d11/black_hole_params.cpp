@@ -131,15 +131,27 @@ Derived derive(const Body& h, const std::vector<Body>& stars, double spinGiven, 
         edd = std::clamp(edd, 1e-9, super ? 1e-3 : 1.0);
     }
     k.tIn = float(4.4e7 * std::pow(std::max(h.mass, 0.1), -0.25) * std::pow(edd, 0.25));
-    char buf[600];
+    // The jets: the spin's energy drawn out by the disk's magnetic field
+    // (Blandford-Znajek), so the spin squared, plus a floor for the disk's own
+    // wind-driven outflow; and only while fed. A stellar hole launches them
+    // from a few hundredths of Eddington up; a giant one in its quiet, hot
+    // flow (M87*), but not starved as Sagittarius A* is.
+    const double feed = super ? std::clamp(1.0 + 0.5 * std::log10(edd / 1e-6), 0.0, 1.0)
+                              : std::clamp(1.0 + 0.2 * std::log10(edd / 0.01), 0.0, 1.2);
+    k.jet = float((0.25 + 0.75 * a * a) * feed);
+    // The corona: hot, thin gas over the disk. A giant hole's quiet flow is
+    // nearly all of it; a fed stellar one shows a glow over its disk.
+    k.corona = float(super ? 0.5 : (level > 0.05 ? 0.15 + 0.25 * level : 0.03));
+    char buf[700];
     std::snprintf(buf, sizeof(buf),
         "%s: %s, %.4g suns, spin a* %.3f (innermost orbit %.2f rs); feeding %s%s%s%s, separation %.0f light-seconds, "
-        "Roche lobe filled %.0f%%%s; accretion %.2g of Eddington, inner edge %.0f K; disk gain %.2f, %.2f to %.1f rs, halo %.3f",
+        "Roche lobe filled %.0f%%%s; accretion %.2g of Eddington, inner edge %.0f K; disk gain %.2f, %.2f to %.1f rs, halo %.3f, "
+        "jets %.2f, corona %.2f",
         source, h.name.c_str(), h.mass, a, rin,
         feeder ? feeder->name.c_str() : "nothing (no star shares its orbit)",
         feeder ? " (" : "", feeder ? feeder->type.c_str() : "", feeder ? ")" : "",
         bestSep / kLs, bestFill * 100.0, overflow ? ", overflowing" : (feeder ? ", wind-fed" : ""),
-        edd, double(k.tIn), k.gain, k.rin, k.rout, k.halo);
+        edd, double(k.tIn), k.gain, k.rin, k.rout, k.halo, k.jet, k.corona);
     d.text = buf;
     return d;
 }
@@ -309,6 +321,7 @@ struct Worker {
     std::mutex lock;
     Published out;
     std::atomic<bool> stop{false};
+    std::atomic<int> supercruise{-1};   // Status.json's flag: 1 in supercruise, 0 not, -1 unknown
 };
 Worker* g_worker = nullptr;   // never freed: a worker still finishing after shutdown has nothing to fault on
 
@@ -370,7 +383,13 @@ void run(Worker* w, std::wstring dir) {
         // Which hole: the one Status.json names when the commander is near it, else the nearest to arrival.
         std::string status, nearBody;
         uint64_t ssize = 0;
-        if (readAll(dir + L"\\Status.json", 0, status, &ssize)) field(status, "BodyName", &nearBody, nullptr);
+        double flags = -1;
+        if (readAll(dir + L"\\Status.json", 0, status, &ssize)) {
+            field(status, "BodyName", &nearBody, nullptr);
+            if (!field(status, "Flags", nullptr, &flags)) flags = -1;
+        }
+        // Flags bit 4 (0x10): supercruise.
+        w->supercruise.store(flags < 0 ? -1 : ((uint64_t(flags) & 0x10) ? 1 : 0));
         Derived d;
         bool have = false;
         auto it = systems.find(current);
@@ -410,6 +429,9 @@ struct Tick {
     bool journalHave = false;
     BlackHoleLook look;
     uint32_t revision = 0;
+    float fog = 1.0f;           // eased toward 0.2 in supercruise, 1 out of it
+    ULONGLONG fogAt = 0;
+    int supercruise = -2;       // last logged
 } tick;
 
 void apply(const Derived* d, const char* why) {
@@ -472,6 +494,20 @@ const BlackHoleLook& blackHoleLookTick() {
             apply(&d, "key");
         }
     }
+    // The corona thickens once out of supercruise, over a second and a half.
+    const int sc = g_worker ? g_worker->supercruise.load() : -1;
+    if (sc != tick.supercruise) {
+        tick.supercruise = sc;
+        Log::get().note("black hole: %s, so the hot gas around the disk is %s.",
+                        sc == 1 ? "supercruise" : (sc == 0 ? "normal flight" : "flight state unknown (no Status.json)"),
+                        sc == 1 ? "thinned to a fifth" : "drawn whole");
+    }
+    const ULONGLONG now = GetTickCount64();
+    const float dt = tick.fogAt ? std::min(float(now - tick.fogAt) / 1000.0f, 1.0f) : 1.0f;
+    tick.fogAt = now;
+    const float target = sc == 1 ? 0.2f : 1.0f;
+    tick.fog += (target - tick.fog) * std::min(dt / 1.5f, 1.0f);
+    tick.look.fog = tick.fog;
     return tick.look;
 }
 

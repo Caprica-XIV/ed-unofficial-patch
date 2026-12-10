@@ -26,7 +26,10 @@ struct BlackHoleLook {
     bool valid = false;     // false: the shader keeps its built-in values
     float gain = 0, rin = 0, rout = 0, hue = 1, halo = 0;
     float tIn = 0;          // the inner edge's temperature, K: the disk's colour as a blackbody
-    uint32_t revision = 0;  // changes whenever the values do
+    float jet = 0;          // the polar jets' brightness: the spin and the feeding (0 none)
+    float corona = 0;       // the hot gas around the disk, its glow
+    float fog = 1;          // the corona's share in force: thin in supercruise, whole in normal flight (eased; not in revision)
+    uint32_t revision = 0;  // changes whenever the values above do (fog excepted)
 };
 
 // Once a frame, from the render thread, while the lens draws: polls the

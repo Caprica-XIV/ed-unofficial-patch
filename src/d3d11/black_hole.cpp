@@ -99,8 +99,21 @@ cbuffer CB1 : register(b1) { float4 cb1[280]; };
 // the draw): x gain, y inner and z outer radius (rs), w colour scale; look.x
 // the halo, look.y the inner edge's temperature (K; 0: the warm palette),
 // look.z the time (s), look.w 1 when set. Unset (all zero), the macros above apply.
-cbuffer BHP : register(b3) { float4 bhDisk; float4 bhLook; };
+// bhJet: x the polar jets' brightness, y the corona's (already eased for supercruise).
+cbuffer BHP : register(b3) { float4 bhDisk; float4 bhLook; float4 bhJet; };
+#ifndef BH_JET
+#define BH_JET 0.5
+#endif
+#ifndef BH_CORONA
+#define BH_CORONA 0.3
+#endif
+// The jets' fall-off length (rs); drawn out to three of it.
+#ifndef BH_JET_LEN
+#define BH_JET_LEN 22.0
+#endif
 #define BH_LIVE (bhLook.w > 0.5)
+#define JET_GAIN (BH_LIVE ? bhJet.x : BH_JET)
+#define CORONA_GAIN (BH_LIVE ? bhJet.y : BH_CORONA)
 #define DISK_GAIN (BH_LIVE ? bhDisk.x : BH_DISK)
 #define DISK_IN (BH_LIVE ? bhDisk.y : BH_DISK_IN)
 #define DISK_OUT (BH_LIVE ? bhDisk.z : BH_DISK_OUT)
@@ -160,7 +173,8 @@ V vs_main(uint id : SV_VertexID, uint inst : SV_InstanceID) {
     float s = 2.5980762 * theta * sqrt(saturate(1.0 - theta));
     float edge = theta >= 1.0 ? 1.5 : asin(min(s, 0.9999));
     float reach = edge * 4.0;                          // the halo fades to zero before this
-    if (DISK_GAIN > 0) reach = max(reach, atan(1.4 * DISK_OUT * theta) + 0.15);
+    if (DISK_GAIN > 0 || CORONA_GAIN > 0) reach = max(reach, atan(1.4 * DISK_OUT * theta) + 0.15);
+    if (JET_GAIN > 0) reach = max(reach, atan(3.0 * BH_JET_LEN * theta) + 0.05);
     if (BH_SKY > 0) reach = max(reach, 2.0 * theta / BH_SKY_PIXEL);   // where the sky still moves
     // Past ~70 degrees the quad would cut what it draws: cover the whole eye.
     bool full = reach > 1.2;
@@ -268,8 +282,35 @@ void traceRay(V i, float3 dir, float psi, inout float3 col, inout float trans, o
     float ph = 0.0, gPrev = n1;
     float rimFade = 1.0 - smoothstep(i.outer * 0.85, i.outer, psi);
     const float farU = 1.0 / (1.5 * DISK_OUT);
+    // The corona: hot, thin gas in a thick layer over the disk, glowing as
+    // the ray crosses it (summed along the path, so the bending shapes it too).
+    float sp = 0.0, cp = 1.0;                           // sin, cos of ph
+    float3 coronaHue = bhLook.y > 0.0 ? blackbody(bhLook.y * 0.85) : diskColour(1.1 * DISK_HUE);
+    float cg = CORONA_GAIN * rimFade;
     [loop] for (int k = 0; k < BH_DISK_STEPS; k++) {
         float h = (kNeedSky && u < farU) ? BH_SKY_STEP : BH_DISK_STEP;
+        if (cg > 0.0 && u > farU) {
+            float r = 1.0 / u;
+            float rho = r * sqrt(max(1.0 - gPrev * gPrev, 0.0));   // off the axis
+            float z = r * gPrev;                                 // over the disk plane
+            float H = 0.3 * rho + 0.3;
+            float dens = exp(-0.5 * z * z / (H * H)) * smoothstep(DISK_IN * 0.6, DISK_IN * 1.2, rho)
+                       * smoothstep(DISK_OUT * 1.3, DISK_OUT * 0.5, rho) * pow(abs(DISK_IN / max(rho, DISK_IN)), 1.5);
+            if (dens > 1e-3) {
+                // Two spiral arms turning slowly with the gas.
+)HLSL"
+R"HLSL(                float3 pd = cp * e1 + sp * e2;
+                float px_ = dot(pd, i.b1), py_ = dot(pd, b2);
+                float q = max(px_ * px_ + py_ * py_, 1e-6);
+                float k2 = 3.0 * log(rho) - 0.8 * bhLook.z, sk, ck;
+                sincos(k2, sk, ck);
+                float arms = 0.7 + 0.3 * (((px_ * px_ - py_ * py_) * ck + 2.0 * px_ * py_ * sk) / q);
+                float ds = h * sqrt(du * du + u * u) / (u * u);   // path length, rs
+                float em = cg * dens * arms * (1.0 - u) * ds;
+                col += trans * coronaHue * (0.15 * em);
+                trans *= exp(-0.04 * em);
+            }
+        }
         float dh = du + 0.5 * h * (-u + 1.5 * u * u);
         float un = u + h * dh;
         float dun = dh + 0.5 * h * (-un + 1.5 * un * un);
@@ -297,8 +338,7 @@ void traceRay(V i, float3 dir, float psi, inout float3 col, inout float trans, o
                 float lr = log(r);
                 float az = atan2(dot(er, b2), dot(er, i.b1));
                 float tex = diskPattern(lr, az, r, bhLook.z);
-)HLSL"
-R"HLSL(                // A hot spot riding the orbit just outside the inner edge, as the flares seen at Sagittarius A*.
+                // A hot spot riding the orbit just outside the inner edge, as the flares seen at Sagittarius A*.
                 float rh = DISK_IN * 1.4;
                 float dA = az - 1.5707963 * pow(abs(3.0 / rh), 1.5) * bhLook.z;
                 dA = dA - 6.2831853 * floor(dA / 6.2831853 + 0.5);
@@ -322,10 +362,41 @@ R"HLSL(                // A hot spot riding the orbit just outside the inner edg
             escaped = 1.0;
             break;
         }
-        u = un; du = dun; ph = phn; gPrev = gN;
+        u = un; du = dun; ph = phn; gPrev = gN; sp = sn; cp = cs;
         if (u >= 1.0) break;                                            // fell in
         if (!kNeedSky && du < 0.0 && u * DISK_OUT < 1.0) break;      // outbound past the disk
     }
+}
+// The polar jets: two glowing tubes along the disk's axis, widening as they
+// go, summed along this pixel's straight line (their bending is left out:
+// they reach far past where it shows). The gas runs out at 0.8 c, so the jet
+// coming at the eye is beamed bright and blue, the one going away dim and red
+// (Doppler factor squared). Knots run outward. `behind` is 1 when the jet lies
+// past the hole along the ray, for the shadow and the disk to hide it.
+float3 jetLight(V i, float3 dir, float ang, out float behind) {
+    behind = 0.0;
+    float J = JET_GAIN;
+    if (J <= 0.0) return float3(0.0, 0.0, 0.0);
+    float D = 1.0 / max(i.theta, 1e-7);                 // eye to hole, rs
+    float3 w0 = -i.d * D;                               // the eye, the hole at the origin
+    float b = dot(dir, i.n);
+    float den = max(1.0 - b * b, 1e-3);
+    float dd = dot(dir, w0), e = dot(i.n, w0);
+    float t = (b * e - dd) / den;                       // along the ray, to the closest point
+    float s = (e - b * dd) / den;                       // along the axis
+    if (t <= 0.0) return float3(0.0, 0.0, 0.0);
+    float z = abs(s);
+    float wd = 0.35 + 0.07 * z;
+    float3 q = w0 + dir * t - i.n * s;
+    float prof = smoothstep(1.2, 3.5, z) * exp(-z / BH_JET_LEN) * (1.0 - smoothstep(2.5 * BH_JET_LEN, 3.0 * BH_JET_LEN, z));
+    float cosv = -dot(dir, i.n) * (s >= 0.0 ? 1.0 : -1.0);   // the gas's motion toward the eye
+    float dop = 1.0 / (1.6666667 * (1.0 - 0.8 * cosv));   // 0.33 .. 3
+    float knots = 0.75 + 0.25 * sin(0.9 * z - 7.0 * bhLook.z);
+    float rim = 1.0 - smoothstep(i.outer * 0.85, i.outer, ang);
+    float I = 1.5 * J * prof * knots * dop * dop * exp(-0.5 * dot(q, q) / (wd * wd)) * min(rsqrt(den), 4.0) * rim;
+    behind = t > D ? 1.0 : 0.0;
+    float3 c = lerp(float3(1.0, 0.55, 0.75), float3(0.62, 0.8, 1.0), saturate(dop - 0.4));
+    return lerp(c, float3(0.9, 0.95, 1.0), 0.5 * saturate(dop - 1.5)) * I;
 }
 float4 ps_main(V i) : SV_Target {
     float3 dir = normalize(i.ray);
@@ -363,7 +434,12 @@ float4 ps_main(V i) : SV_Target {
     float diskReach = DISK_GAIN > 0 ? atan(1.4 * DISK_OUT * i.theta) + 0.15 : 0.0;
     if (ang > max(a + 2.0 * px, diskReach)) discard;
 #endif
-    if (DISK_GAIN > 0 || kNeedSky) traceRay(i, dir, ang, disk, trans, esc, escaped);
+    if (DISK_GAIN > 0 || CORONA_GAIN > 0 || kNeedSky) traceRay(i, dir, ang, disk, trans, esc, escaped);
+    // The jets: in front of everything when on the eye's side of the hole,
+    // else behind the shadow and the disk.
+    float jetBehind;
+    float3 jet = jetLight(i, dir, ang, jetBehind);
+    jet *= jetBehind > 0.5 ? trans * (1.0 - shadow) : 1.0;
     // One-level dither so a video encoder does not band the soft gradients.
     float dz = (frac(52.9829189 * frac(dot(i.pos.xy, float2(0.06711056, 0.00583715)))) - 0.5) / 255.0;
     float3 back = float3(1.0, 0.86, 0.68) * max(glow + dz * step(1e-3, glow), 0.0) * (1.0 - shadow);
@@ -372,7 +448,7 @@ float4 ps_main(V i) : SV_Target {
     // is behind (the shadow, the dense disk), and replacing it, so a second
     // time changes nothing. The bent sky is not redrawn.
     if (1.0 - trans * (1.0 - shadow) < 0.98) discard;
-    return float4(disk + trans * back, 1.0);
+    return float4(disk + jet + trans * back, 1.0);
 #else
     // The bent sky: the copy read where this pixel's light comes from.
     float wsky = 0.0;
@@ -395,12 +471,12 @@ float4 ps_main(V i) : SV_Target {
             if (wsky > 0.0) lensed = skyCopy.SampleLevel(skySampler, saturate(uv), 0);
         }
     }
-    if (shadow < 1e-3 && glow < 1e-3 && trans > 0.999 && wsky < 1e-3) discard;
+    if (shadow < 1e-3 && glow < 1e-3 && trans > 0.999 && wsky < 1e-3 && dot(jet, 1.0) < 1e-4 && dot(disk, 1.0) < 1e-4) discard;
     float3 sky = wsky * lensed * (1.0 - shadow);
     // Premultiplied: the disk over the shadow, the glow and the bent sky; the
     // game's sky behind kept by what is left.
     float alpha = 1.0 - trans * (1.0 - shadow) * (1.0 - wsky);
-    return float4(disk + dz * step(1e-3, 1.0 - trans) + trans * (back + sky), alpha);
+    return float4(disk + jet + dz * step(1e-3, 1.0 - trans) + trans * (back + sky), alpha);
 #endif
 #endif
 }
@@ -819,8 +895,8 @@ void updateLook(ID3D11DeviceContext* ctx){
     const BlackHoleLook& k=blackHoleLookTick();
     if(!state.look){
         Ptr<ID3D11Device> dev;ctx->GetDevice(&dev);if(!dev)return;
-        D3D11_BUFFER_DESC bd{};bd.ByteWidth=32;bd.Usage=D3D11_USAGE_DEFAULT;bd.BindFlags=D3D11_BIND_CONSTANT_BUFFER;
-        const float zero[8]{};D3D11_SUBRESOURCE_DATA init{zero,0,0};
+        D3D11_BUFFER_DESC bd{};bd.ByteWidth=48;bd.Usage=D3D11_USAGE_DEFAULT;bd.BindFlags=D3D11_BIND_CONSTANT_BUFFER;
+        const float zero[12]{};D3D11_SUBRESOURCE_DATA init{zero,0,0};
         if(FAILED(dev->CreateBuffer(&bd,&init,&state.look)))return;
         state.lookRevision=0;
     }
@@ -828,7 +904,7 @@ void updateLook(ID3D11DeviceContext* ctx){
     state.lookRevision=k.revision;
     static const ULONGLONG start=GetTickCount64();
     const float seconds=float((GetTickCount64()-start)%3600000ull)/1000.0f;
-    const float v[8]={k.gain,k.rin,k.rout,k.hue,k.halo,k.tIn,seconds,k.valid?1.0f:0.0f};
+    const float v[12]={k.gain,k.rin,k.rout,k.hue,k.halo,k.tIn,seconds,k.valid?1.0f:0.0f,k.jet,k.corona*k.fog,0.0f,0.0f};
     ctx->UpdateSubresource(state.look.Get(),0,nullptr,v,0,0);
 }
 enum Pass { kPlain=0, kAfterStar=1, kRecover=2 };
