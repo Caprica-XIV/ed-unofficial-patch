@@ -1147,10 +1147,13 @@ void blackHoleEnd(ID3D11DeviceContext* ctx, BlackHoleDrawInstanced draw, uint64_
 // The star's solar flare billboards (particle_fix.cpp kFlareVs): drawn after
 // the hole, far behind it, and tested only against what is nearer.
 constexpr uint64_t kSolarFlareVs=0x06DFDD62A0DF8791ull;
+uint64_t g_particleVs=0;   // blackHoleNoteParticleVs: the draw in flight, taken by the next blackHoleAfterDraw
+void blackHoleNoteParticleVs(uint64_t vs){g_particleVs=vs;}
 void blackHoleAfterDraw(ID3D11DeviceContext* ctx, BlackHoleDrawInstanced draw, uint64_t frame){
     if(mode!=kShadow || !ctx || !draw)return;
-    const uint64_t vsHash=bindingShaderHash(BindSlot::Vs);
-    const char role=starRole(vsHash);
+    const uint64_t noted=g_particleVs;g_particleVs=0;
+    const uint64_t vsHash=noted?noted:bindingShaderHash(BindSlot::Vs);
+    const char role=noted?0:starRole(vsHash);
     const bool flare=!role && vsHash==kSolarFlareVs;
     if((!role && !flare) || ctx->GetType()!=D3D11_DEVICE_CONTEXT_IMMEDIATE)return;
     ID3D11RenderTargetView* rtv=nullptr;ID3D11DepthStencilView* dsv=nullptr;ctx->OMGetRenderTargets(1,&rtv,&dsv);
