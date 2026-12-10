@@ -92,6 +92,10 @@ cbuffer CB1 : register(b1) { float4 cb1[280]; };
 #define BH_SKY_STEP 0.05
 #endif
 // Impact parameter (rs) past which the bending is the weak-field formula.
+// Diagnostic: 1 tints green what the bent sky reads from the sky cache.
+#ifndef BH_CACHE_TINT
+#define BH_CACHE_TINT 0
+#endif
 #ifndef BH_WEAK_B
 #define BH_WEAK_B 40.0
 #endif
@@ -301,10 +305,10 @@ void traceRay(V i, float3 dir, float psi, inout float3 col, inout float trans, o
     const float farU = 1.0 / (1.5 * DISK_OUT);
     // The corona: hot, thin gas in a thick layer over the disk, glowing as
     // the ray crosses it (summed along the path, so the bending shapes it too).
-    float sp = 0.0, cp = 1.0;                           // sin, cos of ph
-    float3 coronaHue = bhLook.y > 0.0 ? blackbody(bhLook.y * 0.85) : diskColour(1.1 * DISK_HUE);
 )HLSL"
-R"HLSL(    float cg = CORONA_GAIN * rimFade;
+R"HLSL(    float sp = 0.0, cp = 1.0;                           // sin, cos of ph
+    float3 coronaHue = bhLook.y > 0.0 ? blackbody(bhLook.y * 0.85) : diskColour(1.1 * DISK_HUE);
+    float cg = CORONA_GAIN * rimFade;
     // Sampled one step in five (each sample standing for five), on the same
     // steps for every pixel: the GPU runs pixels in groups, and a group pays
     // for any step one of its pixels takes.
@@ -512,11 +516,11 @@ float4 ps_main(V i) : SV_Target {
             // Behind a ship or a canopy strut: never bend those into the sky.
             uint dw, dh;
             sceneDepth.GetDimensions(dw, dh);
-            if (wc > 0.0 && sceneDepth.Load(int3(saturate(uv) * float2(dw - 1, dh - 1), 0)) < BH_SCENE_NEAR) wc = 0.0;
+)HLSL"
+R"HLSL(            if (wc > 0.0 && sceneDepth.Load(int3(saturate(uv) * float2(dw - 1, dh - 1), 0)) < BH_SCENE_NEAR) wc = 0.0;
 #endif
         }
-)HLSL"
-R"HLSL(        float3 fromCopy = wc > 0.0 ? skyCopy.SampleLevel(skySampler, saturate(uv), 0) : float3(0.0, 0.0, 0.0);
+        float3 fromCopy = wc > 0.0 ? skyCopy.SampleLevel(skySampler, saturate(uv), 0) : float3(0.0, 0.0, 0.0);
         float wk = 0.0;
         float3 fromCache = float3(0.0, 0.0, 0.0);
         if (wc < 1.0) {
@@ -524,6 +528,7 @@ R"HLSL(        float3 fromCopy = wc > 0.0 ? skyCopy.SampleLevel(skySampler, satu
             float4 k = skyCache.SampleLevel(skySampler, i.l0 * esc.x + i.l1 * esc.y + i.l2 * esc.z, 0);
             wk = (1.0 - wc) * saturate(k.a);
             fromCache = k.rgb / max(k.a, 1e-3);
+            if (BH_CACHE_TINT) fromCache = fromCache * float3(0.3, 1.0, 0.3) + float3(0.0, 0.15, 0.0);
         }
         float wsum = wc + wk;
         if (wsum > 1e-4) lensed = (fromCopy * wc + fromCache * wk) / wsum;
