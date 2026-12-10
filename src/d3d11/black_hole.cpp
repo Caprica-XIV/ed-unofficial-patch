@@ -291,16 +291,18 @@ void traceRay(V i, float3 dir, float psi, inout float3 col, inout float trans, o
     // shifted per pixel so the samples do not band.
     uint cph = uint(frac(52.9829189 * frac(dot(i.pos.xy, float2(0.06711056, 0.00583715)))) * 3.0);
     [loop] for (int k = 0; k < BH_DISK_STEPS; k++) {
-        float h = (kNeedSky && u < farU) ? BH_SKY_STEP : BH_DISK_STEP;
+        // Fine steps near the photon sphere, where the bending is all; longer
+        // ones out in the disk, where the light runs nearly straight.
+        float h = (kNeedSky && u < farU) ? BH_SKY_STEP : clamp(0.006 / u, 0.75 * BH_DISK_STEP, BH_SKY_STEP);
         if (cg > 0.0 && u > farU && (uint(k) + cph) % 3u == 0u) {
             float r = 1.0 / u;
             float z = r * gPrev;                                 // over the disk plane
-            float rho2 = max(r * r - z * z, 0.0);
+)HLSL"
+R"HLSL(            float rho2 = max(r * r - z * z, 0.0);
             float H = 0.3 * sqrt(rho2) + 0.3;
             float zz = z * z / (H * H);
             if (zz < 9.0) {
-)HLSL"
-R"HLSL(                float rho = sqrt(rho2);                          // off the axis
+                float rho = sqrt(rho2);                          // off the axis
                 float x = DISK_IN / max(rho, DISK_IN);
                 float dens = exp(-0.5 * zz) * smoothstep(DISK_IN * 0.6, DISK_IN * 1.2, rho)
                            * smoothstep(DISK_OUT * 1.3, DISK_OUT * 0.5, rho) * x * sqrt(x);
