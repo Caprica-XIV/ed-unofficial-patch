@@ -541,7 +541,9 @@ R"HLSL(        float3 c = float3(dot(esc, i.mx), dot(esc, i.my), dot(esc, i.mw))
             float4 k = skyCache.SampleLevel(skySampler, i.l0 * esc.x + i.l1 * esc.y + i.l2 * esc.z, 0);
             wk = (1.0 - wc) * saturate(k.a);
             fromCache = k.rgb / max(k.a, 1e-3);
-            if (BH_CACHE_TINT) fromCache = fromCache * float3(0.3, 1.0, 0.3) + float3(0.0, 0.15, 0.0);
+            // Multiplied only: the sky's own detail stays readable (an added green
+            // drowns it once the game's exposure scales the picture up).
+            if (BH_CACHE_TINT) fromCache *= float3(0.35, 1.6, 0.35);
         }
         float wsum = wc + wk;
         if (wsum > 1e-4) lensed = (fromCopy * wc + fromCache * wk) / wsum;
