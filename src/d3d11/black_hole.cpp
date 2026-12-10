@@ -287,28 +287,34 @@ void traceRay(V i, float3 dir, float psi, inout float3 col, inout float trans, o
     float sp = 0.0, cp = 1.0;                           // sin, cos of ph
     float3 coronaHue = bhLook.y > 0.0 ? blackbody(bhLook.y * 0.85) : diskColour(1.1 * DISK_HUE);
     float cg = CORONA_GAIN * rimFade;
+    // Sampled one step in three (each sample standing for three), the first
+    // shifted per pixel so the samples do not band.
+    uint cph = uint(frac(52.9829189 * frac(dot(i.pos.xy, float2(0.06711056, 0.00583715)))) * 3.0);
     [loop] for (int k = 0; k < BH_DISK_STEPS; k++) {
         float h = (kNeedSky && u < farU) ? BH_SKY_STEP : BH_DISK_STEP;
-        if (cg > 0.0 && u > farU) {
+        if (cg > 0.0 && u > farU && (uint(k) + cph) % 3u == 0u) {
             float r = 1.0 / u;
-            float rho = r * sqrt(max(1.0 - gPrev * gPrev, 0.0));   // off the axis
             float z = r * gPrev;                                 // over the disk plane
-            float H = 0.3 * rho + 0.3;
-            float dens = exp(-0.5 * z * z / (H * H)) * smoothstep(DISK_IN * 0.6, DISK_IN * 1.2, rho)
-                       * smoothstep(DISK_OUT * 1.3, DISK_OUT * 0.5, rho) * pow(abs(DISK_IN / max(rho, DISK_IN)), 1.5);
-            if (dens > 1e-3) {
-                // Two spiral arms turning slowly with the gas.
+            float rho2 = max(r * r - z * z, 0.0);
+            float H = 0.3 * sqrt(rho2) + 0.3;
+            float zz = z * z / (H * H);
+            if (zz < 9.0) {
 )HLSL"
-R"HLSL(                float3 pd = cp * e1 + sp * e2;
+R"HLSL(                float rho = sqrt(rho2);                          // off the axis
+                float x = DISK_IN / max(rho, DISK_IN);
+                float dens = exp(-0.5 * zz) * smoothstep(DISK_IN * 0.6, DISK_IN * 1.2, rho)
+                           * smoothstep(DISK_OUT * 1.3, DISK_OUT * 0.5, rho) * x * sqrt(x);
+                // Two spiral arms turning slowly with the gas.
+                float3 pd = cp * e1 + sp * e2;
                 float px_ = dot(pd, i.b1), py_ = dot(pd, b2);
                 float q = max(px_ * px_ + py_ * py_, 1e-6);
-                float k2 = 3.0 * log(rho) - 0.8 * bhLook.z, sk, ck;
-                sincos(k2, sk, ck);
+                float sk, ck;
+                sincos(0.45 * rho - 0.8 * bhLook.z, sk, ck);
                 float arms = 0.7 + 0.3 * (((px_ * px_ - py_ * py_) * ck + 2.0 * px_ * py_ * sk) / q);
-                float ds = h * sqrt(du * du + u * u) / (u * u);   // path length, rs
+                float ds = 3.0 * h * sqrt(du * du + u * u) / (u * u);   // path length, rs
                 float em = cg * dens * arms * (1.0 - u) * ds;
                 col += trans * coronaHue * (0.15 * em);
-                trans *= exp(-0.04 * em);
+                trans *= saturate(1.0 - 0.04 * em);
             }
         }
         float dh = du + 0.5 * h * (-u + 1.5 * u * u);
@@ -388,14 +394,19 @@ float3 jetLight(V i, float3 dir, float ang, out float behind) {
     float z = abs(s);
     float wd = 0.35 + 0.07 * z;
     float3 q = w0 + dir * t - i.n * s;
-    float prof = smoothstep(1.2, 3.5, z) * exp(-z / BH_JET_LEN) * (1.0 - smoothstep(2.5 * BH_JET_LEN, 3.0 * BH_JET_LEN, z));
+    // Brightest at the base, fading smoothly outward: no edge where it stops.
+    float zb = z / 6.0;
+    float prof = smoothstep(1.0, 2.5, z) / ((1.0 + zb) * sqrt(1.0 + zb)) * (1.0 - smoothstep(0.8 * BH_JET_LEN, 2.6 * BH_JET_LEN, z));
     float cosv = -dot(dir, i.n) * (s >= 0.0 ? 1.0 : -1.0);   // the gas's motion toward the eye
     float dop = 1.0 / (1.6666667 * (1.0 - 0.8 * cosv));   // 0.33 .. 3
-    float knots = 0.75 + 0.25 * sin(0.9 * z - 7.0 * bhLook.z);
+    // A gentle shimmer running outward, two incommensurate waves so it never
+    // reads as rings, and dying out with distance.
+    float zr = z - 5.0 * bhLook.z;
+    float knots = 1.0 + 0.12 * exp(-z / 15.0) * (sin(0.7 * zr) * sin(1.73 * zr + 1.3));
     float rim = 1.0 - smoothstep(i.outer * 0.85, i.outer, ang);
-    float I = 1.5 * J * prof * knots * dop * dop * exp(-0.5 * dot(q, q) / (wd * wd)) * min(rsqrt(den), 4.0) * rim;
+    float I = 2.2 * J * prof * knots * dop * dop * exp(-0.5 * dot(q, q) / (wd * wd)) * min(rsqrt(den), 4.0) * rim;
     behind = t > D ? 1.0 : 0.0;
-    float3 c = lerp(float3(1.0, 0.55, 0.75), float3(0.62, 0.8, 1.0), saturate(dop - 0.4));
+    float3 c = lerp(float3(1.0, 0.55, 0.75), float3(0.62, 0.8, 1.0), saturate(dop - 0.2));
     return lerp(c, float3(0.9, 0.95, 1.0), 0.5 * saturate(dop - 1.5)) * I;
 }
 float4 ps_main(V i) : SV_Target {
