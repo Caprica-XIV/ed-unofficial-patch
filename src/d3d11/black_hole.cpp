@@ -287,14 +287,15 @@ void traceRay(V i, float3 dir, float psi, inout float3 col, inout float trans, o
     float sp = 0.0, cp = 1.0;                           // sin, cos of ph
     float3 coronaHue = bhLook.y > 0.0 ? blackbody(bhLook.y * 0.85) : diskColour(1.1 * DISK_HUE);
     float cg = CORONA_GAIN * rimFade;
-    // Sampled one step in three (each sample standing for three), the first
-    // shifted per pixel so the samples do not band.
-    uint cph = uint(frac(52.9829189 * frac(dot(i.pos.xy, float2(0.06711056, 0.00583715)))) * 3.0);
+    // Sampled one step in five (each sample standing for five), on the same
+    // steps for every pixel: the GPU runs pixels in groups, and a group pays
+    // for any step one of its pixels takes.
+    const uint cph = 0u;
     [loop] for (int k = 0; k < BH_DISK_STEPS; k++) {
         // Fine steps near the photon sphere, where the bending is all; longer
         // ones out in the disk, where the light runs nearly straight.
-        float h = (kNeedSky && u < farU) ? BH_SKY_STEP : clamp(0.006 / u, 0.75 * BH_DISK_STEP, BH_SKY_STEP);
-        if (cg > 0.0 && u > farU && (uint(k) + cph) % 3u == 0u) {
+        float h = (kNeedSky && u < farU) ? BH_SKY_STEP : BH_DISK_STEP;
+        if (cg > 0.0 && u > farU && (uint(k) + cph) % 5u == 0u) {
             float r = 1.0 / u;
             float z = r * gPrev;                                 // over the disk plane
 )HLSL"
@@ -313,7 +314,7 @@ R"HLSL(            float rho2 = max(r * r - z * z, 0.0);
                 float sk, ck;
                 sincos(0.45 * rho - 0.8 * bhLook.z, sk, ck);
                 float arms = 0.7 + 0.3 * (((px_ * px_ - py_ * py_) * ck + 2.0 * px_ * py_ * sk) / q);
-                float ds = 3.0 * h * sqrt(du * du + u * u) / (u * u);   // path length, rs
+                float ds = 5.0 * h * sqrt(du * du + u * u) / (u * u);   // path length, rs
                 float em = cg * dens * arms * (1.0 - u) * ds;
                 col += trans * coronaHue * (0.15 * em);
                 trans *= saturate(1.0 - 0.04 * em);
