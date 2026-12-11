@@ -92,7 +92,9 @@ cbuffer CB1 : register(b1) { float4 cb1[280]; };
 #define BH_SKY_STEP 0.05
 #endif
 // Impact parameter (rs) past which the bending is the weak-field formula.
-// Diagnostic: 1 tints green what the bent sky reads from the sky cache.
+// Diagnostic: 1 tints what the bent sky reads from the sky cache, green where
+// an eye saw that sky, magenta where a mip filled a hole; and paints red a
+// bent pixel left with the game's own unbent pixel for want of any sky.
 #ifndef BH_CACHE_TINT
 #define BH_CACHE_TINT 0
 #endif
@@ -306,12 +308,12 @@ void traceRay(V i, float3 dir, float psi, inout float3 col, inout float trans, o
         float bend = 0.5 * (1.0 + cpsi) * (2.0 / b + 2.9452431 / (b * b));
         float3 toward = (i.d - dir * cpsi) / lq;        // across, towards the hole
         esc = dir * cos(bend) + toward * sin(bend);
-        escaped = 1.0;
+)HLSL"
+R"HLSL(        escaped = 1.0;
         return;
     }
     float3 e1 = -i.d;                                   // hole to eye
-)HLSL"
-R"HLSL(    float3 e2 = across / lq;                            // across, in the ray's plane
+    float3 e2 = across / lq;                            // across, in the ray's plane
     float n1 = dot(e1, i.n), n2 = dot(e2, i.n);
     float3 b2 = cross(i.n, i.b1);
     float u = th;
@@ -517,9 +519,9 @@ float4 ps_main(V i) : SV_Target {
     float3 lensed = float3(0.0, 0.0, 0.0);
     g_lens = float2(0.0, 1.0);   // no light reaches here: the flares are not added
     if (BH_SKY > 0 && i.skyOk > 0.5 && escaped > 0.0 && shadow < 1.0) {
-        float bend = atan2(length(cross(esc, dir)), dot(esc, dir));
 )HLSL"
-R"HLSL(        float3 c = float3(dot(esc, i.mx), dot(esc, i.my), dot(esc, i.mw));
+R"HLSL(        float bend = atan2(length(cross(esc, dir)), dot(esc, dir));
+        float3 c = float3(dot(esc, i.mx), dot(esc, i.my), dot(esc, i.mw));
         float wc = 0.0;            // the copy's share
         float2 uv = float2(0.5, 0.5);
         if (c.z > 1e-6) {
@@ -536,6 +538,7 @@ R"HLSL(        float3 c = float3(dot(esc, i.mx), dot(esc, i.my), dot(esc, i.mw))
         float3 fromCopy = wc > 0.0 ? skyCopy.SampleLevel(skySampler, saturate(uv), 0) : float3(0.0, 0.0, 0.0);
         float wk = 0.0;
         float3 fromCache = float3(0.0, 0.0, 0.0);
+        float filled = 0.0;
         if (wc < 1.0) {
             // Unbound, the cache reads zero and the game's own pixel is kept.
             float3 cd = i.l0 * esc.x + i.l1 * esc.y + i.l2 * esc.z;
@@ -545,16 +548,17 @@ R"HLSL(        float3 c = float3(dot(esc, i.mx), dot(esc, i.my), dot(esc, i.mw))
             // holding some. Not the true sky, a smooth guess, never a hole.
             [loop] for (float lv = 1.0; k.a < 0.99 && lv < 10.5; lv += 1.0) {
                 float4 m = skyCache.SampleLevel(skySampler, cd, lv);
-                if (m.a > 0.05) { k = float4(k.rgb + (1.0 - k.a) * m.rgb / m.a, 1.0); }
+                if (m.a > 0.05) { k = float4(k.rgb + (1.0 - k.a) * m.rgb / m.a, 1.0); filled = 1.0; }
             }
             wk = (1.0 - wc) * saturate(k.a);
             fromCache = k.rgb / max(k.a, 1e-3);
             // Multiplied only: the sky's own detail stays readable (an added green
             // drowns it once the game's exposure scales the picture up).
-            if (BH_CACHE_TINT) fromCache *= float3(0.35, 1.6, 0.35);
+            if (BH_CACHE_TINT) fromCache *= filled > 0.5 ? float3(1.6, 0.35, 1.6) : float3(0.35, 1.6, 0.35);
         }
         float wsum = wc + wk;
-        if (wsum > 1e-4) lensed = (fromCopy * wc + fromCache * wk) / wsum;
+        if (BH_CACHE_TINT && wsum < 0.5 && bend > 2.0 * px) { lensed = float3(0.4, 0.0, 0.0); wsum = 1.0; }
+        else if (wsum > 1e-4) lensed = (fromCopy * wc + fromCache * wk) / wsum;
         // Keep the game's own pixel where the bend is under one, or where
         // neither the copy nor the cache has the sky this pixel needs.
         wsky = BH_SKY * saturate(wsum) * smoothstep(0.5 * px, 2.0 * px, bend);
