@@ -147,9 +147,23 @@ Texture2D<float> eyeDepth : register(t6);
 #ifndef BH_EYE_NEAR_Z
 #define BH_EYE_NEAR_Z 1e-6
 #endif
+// Its stencil, and the star's surface pass's stencil test (bhJet.z: reference,
+// read mask << 8, function << 16; bhJet.w 1 when it tests): the game masks the
+// star out where the cockpit will be drawn, before the cockpit is in the
+// eye's picture or depth. Where that test fails the copy shows no sky.
+Texture2D<uint2> eyeStencil : register(t7);
+bool starCutAt(int2 q) {
+    if (bhJet.w < 0.5) return false;
+    uint pk = uint(bhJet.z);
+    uint mask = (pk >> 8) & 0xFFu, fn = (pk >> 16) & 0xFFu;
+    uint r = pk & mask, s = eyeStencil.Load(int3(q, 0)).g & mask;
+    bool passes = fn == 1u ? false : fn == 2u ? r < s : fn == 3u ? r == s : fn == 4u ? r <= s :
+                fn == 5u ? r > s : fn == 6u ? r != s : fn == 7u ? r >= s : true;
+    return !passes;
+}
 // Something near hides the sky at this pixel of the eye's picture.
 bool nearAt(int2 q) {
-    bool n = eyeDepth.Load(int3(q, 0)) > BH_EYE_NEAR_Z;
+    bool n = eyeDepth.Load(int3(q, 0)) > BH_EYE_NEAR_Z || starCutAt(q);
 #ifdef BH_DEPTH
     n = n || sceneDepth.Load(int3(q, 0)) < BH_SCENE_NEAR;
 #endif
@@ -292,7 +306,8 @@ float3 diskColour(float t) {
 // (rs = 1, orbit equation u'' = -u + 1.5 u^2 with u = 1/r), adds what it meets
 // each time it crosses the disk plane, front to back, and gives the direction
 // it leaves in (esc, escaped = 1), or escaped = 0 when it falls in.
-void traceRay(V i, float3 dir, float psi, inout float3 col, inout float trans, out float3 esc, out float escaped) {
+)HLSL"
+R"HLSL(void traceRay(V i, float3 dir, float psi, inout float3 col, inout float trans, out float3 esc, out float escaped) {
     esc = dir;
     escaped = 0.0;
     float th = i.theta;
@@ -308,8 +323,7 @@ void traceRay(V i, float3 dir, float psi, inout float3 col, inout float trans, o
         float bend = 0.5 * (1.0 + cpsi) * (2.0 / b + 2.9452431 / (b * b));
         float3 toward = (i.d - dir * cpsi) / lq;        // across, towards the hole
         esc = dir * cos(bend) + toward * sin(bend);
-)HLSL"
-R"HLSL(        escaped = 1.0;
+        escaped = 1.0;
         return;
     }
     float3 e1 = -i.d;                                   // hole to eye
@@ -505,7 +519,8 @@ float4 ps_main(V i) : SV_Target {
     float dz = (frac(52.9829189 * frac(dot(i.pos.xy, float2(0.06711056, 0.00583715)))) - 0.5) / 255.0;
     float3 back = float3(1.0, 0.86, 0.68) * max(glow + dz * step(1e-3, glow), 0.0) * (1.0 - shadow);
 #ifdef BH_OCCLUDE
-    // Drawn again after a star pass that came late: only where we hide what
+)HLSL"
+R"HLSL(    // Drawn again after a star pass that came late: only where we hide what
     // is behind (the shadow, the dense disk), and replacing it, so a second
     // time changes nothing. The bent sky is not redrawn.
     if (1.0 - trans * (1.0 - shadow) < 0.98) discard;
@@ -519,8 +534,7 @@ float4 ps_main(V i) : SV_Target {
     float3 lensed = float3(0.0, 0.0, 0.0);
     g_lens = float2(0.0, 1.0);   // no light reaches here: the flares are not added
     if (BH_SKY > 0 && i.skyOk > 0.5 && escaped > 0.0 && shadow < 1.0) {
-)HLSL"
-R"HLSL(        float bend = atan2(length(cross(esc, dir)), dot(esc, dir));
+        float bend = atan2(length(cross(esc, dir)), dot(esc, dir));
         float3 c = float3(dot(esc, i.mx), dot(esc, i.my), dot(esc, i.mw));
         float wc = 0.0;            // the copy's share
         float2 uv = float2(0.5, 0.5);
@@ -998,7 +1012,7 @@ struct Eye {
     Ptr<ID3D11Texture2D> sky;Ptr<ID3D11ShaderResourceView> skySrv;   // the eye's picture just before our draw (PS t1)
     bool skyFailed=false;
     // The eye's own depth buffer just before our draw (PS t6): what is near, the cockpit included.
-    Ptr<ID3D11Texture2D> zc;Ptr<ID3D11ShaderResourceView> zcSrv;bool zcFailed=false;
+    Ptr<ID3D11Texture2D> zc;Ptr<ID3D11ShaderResourceView> zcSrv,zsSrv;bool zcFailed=false;   // zsSrv: its stencil (PS t7), when it has one
     // What hides the sky (ps_mrt's second target): copied back over a later far pass (ps_recover).
     Ptr<ID3D11Texture2D> hide;Ptr<ID3D11RenderTargetView> hideRtv;Ptr<ID3D11ShaderResourceView> hideSrv;
     bool hideFailed=false,hideValid=false;   // hideValid: written by this frame's draw
@@ -1132,12 +1146,16 @@ bool copyEyeDepth(ID3D11DeviceContext* ctx,Eye& e){
         D3D11_TEXTURE2D_DESC cd=td;cd.Usage=D3D11_USAGE_DEFAULT;cd.BindFlags=D3D11_BIND_SHADER_RESOURCE;cd.CPUAccessFlags=0;cd.MiscFlags=0;
         D3D11_SHADER_RESOURCE_VIEW_DESC sd{};sd.Format=view;sd.ViewDimension=D3D11_SRV_DIMENSION_TEXTURE2D;sd.Texture2D.MipLevels=1;
         if(FAILED(dev->CreateTexture2D(&cd,nullptr,&e.zc)) || FAILED(dev->CreateShaderResourceView(e.zc.Get(),&sd,&e.zcSrv))){
-            e.zc.Reset();e.zcSrv.Reset();e.zcFailed=true;
+            e.zc.Reset();e.zcSrv.Reset();e.zsSrv.Reset();e.zcFailed=true;
             Log::get().note("black hole: no copy of the eye's depth buffer (%ux%u, format %u); a bent ray's sky is told by the star's depth copy alone.",td.Width,td.Height,unsigned(td.Format));
             return false;
         }
-        Log::get().note("black hole: the eye's depth buffer is copied before each draw (%ux%u, format %u): a bent ray whose light comes from behind the cockpit, a ship or a station reads the sky cache instead.",
-            td.Width,td.Height,unsigned(td.Format));
+        // Its stencil too, where the format has one: the star's cut-out for the cockpit.
+        DXGI_FORMAT sv=td.Format==DXGI_FORMAT_R32G8X24_TYPELESS?DXGI_FORMAT_X32_TYPELESS_G8X24_UINT:td.Format==DXGI_FORMAT_R24G8_TYPELESS?DXGI_FORMAT_X24_TYPELESS_G8_UINT:DXGI_FORMAT_UNKNOWN;
+        e.zsSrv.Reset();
+        if(sv!=DXGI_FORMAT_UNKNOWN){D3D11_SHADER_RESOURCE_VIEW_DESC ss=sd;ss.Format=sv;if(FAILED(dev->CreateShaderResourceView(e.zc.Get(),&ss,&e.zsSrv)))e.zsSrv.Reset();}
+        Log::get().note("black hole: the eye's depth buffer is copied before each draw (%ux%u, format %u, stencil %s): a bent ray whose light comes from behind the cockpit, a ship or a station reads the sky cache instead.",
+            td.Width,td.Height,unsigned(td.Format),e.zsSrv?"read too":"none");
     }
     ctx->CopyResource(e.zc.Get(),tex.Get());
     return true;
@@ -1181,6 +1199,8 @@ bool ensureHide(ID3D11DeviceContext* ctx,Eye& e){
     }
     return true;
 }
+// The star's surface pass's stencil test, packed for b3 bhJet.zw (noteStarStencil).
+struct { bool have=false,noted=false; float packed=0,enabled=0; } starStencil;
 // The journal's or a preset's disk and halo into b3, when they changed. Zeros
 // (no look) leave the shader on its built-in values.
 void updateLook(ID3D11DeviceContext* ctx){
@@ -1196,7 +1216,7 @@ void updateLook(ID3D11DeviceContext* ctx){
     state.lookRevision=k.revision;
     static const ULONGLONG start=GetTickCount64();
     const float seconds=float((GetTickCount64()-start)%3600000ull)/1000.0f;
-    const float v[12]={k.gain,k.rin,k.rout,k.hue,k.halo,k.tIn,seconds,k.valid?1.0f:0.0f,k.jet,k.corona*k.fog,0.0f,0.0f};
+    const float v[12]={k.gain,k.rin,k.rout,k.hue,k.halo,k.tIn,seconds,k.valid?1.0f:0.0f,k.jet,k.corona*k.fog,starStencil.packed,starStencil.enabled};
     ctx->UpdateSubresource(state.look.Get(),0,nullptr,v,0,0);
 }
 // The sky cache: a cube of 1024 texels a face, half floats, alpha 1 where an
@@ -1260,6 +1280,22 @@ void fillCache(ID3D11DeviceContext* ctx,BlackHoleDrawInstanced draw,uint64_t fra
     // Once the faces are no longer bound as targets. Premultiplied (alpha 0 where
     // unseen), so a mip's rgb / a is the seen sky around.
     ctx->GenerateMips(state.cacheSrv.Get());
+}
+// The star's surface pass's stencil test (its depth state and reference): the
+// game masks the star out where the cockpit will be drawn, before the cockpit
+// is in the eye's picture or depth. The shader repeats this test on the copy of
+// the eye's stencil, so a bent ray never reads that cut-out as sky (b3 bhJet.zw).
+void noteStarStencil(ID3D11DeviceContext* ctx){
+    Ptr<ID3D11DepthStencilState> dss;UINT ref=0;ctx->OMGetDepthStencilState(&dss,&ref);
+    D3D11_DEPTH_STENCIL_DESC dd{};if(dss)dss->GetDesc(&dd);
+    const bool on=dss && dd.StencilEnable && dd.FrontFace.StencilFunc!=D3D11_COMPARISON_ALWAYS;
+    starStencil.have=true;starStencil.enabled=on?1.0f:0.0f;
+    starStencil.packed=float((ref&0xFFu)|(unsigned(dd.StencilReadMask)<<8)|(unsigned(dd.FrontFace.StencilFunc)<<16));
+    if(!starStencil.noted){starStencil.noted=true;
+        Log::get().note("black hole: the star's surface pass: stencil %s (reference 0x%02X, read mask 0x%02X, function %u front / %u back), depth %s (function %u); %s.",
+            dss&&dd.StencilEnable?"on":"off",ref&0xFFu,unsigned(dd.StencilReadMask),unsigned(dd.FrontFace.StencilFunc),unsigned(dd.BackFace.StencilFunc),
+            dss&&dd.DepthEnable?"tested":"not tested",unsigned(dd.DepthFunc),
+            on?"a bent ray whose light comes from where this test fails reads the sky cache":"the eye's stencil is not used");}
 }
 enum Pass { kPlain=0, kAfterStar=1, kRecover=2, kFlares=3 };   // kFlares: the flare layer added back through the lens (ps_flares)
 // Our draw (one instance per lens slot), everything it changes put back. With
@@ -1350,7 +1386,11 @@ void issue(ID3D11DeviceContext* ctx,BlackHoleDrawInstanced draw,Eye* e,Pass pass
     ID3D11ShaderResourceView* gcache=nullptr;ID3D11ShaderResourceView* gz=nullptr;
     // The eye's depth buffer, copied now: what is near where a bent ray comes from (PS t6).
     const bool withZ=withSky && copyEyeDepth(ctx,*e);
-    if(withZ){ctx->PSGetShaderResources(6,1,&gz);ID3D11ShaderResourceView* z=e->zcSrv.Get();ctx->PSSetShaderResources(6,1,&z);}
+    ID3D11ShaderResourceView* gzs=nullptr;
+    if(withZ){
+        ctx->PSGetShaderResources(6,1,&gz);ID3D11ShaderResourceView* z=e->zcSrv.Get();ctx->PSSetShaderResources(6,1,&z);
+        ctx->PSGetShaderResources(7,1,&gzs);ID3D11ShaderResourceView* zs=e->zsSrv.Get();ctx->PSSetShaderResources(7,1,&zs);
+    }
     const bool withCache=withSky && ensureCache(ctx);
     if(withCache){
         if(withDepth && pass==kAfterStar && state.vsCache && state.psCache){
@@ -1364,7 +1404,7 @@ void issue(ID3D11DeviceContext* ctx,BlackHoleDrawInstanced draw,Eye* e,Pass pass
     else draw(ctx,4,2,withSky?0u:4u,0);
     ++state.injected;
     if(withCache){ctx->PSSetShaderResources(4,1,&gcache);if(gcache)gcache->Release();}
-    if(withZ){ctx->PSSetShaderResources(6,1,&gz);if(gz)gz->Release();}
+    if(withZ){ctx->PSSetShaderResources(6,1,&gz);if(gz)gz->Release();ctx->PSSetShaderResources(7,1,&gzs);if(gzs)gzs->Release();}
     if(flares){
         ctx->OMSetRenderTargetsAndUnorderedAccessViews(D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT,grtv,gdsv,D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT,D3D11_KEEP_UNORDERED_ACCESS_VIEWS,nullptr,nullptr);
         for(auto* r:grtv)if(r)r->Release();
@@ -1634,6 +1674,7 @@ void blackHoleAfterDraw(ID3D11DeviceContext* ctx, BlackHoleDrawInstanced draw, u
     e->prevRole=role;++e->seen;
     if(e->seqN<16){e->seq[e->seqN++]=role;e->seq[e->seqN]=0;}
     if(role=='S'){
+        noteStarStencil(ctx);
         // The surface pass samples the eye's linear depth at t0, to hide the
         // star behind ships: the same copy hides our draw behind them.
         ID3D11ShaderResourceView* srv=nullptr;ctx->PSGetShaderResources(0,1,&srv);
