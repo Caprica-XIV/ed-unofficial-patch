@@ -1143,7 +1143,9 @@ bool copyEyeDepth(ID3D11DeviceContext* ctx,Eye& e){
     if(!e.zc || have.Width!=td.Width || have.Height!=td.Height || have.Format!=td.Format || have.MipLevels!=td.MipLevels){
         e.zc.Reset();e.zcSrv.Reset();
         Ptr<ID3D11Device> dev;ctx->GetDevice(&dev);if(!dev)return false;
-        D3D11_TEXTURE2D_DESC cd=td;cd.Usage=D3D11_USAGE_DEFAULT;cd.BindFlags=D3D11_BIND_SHADER_RESOURCE;cd.CPUAccessFlags=0;cd.MiscFlags=0;
+        // A depth-stencil resource is copied only into another: bound as one too
+        // (never set as a target here), or CopyResource does nothing.
+        D3D11_TEXTURE2D_DESC cd=td;cd.Usage=D3D11_USAGE_DEFAULT;cd.BindFlags=D3D11_BIND_SHADER_RESOURCE|D3D11_BIND_DEPTH_STENCIL;cd.CPUAccessFlags=0;cd.MiscFlags=0;
         D3D11_SHADER_RESOURCE_VIEW_DESC sd{};sd.Format=view;sd.ViewDimension=D3D11_SRV_DIMENSION_TEXTURE2D;sd.Texture2D.MipLevels=1;
         if(FAILED(dev->CreateTexture2D(&cd,nullptr,&e.zc)) || FAILED(dev->CreateShaderResourceView(e.zc.Get(),&sd,&e.zcSrv))){
             e.zc.Reset();e.zcSrv.Reset();e.zsSrv.Reset();e.zcFailed=true;
