@@ -93,7 +93,8 @@ cbuffer CB1 : register(b1) { float4 cb1[280]; };
 #endif
 // Impact parameter (rs) past which the bending is the weak-field formula.
 // Diagnostic: 1 tints what the bent sky reads from the sky cache, green where
-// an eye saw that sky, magenta where a mip filled a hole; and paints red a
+// an eye saw that sky, magenta where a mip filled a hole, cyan where it was
+// brighter than the eye's copy and replaced it; and paints red a
 // bent pixel left with the game's own unbent pixel for want of any sky.
 #ifndef BH_CACHE_TINT
 #define BH_CACHE_TINT 0
@@ -550,13 +551,24 @@ R"HLSL(    // Drawn again after a star pass that came late: only where we hide w
             if (wc > 0.0 && nearAt(int2(saturate(uv) * float2(dw - 1, dh - 1)))) wc = 0.0;
         }
         float3 fromCopy = wc > 0.0 ? skyCopy.SampleLevel(skySampler, saturate(uv), 0) : float3(0.0, 0.0, 0.0);
+        // The cache keeps, by direction, the brightest sky seen lately (it fills
+        // by a max and fades slowly): the eye's copy can be cut darker than the
+        // sky (the game masks the star out where the cockpit goes, not always
+        // where the depth says), never brighter.
+        float3 cd = i.l0 * esc.x + i.l1 * esc.y + i.l2 * esc.z;
+        float4 k0 = skyCache.SampleLevel(skySampler, cd, 0);
+        if (wc > 0.0 && k0.a > 0.99) {
+            float3 kept = k0.rgb / k0.a;
+            // Diagnostic: cyan where the cache was brighter by a third or more.
+            if (BH_CACHE_TINT && dot(kept, 1.0) > 1.33 * dot(fromCopy, 1.0) + 1e-4) kept *= float3(0.35, 1.2, 1.6);
+            fromCopy = max(fromCopy, kept);
+        }
         float wk = 0.0;
         float3 fromCache = float3(0.0, 0.0, 0.0);
         float filled = 0.0;
         if (wc < 1.0) {
             // Unbound, the cache reads zero and the game's own pixel is kept.
-            float3 cd = i.l0 * esc.x + i.l1 * esc.y + i.l2 * esc.z;
-            float4 k = skyCache.SampleLevel(skySampler, cd, 0);
+            float4 k = k0;
             // Sky no eye has seen yet (behind the cockpit since the hole came in
             // view): filled from the seen sky around, the coarser mips first
             // holding some. Not the true sky, a smooth guess, never a hole.
@@ -569,8 +581,7 @@ R"HLSL(    // Drawn again after a star pass that came late: only where we hide w
             // Multiplied only: the sky's own detail stays readable (an added green
             // drowns it once the game's exposure scales the picture up).
             if (BH_CACHE_TINT) fromCache *= filled > 0.5 ? float3(1.6, 0.35, 1.6) : float3(0.35, 1.6, 0.35);
-        }
-        float wsum = wc + wk;
+        }        float wsum = wc + wk;
         if (BH_CACHE_TINT && wsum < 0.5 && bend > 2.0 * px) { lensed = float3(0.4, 0.0, 0.0); wsum = 1.0; }
         else if (wsum > 1e-4) lensed = (fromCopy * wc + fromCache * wk) / wsum;
         // Keep the game's own pixel where the bend is under one, or where
@@ -662,6 +673,8 @@ VC vs_cache(uint id : SV_VertexID) {
     o.clip = float3(dot(d, r0), dot(d, r1), dot(d, r2));
     return o;
 }
+// The fade between fills (black_hole.cpp blends it as a multiply): any output.
+float4 ps_zero(VC i) : SV_Target { return float4(0.0, 0.0, 0.0, 0.0); }
 float4 ps_cache(VC i) : SV_Target {
     if (i.clip.z <= 1e-6) discard;
     float2 ndc = i.clip.xy / i.clip.z;
@@ -691,13 +704,14 @@ int hiShift=0;
 constexpr UINT kCb0Regs=2, kCb1Regs=279;   // read up to old cb1[278], the camera's up: present in both builds
 struct State {
     Ptr<ID3D11VertexShader> vs,vsFull,vsCache;
-    Ptr<ID3D11PixelShader> ps, psDepth, psOcc, psRecover, psFlares, psCache;   // ps and psDepth write two targets (ps_mrt) in shadow mode
+    Ptr<ID3D11PixelShader> ps, psDepth, psOcc, psRecover, psFlares, psCache, psZero;   // ps and psDepth write two targets (ps_mrt) in shadow mode
     Ptr<ID3D11BlendState> blendOpaque, blendPremul, blendTwo;   // blendTwo: premultiplied into the eye, kept as is in the hide target
     Ptr<ID3D11RasterizerState> raster;
     Ptr<ID3D11SamplerState> sampler;   // linear, clamped: the bent sky
     // The sky cache (ps_cache): the unbent sky by direction, a cube shared by the eyes (PS t4).
     Ptr<ID3D11Texture2D> cache;Ptr<ID3D11ShaderResourceView> cacheSrv;Ptr<ID3D11RenderTargetView> cacheRtv[6];
     bool cacheFailed=false;uint32_t cacheRevision=~0u;uint64_t cacheFrame=0;unsigned long long cacheFills=0;
+    Ptr<ID3D11BlendState> blendMax,blendFade;   // the cache's fill (the brightest seen) and its slow fade
     Ptr<ID3D11Buffer> look;            // b3: the disk and halo (black_hole_params.h)
     uint32_t lookRevision=0;           // of the values in it
     uint64_t lookFrame=~0ull;          // the frame the look was last ticked in
@@ -754,7 +768,7 @@ void refreshShaders(ID3D11DeviceContext* ctx){
     const SwapMacro marker[]={{"BH_MARKER","1"},{"BH_HI",hi},{nullptr,nullptr}};
     const SwapMacro plain[]={{"BH_HI",hi},{nullptr,nullptr}};
     const SwapMacro* macros=mode==kMarker?marker:plain;
-    Ptr<ID3D11VertexShader> vs,vsFull,vsCache;Ptr<ID3D11PixelShader> ps,psDepth,psOcc,psRecover,psFlares,psCache;
+    Ptr<ID3D11VertexShader> vs,vsFull,vsCache;Ptr<ID3D11PixelShader> ps,psDepth,psOcc,psRecover,psFlares,psCache,psZero;
     // Shadow mode draws into the eye and a target of its own (ps_mrt): what
     // hides the sky, copied back over a later far pass (ps_recover).
     const char* entry=mode==kMarker?"ps_main":"ps_mrt";
@@ -775,10 +789,11 @@ void refreshShaders(ID3D11DeviceContext* ctx){
         // The sky cache's fill, tested against the star's depth copy.
         vsCache.Attach(shaderSwapCompileVs(ctx,text.data(),text.size(),"vs_cache","black_hole_vs_cache",plain,"black hole"));
         psCache.Attach(shaderSwapCompilePs(ctx,text.data(),text.size(),"ps_cache","black_hole_ps_cache",depth,"black hole"));
+        psZero.Attach(shaderSwapCompilePs(ctx,text.data(),text.size(),"ps_zero","black_hole_ps_zero",plain,"black hole"));
     }
     state.source=text;state.stamp=stamp;state.compiledMode=static_cast<int>(mode);state.compiledHi=hiShift;
     if(vs && ps){
-        state.vs=vs;state.ps=ps;state.psDepth=psDepth;state.psOcc=psOcc;state.psRecover=psRecover;state.vsFull=vsFull;state.psFlares=psFlares;state.vsCache=vsCache;state.psCache=psCache;state.failed=false;
+        state.vs=vs;state.ps=ps;state.psDepth=psDepth;state.psOcc=psOcc;state.psRecover=psRecover;state.vsFull=vsFull;state.psFlares=psFlares;state.vsCache=vsCache;state.psCache=psCache;state.psZero=psZero;state.failed=false;
         Log::get().note("black hole: %s shaders compiled from %s%s%s, for game build %s.",mode==kMarker?"marker":"shadow",origin,
             *origin=='f'?" ":"",*origin=='f'?hlslPath.c_str():"",hiShift<0?"337337 (camera registers one lower)":"334925");
     } else if(!have){
@@ -1245,6 +1260,14 @@ bool ensureCache(ID3D11DeviceContext* ctx){
         Log::get().note("black hole: no sky cache; a bent ray whose sky is hidden or off the eye's picture keeps the game's own pixel.");
         return false;
     }
+    {   // the fill keeps the brightest of what it held and what is seen; the fade multiplies colour alone
+        D3D11_BLEND_DESC md{};auto& m=md.RenderTarget[0];m.BlendEnable=TRUE;m.RenderTargetWriteMask=D3D11_COLOR_WRITE_ENABLE_ALL;
+        m.SrcBlend=m.DestBlend=m.SrcBlendAlpha=m.DestBlendAlpha=D3D11_BLEND_ONE;m.BlendOp=m.BlendOpAlpha=D3D11_BLEND_OP_MAX;
+        D3D11_BLEND_DESC fd{};auto& f=fd.RenderTarget[0];f.BlendEnable=TRUE;f.RenderTargetWriteMask=D3D11_COLOR_WRITE_ENABLE_ALL;
+        f.SrcBlend=D3D11_BLEND_ZERO;f.DestBlend=D3D11_BLEND_BLEND_FACTOR;f.BlendOp=D3D11_BLEND_OP_ADD;
+        f.SrcBlendAlpha=D3D11_BLEND_ZERO;f.DestBlendAlpha=D3D11_BLEND_ONE;f.BlendOpAlpha=D3D11_BLEND_OP_ADD;
+        if(FAILED(dev->CreateBlendState(&md,&state.blendMax)) || FAILED(dev->CreateBlendState(&fd,&state.blendFade))){state.blendMax.Reset();state.blendFade.Reset();}
+    }
     const FLOAT zero[4]={0,0,0,0};for(auto& r:state.cacheRtv)ctx->ClearRenderTargetView(r.Get(),zero);
     Log::get().note("black hole: sky cache made (a cube, %u texels a face, half floats, with mips, %u MB): the sky each eye sees past the cockpit, kept by direction and shared by both eyes, for bent rays whose sky is hidden or off the picture; sky no eye has seen yet is filled from the sky around it.",
         kCacheSize,unsigned(kCacheSize*kCacheSize*6ull*8ull*4ull/3ull>>20));
@@ -1265,10 +1288,22 @@ void fillCache(ID3D11DeviceContext* ctx,BlackHoleDrawInstanced draw,uint64_t fra
     D3D11_VIEWPORT gvp[D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE]{};UINT gvpn=D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE;
     ctx->RSGetViewports(&gvpn,gvp);
     ctx->VSSetShader(state.vsCache.Get(),nullptr,0);
-    ctx->PSSetShader(state.psCache.Get(),nullptr,0);
     const FLOAT ones[4]={1,1,1,1};
-    ctx->OMSetBlendState(state.blendOpaque.Get(),ones,0xFFFFFFFFu);
     D3D11_VIEWPORT vp{0,0,float(kCacheSize),float(kCacheSize),0,1};ctx->RSSetViewports(1,&vp);
+    // A slow fade (half-life about ten seconds at two fills a frame), so the
+    // brightest-seen fill forgets what has gone (a passing light, a new system).
+    const bool keepMax=state.blendMax && state.blendFade && state.psZero;
+    if(keepMax && state.cacheFills%8==0){
+        ctx->PSSetShader(state.psZero.Get(),nullptr,0);
+        const FLOAT fade[4]={0.995f,0.995f,0.995f,1.0f};ctx->OMSetBlendState(state.blendFade.Get(),fade,0xFFFFFFFFu);
+        for(UINT f=0;f<6;++f){
+            ID3D11RenderTargetView* r=state.cacheRtv[f].Get();
+            ctx->OMSetRenderTargetsAndUnorderedAccessViews(1,&r,nullptr,1,D3D11_KEEP_UNORDERED_ACCESS_VIEWS,nullptr,nullptr);
+            draw(ctx,4,1,f*4u,0);
+        }
+    }
+    ctx->PSSetShader(state.psCache.Get(),nullptr,0);
+    ctx->OMSetBlendState((keepMax?state.blendMax:state.blendOpaque).Get(),ones,0xFFFFFFFFu);
     for(UINT f=0;f<6;++f){
         ID3D11RenderTargetView* r=state.cacheRtv[f].Get();
         ctx->OMSetRenderTargetsAndUnorderedAccessViews(1,&r,nullptr,1,D3D11_KEEP_UNORDERED_ACCESS_VIEWS,nullptr,nullptr);
