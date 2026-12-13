@@ -185,6 +185,7 @@ Derived derive(const Body& h, const std::vector<Body>& stars, double spinGiven, 
     const double turn = std::min(4.0 * std::pow(std::max(h.mass, 0.1) / 10.0, 0.25), 600.0);
     k.clock = float(4.0 / turn);
     axisOf(h.name, k.axis);
+    k.holeRadius = float(h.radius > 0 ? h.radius : 2953.25 * h.mass);   // the journal's, else the Schwarzschild radius
     // The jets: the spin's energy drawn out by the disk's magnetic field
     // (Blandford-Znajek), so the spin squared, plus a floor for the disk's own
     // wind-driven outflow; and only while fed. A stellar hole launches them
@@ -346,7 +347,9 @@ Derived withReal(const Derived& journal, bool enabled) {
         char game[96];
         std::snprintf(game, sizeof(game), " %.4g suns", journal.hole.mass);
         title += game;
-        return derive(stars[0], stars, e.spin, e.edd, title.c_str(), e.transient);
+        Derived d = derive(stars[0], stars, e.spin, e.edd, title.c_str(), e.transient);
+        d.look.holeRadius = journal.look.holeRadius;   // the hole on screen is still the game's
+        return d;
     }
     return journal;
 }
@@ -647,7 +650,8 @@ const BlackHoleLook& blackHoleLookTick() {
             apply(tick.journalHave ? &tick.journal : nullptr, "back to the journal");
         } else {
             const Preset& p = presets()[size_t(tick.preset)];
-            const Derived d = derive(p.stars[0], p.stars, p.spin, p.edd, p.title);
+            Derived d = derive(p.stars[0], p.stars, p.spin, p.edd, p.title);
+            d.look.holeRadius = tick.journalHave ? tick.journal.look.holeRadius : 0.0f;   // the hole on screen is still the game's
             apply(&d, "key");
         }
     }

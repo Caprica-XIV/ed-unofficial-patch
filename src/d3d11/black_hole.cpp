@@ -117,7 +117,8 @@ cbuffer CB1 : register(b1) { float4 cb1[280]; };
 // look.z the time (s), look.w 1 when set. Unset (all zero), the macros above apply.
 // bhJet: x the polar jets' brightness, y the corona's (already eased for supercruise).
 // bhDonor: x the feeding star's surface temperature (K; 0: none), y how much
-// of the outer disk takes its colour (experimental.black_hole_donor_tint).
+// of the outer disk takes its colour (experimental.black_hole_donor_tint), z
+// the game's radius of the hole (m, the journal's: theta = z / D; 0: unknown).
 // bhAxis: xyz the disk's axis, one of its own for each hole (sky-fixed star
 // layer space; zero: BH_DISK_NORMAL), w the gas's pace (the clock's scale,
 // from the mass; 0: 1).
@@ -313,9 +314,9 @@ float3 blackbody(float T) {
     return pow(saturate(float3(r, g, b)), 2.2);
 }
 // The gas's pattern at (r, az), turning at the Kepler rate: the inner edge of
-// a non-spinning hole's disk (3 rs) once every 4 s, a spinning one's closer
 )HLSL"
-R"HLSL(// edge faster. Two copies, restarted in turn and crossfaded, so the shear
+R"HLSL(// a non-spinning hole's disk (3 rs) once every 4 s, a spinning one's closer
+// edge faster. Two copies, restarted in turn and crossfaded, so the shear
 // never winds the pattern up past a few turns.
 float diskPattern(float lr, float az, float r, float time) {
     float w = 1.5707963 * pow(abs(3.0 / r), 1.5);            // rad/s
@@ -520,9 +521,9 @@ float4 ps_main(V i) : SV_Target {
     return float4(lerp(base, float3(4.0, 4.0, 4.0), max(rim, mark)), 1.0);
 #else
     float a = i.edge;
-    float px = max(fwidth(ang), 1e-6);                  // one pixel, in radians
 )HLSL"
-R"HLSL(#if BH_COPY_VIEW > 0 && !defined(BH_OCCLUDE)
+R"HLSL(    float px = max(fwidth(ang), 1e-6);                  // one pixel, in radians
+#if BH_COPY_VIEW > 0 && !defined(BH_OCCLUDE)
     // Diagnostic: in two phases out of three, nothing is bent; the draw
     // shows the copy of the eye's picture, with what tells a
     // pixel near added over it: blue the eye's depth copy, yellow the star's
@@ -555,7 +556,12 @@ R"HLSL(#if BH_COPY_VIEW > 0 && !defined(BH_OCCLUDE)
     }
 #endif
 #ifdef BH_DEPTH
-    if (sceneDepth.Load(int3(i.pos.xy, 0)) < BH_SCENE_NEAR) discard;   // a ship or a station in front
+    // Something nearer than the hole stays in front: a ship, a station, a
+    // planet, or a neutron star close by that the game draws as a body. With
+    // the hole's distance known (its game radius over theta), that is the
+    // test; else anything within BH_SCENE_NEAR. Capped short of the sky.
+    float nearLimit = (BH_LIVE && bhDonor.z > 0.0) ? min(bhDonor.z / max(i.theta, 1e-12), 1.0e12) : BH_SCENE_NEAR;
+    if (sceneDepth.Load(int3(i.pos.xy, 0)) < nearLimit) discard;
 #endif
     float shadow = 1.0 - smoothstep(a - px, a + px, ang);
     float x = (ang - a * 1.012) / (a * 0.012 + px);     // the photon ring
@@ -733,7 +739,8 @@ VC vs_cache(uint id : SV_VertexID) {
 }
 // The cache's fade (black_hole.cpp fillCache): blended as zero plus what the
 // cache holds times the blend factor.
-float4 ps_zero(VC i) : SV_Target { return float4(0.0, 0.0, 0.0, 0.0); }
+)HLSL"
+R"HLSL(float4 ps_zero(VC i) : SV_Target { return float4(0.0, 0.0, 0.0, 0.0); }
 float4 ps_cache(VC i) : SV_Target {
     if (i.clip.z <= 1e-6) discard;
     float2 ndc = i.clip.xy / i.clip.z;
@@ -741,8 +748,7 @@ float4 ps_cache(VC i) : SV_Target {
     if (any(uv < 0.002) || any(uv > 0.998)) discard;
     if (haveWhole()) return float4(wholeSky.SampleLevel(skySampler, uv, 0), 1.0);
     // Nothing near within two pixels: the edges of the cockpit blend its
-)HLSL"
-R"HLSL(    // colour into sky pixels the depth calls far.
+    // colour into sky pixels the depth calls far.
     uint dw, dh;
     skyCopy.GetDimensions(dw, dh);
     int2 q = int2(uv * float2(dw - 1, dh - 1));
@@ -1341,7 +1347,7 @@ void updateLook(ID3D11DeviceContext* ctx){
     static const ULONGLONG start=GetTickCount64();
     const float seconds=float((GetTickCount64()-start)%3600000ull)/1000.0f;
     const float v[20]={k.gain,k.rin,k.rout,k.hue,k.halo,k.tIn,seconds,k.valid?1.0f:0.0f,k.jet,k.corona*k.fog,starStencil.packed,starStencil.enabled,
-                       k.valid?k.donorT:0.0f,k.donorTint,0.0f,0.0f,
+                       k.valid?k.donorT:0.0f,k.donorTint,k.valid?k.holeRadius:0.0f,0.0f,
                        k.axis[0],k.axis[1],k.axis[2],k.valid?k.clock:0.0f};
     ctx->UpdateSubresource(state.look.Get(),0,nullptr,v,0,0);
 }

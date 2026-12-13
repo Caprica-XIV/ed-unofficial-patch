@@ -37,6 +37,7 @@ struct BlackHoleLook {
     float donorT = 0;       // the feeding star's surface temperature, K: the outer disk's colour (0: no feeding star)
     float clock = 1;        // the gas's pace: the inner edge turns once in 4 s / clock, 4 s (M / 10 suns)^1/4
     float axis[3] = {0, 0, 0};   // the disk's axis in the sky-fixed star layer space, one of its own for each hole (0: the shader's)
+    float holeRadius = 0;   // the game's radius of the hole on screen, m (the journal's): its distance is holeRadius / theta
     float donorTint = 0;    // how much of the outer disk takes it (experimental.black_hole_donor_tint; read every frame, not in revision)
     float fog = 1;          // the corona's share in force: thin in supercruise, whole in normal flight (eased; not in revision)
     uint32_t revision = 0;  // changes whenever the values above do (fog excepted)
