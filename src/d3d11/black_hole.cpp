@@ -800,6 +800,7 @@ struct State {
 Mode mode=kOff;
 bool configured=false;
 std::string hlslPath;
+bool traceOn=false;   // experimental.black_hole_trace: the draws after the hole, logged
 
 bool readFile(const std::string& path, std::string& out, FILETIME& stamp){
     WIN32_FILE_ATTRIBUTE_DATA fa{};
@@ -1047,6 +1048,10 @@ void blackHoleConfigure(Config& cfg){
             unknown?" (experimental.black_hole_lens = \"":"",unknown?value.c_str():"",unknown?"\" is none of shadow, off, marker)":"",
             path.empty()?"":(std::string(", hot-reload file ")+path).c_str());
     if(path!=hlslPath){state.lastCheck=0;state.stamp=FILETIME{};state.source.clear();state.failed=false;}
+    const bool trace=cfg.getBool("experimental.black_hole_trace",false);
+    if(trace!=traceOn)Log::get().note("black hole: trace %s (experimental.black_hole_trace): %s.",trace?"on":"off",
+        trace?"every 5 s, the draws an eye gets after the hole, as role, VS hash, PS low 16 bits, * into the eye, + blended, d depth bound":"no draw list");
+    traceOn=trace;
     configured=true;mode=want;hlslPath=path;
     detail::g_blackHoleOn=mode!=kOff;
 }
@@ -1696,6 +1701,29 @@ namespace detail{bool g_blackHoleWaiting=false;}
 // starfield in this eye in each of the last 16 frames: then copies of what it
 // needs are kept and it is drawn after the fewest star passes any of those
 // frames had (blackHoleAfterDraw), so a frame with fewer never goes without.
+// The trace (experimental.black_hole_trace): every 5 s, in the eye the hole
+// was just drawn into, the draws that follow it until the next frame or 120
+// are seen. Tells which of the game's draws land over the hole after it (a
+// neutron star's body, glare and beams, say), to cover or bend them too.
+struct { ULONGLONG last=0; bool on=false; void* target=nullptr; uint64_t frame=0; int n=0,part=0; char text[1000]{}; size_t at=0; } trace;
+void traceFlush(bool end,const char* why){
+    if(trace.at)Log::get().note("black hole: trace frame %llu part %d%s%s: %s",(unsigned long long)trace.frame,trace.part,end?", end: ":"",end?why:"",trace.text);
+    else if(end)Log::get().note("black hole: trace frame %llu part %d, end: %s",(unsigned long long)trace.frame,trace.part,why);
+    ++trace.part;trace.at=0;trace.text[0]=0;
+    if(end)trace.on=false;
+}
+void traceNote(ID3D11DeviceContext* ctx,uint64_t vs,char role,bool particle){
+    const uint64_t ps=bindingShaderHash(BindSlot::Ps);
+    const bool onEye=boundTarget(ctx)==trace.target;
+    Ptr<ID3D11BlendState> bs;FLOAT f[4]{};UINT m=0;ctx->OMGetBlendState(&bs,f,&m);
+    bool blended=false;if(bs){D3D11_BLEND_DESC d{};bs->GetDesc(&d);blended=d.RenderTarget[0].BlendEnable!=0;}
+    ID3D11DepthStencilView* dsv=nullptr;ID3D11RenderTargetView* rtv=nullptr;ctx->OMGetRenderTargets(1,&rtv,&dsv);
+    const bool depth=dsv!=nullptr;if(dsv)dsv->Release();if(rtv)rtv->Release();
+    trace.at+=std::snprintf(trace.text+trace.at,sizeof(trace.text)-trace.at,"%s%c%016llX/%04X%s%s%s",trace.at?" ":"",
+        role?role:(particle?'p':'-'),(unsigned long long)vs,unsigned(ps&0xFFFF),onEye?"*":"",blended?"+":"",depth?"d":"");
+    if(++trace.n>=120){traceFlush(true,"120 draws");return;}
+    if(trace.n%20==0)traceFlush(false,"");
+}
 void blackHoleEnd(ID3D11DeviceContext* ctx, BlackHoleDrawInstanced draw, uint64_t frame){
     unlensEnd(ctx);     // the game's own cb1 back before anything reads it
     if(!state.armed || !draw)return;
@@ -1726,7 +1754,10 @@ void blackHoleEnd(ID3D11DeviceContext* ctx, BlackHoleDrawInstanced draw, uint64_
         if(e->last>0 && e->copied){e->pending=true;now=false;}
         detail::g_blackHoleWaiting=true;
     }
-    if(now){issue(ctx,draw,e,kPlain);++tally.atStars;if(e)e->drawn=true;}
+    if(now){issue(ctx,draw,e,kPlain);++tally.atStars;if(e)e->drawn=true;
+        if(e && traceOn && !trace.on && GetTickCount64()-trace.last>=5000){
+            trace.last=GetTickCount64();trace.on=true;trace.target=target;trace.frame=frame;trace.n=0;trace.part=0;trace.at=0;trace.text[0]=0;
+        }}
     if(!state.noted){state.noted=true;Log::get().note("black hole: first draw on an eye target, after the game's starfield draw; game state restored after each.");}
     const ULONGLONG t=GetTickCount64();
     if(t-tally.lastLog>=60000){
@@ -1889,6 +1920,10 @@ void blackHoleAfterDraw(ID3D11DeviceContext* ctx, BlackHoleDrawInstanced draw, u
         if(frame!=order.frame)orderFlush("the next frame began");
         else orderNote(vsHash,flare,boundTarget(ctx)==order.target);
     }
+    if(trace.on){
+        if(frame!=trace.frame)traceFlush(true,"the next frame began");
+        else traceNote(ctx,vsHash,role,noted!=0);
+    }
     if((!role && !flare) || ctx->GetType()!=D3D11_DEVICE_CONTEXT_IMMEDIATE)return;
     ID3D11RenderTargetView* rtv=nullptr;ID3D11DepthStencilView* dsv=nullptr;ctx->OMGetRenderTargets(1,&rtv,&dsv);
     const bool haveDsv=dsv!=nullptr;if(dsv)dsv->Release();
@@ -1941,6 +1976,9 @@ void blackHoleAfterDraw(ID3D11DeviceContext* ctx, BlackHoleDrawInstanced draw, u
     // pass (the arcs) gets the re-cover.
     if(e->pending && (e->seen>=e->last || role=='R')){
         issue(ctx,draw,e,kAfterStar);e->pending=false;e->drawn=true;++tally.afterStar;
+        if(traceOn && !trace.on && GetTickCount64()-trace.last>=5000){
+            trace.last=GetTickCount64();trace.on=true;trace.target=target;trace.frame=frame;trace.n=0;trace.part=0;trace.at=0;trace.text[0]=0;
+        }
     } else if(e->drawn && e->copied && e->depth && state.psOcc){
         issue(ctx,draw,e,kRecover);++tally.recovers;
     }
