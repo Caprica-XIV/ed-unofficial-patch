@@ -4006,6 +4006,19 @@ if errorlevel 1 ( echo [edup] ERROR: engine velocity test build failed & exit /b
 python "tools\engine_velocity_test\mutants.py" --self-test || exit /b 1
 exit /b 0
 
+:rig_engine_velocity_counters_test
+echo [edup] === engine_velocity_counters_test.exe ===
+REM Portable wrapper-counter drain and clearLocked fold gate (src\d3d11\engine_velocity_counters.h, engine_velocity.cpp).
+if not exist "%OBJ%\evcounters" mkdir "%OBJ%\evcounters"
+%CC% /nologo /O2 /MT /std:c++17 /EHsc /W4 /DWIN32_LEAN_AND_MEAN /DNOMINMAX ^
+    /D_CRT_SECURE_NO_WARNINGS /Fo"%OBJ%\evcounters\\" ^
+    /Fe"%OBJ%\evcounters\engine_velocity_counters_test.exe" "tools\engine_velocity_counters_test\engine_velocity_counters_test.cpp" ^
+    /link /INCREMENTAL:NO
+if errorlevel 1 ( echo [edup] ERROR: engine_velocity_counters_test build failed & exit /b 1 )
+"%OBJ%\evcounters\engine_velocity_counters_test.exe" --dry-run || exit /b 1
+"%OBJ%\evcounters\engine_velocity_counters_test.exe" --self-test || exit /b 1
+exit /b 0
+
 :rig_flat_origin_witness_test
 echo [edup] === flat_origin_witness_test.exe ===
 REM CPU-only six-frame raw-pose witness: event alignment, coherent/unchanged
