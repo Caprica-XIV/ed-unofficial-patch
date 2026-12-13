@@ -1052,6 +1052,8 @@ void blackHoleUnlensEnd(ID3D11DeviceContext* ctx){unlensEnd(ctx);}
 // the flare layer and added back through the lens. Up to 8.
 uint64_t farDraws[8]{};int farDrawN=0;
 bool farDraw(uint64_t vs){for(int k=0;k<farDrawN;++k)if(farDraws[k]==vs)return true;return false;}
+// A listed hash may name the vertex or the pixel shader (a full-screen pass is told by its pixel shader).
+bool farDrawBound(uint64_t vs){return farDraw(vs) || farDraw(bindingShaderHash(BindSlot::Ps));}
 // Vertex shader hashes (16 hex digits each) in a setting, up to `most`.
 int parseHashes(const std::string& list,uint64_t* got,int most){
     int n=0;
@@ -1956,7 +1958,8 @@ void redirectBegin(ID3D11DeviceContext* ctx,uint64_t frame,bool listed){
             }
         }
     }
-    if(!e || e->frame!=frame || !e->drawn || !e->copied || !e->hideValid || !e->dssTests || !dsv ||
+    // A listed far draw may have no depth buffer (a full-screen pass): the layer goes back untested.
+    if(!e || e->frame!=frame || !e->drawn || !e->copied || !e->hideValid || (!listed && (!e->dssTests || !dsv)) ||
        !state.vsFull || !state.psFlares || !state.sampler || !ensureFlare(ctx,*e,rtv[0])){drop();return;}
     Ptr<ID3D11BlendState> gb;FLOAT f[4]{};UINT m=0;ctx->OMGetBlendState(&gb,f,&m);
     ID3D11BlendState* lb=layerBlend(ctx,gb.Get());
@@ -2017,7 +2020,7 @@ bool beforeDraw(ID3D11DeviceContext* ctx,uint64_t frame,bool indirect){
         }
     }
     if(!farDrawN || mode!=kShadow || !ctx || redirect.on || ctx->GetType()!=D3D11_DEVICE_CONTEXT_IMMEDIATE)return false;
-    if(!farDraw(bindingShaderHash(BindSlot::Vs)))return false;
+    if(!farDrawBound(bindingShaderHash(BindSlot::Vs)))return false;
     redirectBegin(ctx,frame,true);
     return true;
 }
@@ -2080,7 +2083,7 @@ void blackHoleAfterDraw(ID3D11DeviceContext* ctx, BlackHoleDrawInstanced draw, u
     const uint64_t noted=g_particleVs;g_particleVs=0;
     const uint64_t vsHash=noted?noted:bindingShaderHash(BindSlot::Vs);
     const char role=noted?0:starRole(vsHash);
-    const bool listed=!role && vsHash!=kSolarFlareVs && farDraw(vsHash);
+    const bool listed=!role && vsHash!=kSolarFlareVs && (noted?farDraw(vsHash):farDrawBound(vsHash));
     if(listed)++tally.farDraws;
     const bool flare=!role && (vsHash==kSolarFlareVs || listed);
     if(order.on){
