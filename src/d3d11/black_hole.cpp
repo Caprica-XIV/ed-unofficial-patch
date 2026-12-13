@@ -1371,7 +1371,7 @@ bool ensureFar(ID3D11DeviceContext* ctx){
     if(state.farSrv)return true;
     if(state.farFailed)return false;
     Ptr<ID3D11Device> dev;ctx->GetDevice(&dev);
-    const float far=3.0e38f;D3D11_SUBRESOURCE_DATA init{&far,4,4};
+    const float farDepth=3.0e38f;D3D11_SUBRESOURCE_DATA init{&farDepth,4,4};
     D3D11_TEXTURE2D_DESC td{};td.Width=1;td.Height=1;td.MipLevels=1;td.ArraySize=1;td.Format=DXGI_FORMAT_R32_FLOAT;
     td.SampleDesc.Count=1;td.Usage=D3D11_USAGE_IMMUTABLE;td.BindFlags=D3D11_BIND_SHADER_RESOURCE;
     Ptr<ID3D11Texture2D> tex;
@@ -1420,7 +1420,7 @@ void drawWholeStar(ID3D11DeviceContext* ctx,Eye& e,uint64_t frame,BlackHoleRepla
     ID3D11ShaderResourceView* gt0=nullptr;ctx->PSGetShaderResources(0,1,&gt0);
     ID3D11RenderTargetView* w=e.wholeRtv.Get();
     ctx->OMSetRenderTargetsAndUnorderedAccessViews(1,&w,nullptr,1,D3D11_KEEP_UNORDERED_ACCESS_VIEWS,nullptr,nullptr);
-    ID3D11ShaderResourceView* far=state.farSrv.Get();ctx->PSSetShaderResources(0,1,&far);
+    ID3D11ShaderResourceView* farTexel=state.farSrv.Get();ctx->PSSetShaderResources(0,1,&farTexel);
     replay(ctx);
     ++state.wholeDraws;
     ctx->PSSetShaderResources(0,1,&gt0);if(gt0)gt0->Release();
