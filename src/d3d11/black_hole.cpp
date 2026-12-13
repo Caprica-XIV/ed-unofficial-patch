@@ -4,6 +4,7 @@
 #include <wrl/client.h>
 #include <algorithm>
 #include <cmath>
+#include <vector>
 #include <string>
 #include "binding_shadow.h"
 #include "black_hole_params.h"
@@ -800,7 +801,7 @@ struct State {
     // One texel of R32_FLOAT at 3e38: the star's surface pass reads it as its
     // depth copy (t0) when repeated into the whole-star layer, so nothing is
     // nearer than the star and none of it is cut out.
-    Ptr<ID3D11ShaderResourceView> farSrv;bool farFailed=false;
+    Ptr<ID3D11ShaderResourceView> farSrv;UINT farW=0,farH=0;bool farFailed=false;
     unsigned long long wholeDraws=0;
 } state;
 Mode mode=kOff;
@@ -1129,7 +1130,7 @@ struct Eye {
     // the bent sky reads it here rather than the eye's picture.
     Ptr<ID3D11Texture2D> whole;Ptr<ID3D11RenderTargetView> wholeRtv;Ptr<ID3D11ShaderResourceView> wholeSrv;
     bool wholeFailed=false;uint64_t wholeFrame=~0ull;   // the frame it was last cleared in
-    void* depthRes=nullptr;               // the star's linear depth copy (identity only): replaced by the far texel in a replay
+    void* depthRes=nullptr;               // the star's linear depth copy (identity only): replaced by the far depth in a replay
     uint64_t flareFrame=~0ull;            // the frame the layer was last cleared in
     bool beamPending=false;uint64_t beamFrame=~0ull;   // a neutron star's beams went into the whole sky this frame: the draw is made again after them
     Ptr<ID3D11RenderTargetView> beamRtv;Ptr<ID3D11DepthStencilView> beamDsv;   // the eye's views the beams were drawn with                  // the starfield's depth state tests depth: a copy back keeps nearer things in front
@@ -1432,20 +1433,24 @@ void fillCache(ID3D11DeviceContext* ctx,BlackHoleDrawInstanced draw,uint64_t fra
     // unseen), so a mip's rgb / a is the seen sky around.
     ctx->GenerateMips(state.cacheSrv.Get());
 }
-// The far texel (state.farSrv). False when it cannot be made.
-bool ensureFar(ID3D11DeviceContext* ctx){
-    if(state.farSrv)return true;
+// The far depth (state.farSrv), the eye's size. False when it cannot be made.
+// The size of the eye: a pass that loads its depth at the pixel (Load, not a
+// sampler) reads 0 outside a single texel, which hides what it draws.
+bool ensureFar(ID3D11DeviceContext* ctx,UINT w,UINT h){
+    if(state.farSrv && state.farW==w && state.farH==h)return true;
     if(state.farFailed)return false;
+    state.farSrv.Reset();
     Ptr<ID3D11Device> dev;ctx->GetDevice(&dev);
-    const float farDepth=3.0e38f;D3D11_SUBRESOURCE_DATA init{&farDepth,4,4};
-    D3D11_TEXTURE2D_DESC td{};td.Width=1;td.Height=1;td.MipLevels=1;td.ArraySize=1;td.Format=DXGI_FORMAT_R32_FLOAT;
+    std::vector<float> farDepth(size_t(w)*h,3.0e38f);D3D11_SUBRESOURCE_DATA init{farDepth.data(),w*4,0};
+    D3D11_TEXTURE2D_DESC td{};td.Width=w;td.Height=h;td.MipLevels=1;td.ArraySize=1;td.Format=DXGI_FORMAT_R32_FLOAT;
     td.SampleDesc.Count=1;td.Usage=D3D11_USAGE_IMMUTABLE;td.BindFlags=D3D11_BIND_SHADER_RESOURCE;
     Ptr<ID3D11Texture2D> tex;
     if(!dev || FAILED(dev->CreateTexture2D(&td,&init,&tex)) || FAILED(dev->CreateShaderResourceView(tex.Get(),nullptr,&state.farSrv))){
         state.farSrv.Reset();state.farFailed=true;
-        Log::get().note("black hole: no far texel; a bent ray whose light comes from the star behind a ship or the cockpit reads the sky cache alone.");
+        Log::get().note("black hole: no far depth (%ux%u); a bent ray whose light comes from the star behind a ship or the cockpit reads the sky cache alone.",w,h);
         return false;
     }
+    state.farW=w;state.farH=h;
     return true;
 }
 // The eye's whole-sky layer, the size of the eye target, half floats.
@@ -1473,12 +1478,13 @@ wd.Format=DXGI_FORMAT_R16G16B16A16_FLOAT;
 // Right after a sky layer or a star pass, with its state still bound: the same
 // draw again into the eye's whole-sky layer, with no depth view and the star's
 // linear depth copy (wherever the pass reads it, and t0 for the surface pass)
-// the far texel, so nothing nearer cuts it. Cleared at the first such draw of
+// the far depth, so nothing nearer cuts it. Cleared at the first such draw of
 // the eye's frame; the game's targets and views go back.
 void drawWhole(ID3D11DeviceContext* ctx,Eye& e,uint64_t frame,BlackHoleReplay replay,ID3D11Resource* target,bool farT0){
     if(!replay || mode!=kShadow || !target)return;
     Ptr<ID3D11Texture2D> tex;
-    if(FAILED(target->QueryInterface(IID_PPV_ARGS(&tex))) || !ensureWhole(ctx,e,tex.Get()) || !ensureFar(ctx))return;
+    if(FAILED(target->QueryInterface(IID_PPV_ARGS(&tex))) || !ensureWhole(ctx,e,tex.Get()))return;
+    {D3D11_TEXTURE2D_DESC td{};tex->GetDesc(&td);if(!ensureFar(ctx,td.Width,td.Height))return;}
     if(e.wholeFrame!=frame){
         const FLOAT zero[4]={0,0,0,0};ctx->ClearRenderTargetView(e.wholeRtv.Get(),zero);
         e.wholeFrame=frame;
@@ -1810,6 +1816,7 @@ bool neutronBeam(uint64_t vs){return vs==kNeutronBeamVs[0] || vs==kNeutronBeamVs
 // replay into the whole sky can be checked against what the draw needs.
 void noteBeamState(ID3D11DeviceContext* ctx,uint64_t vs,const Eye& e){
     static uint64_t seen[4]{};static int n=0;
+    if(!e.depthRes)return;   // said once the star's depth copy is known, so the line says whether the beam reads it
     for(int k=0;k<n;++k)if(seen[k]==vs)return;
     if(n>=4)return;
     seen[n++]=vs;
