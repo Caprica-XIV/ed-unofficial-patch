@@ -1070,8 +1070,9 @@ int parseHashes(const std::string& list,uint64_t* got,int most){
 // then 5 s with none; each change is logged, so a capture's time says which
 // draw was missing from it. "auto": the list is the vertex shaders seen
 // drawing into a target other than an eye after the hole in the same frame
-// (each logged once when found), hidden on any target.
-struct { uint64_t vs[32]{}; int n=0; int shown=-2; uint64_t shownVs=0; bool autoOn=false; } hideCycle;
+// (each logged once when found), hidden on any target. "auto:<VS>": the
+// pixel shaders that VS is drawn with after the hole, on any target.
+struct { uint64_t vs[32]{}; int n=0; int shown=-2; uint64_t shownVs=0; bool autoOn=false; uint64_t byPs=0; } hideCycle;   // byPs: auto:<VS>, the list is that VS's pixel shaders
 uint64_t hiddenNow(){
     if(!hideCycle.n)return 0;
     const int k=int((GetTickCount64()/5000)%ULONGLONG(hideCycle.n+1));
@@ -1105,11 +1106,13 @@ void blackHoleConfigure(Config& cfg){
             Log::get().note("black hole: far draws bent like the solar flares (experimental.black_hole_far_draws): %d%s%s.",n,n?", ":"",n?list.c_str():"");
         }
         const std::string cycle=cfg.getString("experimental.black_hole_hide_cycle","");
-        const bool autoCycle=cycle=="auto";
+        const bool autoCycle=cycle.rfind("auto",0)==0;
+        uint64_t byPs=0;if(autoCycle && cycle.size()>5 && cycle[4]==':')byPs=strtoull(cycle.c_str()+5,nullptr,16);
         uint64_t hc[32]{};const int hn=autoCycle?0:parseHashes(cycle,hc,32);
-        if(autoCycle!=hideCycle.autoOn || (!autoCycle && (hn!=hideCycle.n || memcmp(hc,hideCycle.vs,sizeof hc)!=0))){
-            memcpy(hideCycle.vs,hc,sizeof hc);hideCycle.n=hn;hideCycle.shown=-2;hideCycle.shownVs=0;hideCycle.autoOn=autoCycle;
-            if(autoCycle)Log::get().note("black hole hide cycle (experimental.black_hole_hide_cycle): auto, the draws into other targets after the hole, hidden one at a time for 5 s each as they are found.");
+        if(autoCycle!=hideCycle.autoOn || byPs!=hideCycle.byPs || (!autoCycle && (hn!=hideCycle.n || memcmp(hc,hideCycle.vs,sizeof hc)!=0))){
+            memcpy(hideCycle.vs,hc,sizeof hc);hideCycle.n=hn;hideCycle.shown=-2;hideCycle.shownVs=0;hideCycle.autoOn=autoCycle;hideCycle.byPs=byPs;
+            if(byPs)Log::get().note("black hole hide cycle (experimental.black_hole_hide_cycle): auto, the pixel shaders VS %016llX is drawn with after the hole, hidden one at a time for 5 s each as they are found.",(unsigned long long)byPs);
+            else if(autoCycle)Log::get().note("black hole hide cycle (experimental.black_hole_hide_cycle): auto, the draws into other targets after the hole, hidden one at a time for 5 s each as they are found.");
             else Log::get().note("black hole hide cycle (experimental.black_hole_hide_cycle): %d draws, hidden one at a time for 5 s each in the eyes.",hn);
         }
     }
@@ -1978,26 +1981,28 @@ struct { bool on=false; Ptr<ID3D11BlendState> game; FLOAT f[4]{}; UINT m=0; ID3D
 constexpr uint64_t kAllIndirect=~0ull;
 // Auto hide cycle: a draw into a target that is not an eye, after the hole
 // was drawn this frame, adds its vertex shader to the cycle (logged once).
-void autoCycleNote(ID3D11DeviceContext* ctx,uint64_t frame,bool indirect,uint64_t vs,void* target){
-    if(!target || eyeFor(target,false) || hideCycle.n>=32)return;
+void autoCycleNote(ID3D11DeviceContext* ctx,uint64_t frame,bool indirect,uint64_t vs,uint64_t key,void* target){
+    if(!target || (!hideCycle.byPs && eyeFor(target,false)) || hideCycle.n>=32)return;
+    if(hideCycle.byPs && vs!=hideCycle.byPs)return;
     bool after=false;for(auto& ee:eyes)after=after||(ee.drawn && ee.frame==frame);
     if(!after)return;
-    for(int k=0;k<hideCycle.n;++k)if(hideCycle.vs[k]==vs)return;
-    hideCycle.vs[hideCycle.n++]=vs;
+    for(int k=0;k<hideCycle.n;++k)if(hideCycle.vs[k]==key)return;
+    hideCycle.vs[hideCycle.n++]=key;
     D3D11_TEXTURE2D_DESC td{};Ptr<ID3D11Texture2D> tex;
     if(SUCCEEDED(static_cast<ID3D11Resource*>(target)->QueryInterface(IID_PPV_ARGS(&tex))))tex->GetDesc(&td);
     Ptr<ID3D11BlendState> bs;FLOAT bf[4]{};UINT m=0;ctx->OMGetBlendState(&bs,bf,&m);D3D11_BLEND_DESC bd{};if(bs)bs->GetDesc(&bd);
-    Log::get().note("black hole hide cycle: found %016llX (PS %016llX)%s into %ux%u format %u, blend %s (%u,%u); %d in the cycle.",(unsigned long long)vs,
-        (unsigned long long)bindingShaderHash(BindSlot::Ps),indirect?" indirect":"",td.Width,td.Height,unsigned(td.Format),
+    Log::get().note("black hole hide cycle: found %016llX (PS %016llX)%s into %ux%u format %u%s, blend %s (%u,%u); %d in the cycle.",(unsigned long long)vs,
+        (unsigned long long)bindingShaderHash(BindSlot::Ps),indirect?" indirect":"",td.Width,td.Height,unsigned(td.Format),eyeFor(target,false)?" (an eye)":"",
         bs&&bd.RenderTarget[0].BlendEnable?"on":"off",unsigned(bd.RenderTarget[0].SrcBlend),unsigned(bd.RenderTarget[0].DestBlend),hideCycle.n);
 }
 bool beforeDraw(ID3D11DeviceContext* ctx,uint64_t frame,bool indirect){
     if((hideCycle.n || hideCycle.autoOn) && ctx && !hiding.on && ctx->GetType()==D3D11_DEVICE_CONTEXT_IMMEDIATE){
         const uint64_t vs=g_particleVs?g_particleVs:bindingShaderHash(BindSlot::Vs);
         void* target=boundTarget(ctx);
-        if(hideCycle.autoOn)autoCycleNote(ctx,frame,indirect,vs,target);
+        const uint64_t key=hideCycle.byPs?(vs==hideCycle.byPs?bindingShaderHash(BindSlot::Ps):0):vs;
+        if(hideCycle.autoOn)autoCycleNote(ctx,frame,indirect,vs,key,target);
         const uint64_t h=hiddenNow();
-        if(h && (vs==h || (indirect && h==kAllIndirect)) && (hideCycle.autoOn || eyeFor(target,false))){
+        if(h && (key==h || (indirect && h==kAllIndirect)) && (hideCycle.autoOn || eyeFor(target,false))){
             ctx->OMGetBlendState(&hiding.game,hiding.f,&hiding.m);
             if(!hiding.none || hiding.from!=hiding.game.Get()){
                 D3D11_BLEND_DESC bd{};if(hiding.game)hiding.game->GetDesc(&bd);
