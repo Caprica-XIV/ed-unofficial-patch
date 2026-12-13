@@ -1132,8 +1132,7 @@ struct Eye {
     bool wholeFailed=false;uint64_t wholeFrame=~0ull;   // the frame it was last cleared in
     void* depthRes=nullptr;               // the star's linear depth copy (identity only): replaced by the far depth in a replay
     uint64_t flareFrame=~0ull;            // the frame the layer was last cleared in
-    bool beamPending=false;uint64_t beamFrame=~0ull;   // a neutron star's beams went into the whole sky this frame: the draw is made again after them
-    Ptr<ID3D11RenderTargetView> beamRtv;Ptr<ID3D11DepthStencilView> beamDsv;   // the eye's views the beams were drawn with                  // the starfield's depth state tests depth: a copy back keeps nearer things in front
+                  // the starfield's depth state tests depth: a copy back keeps nearer things in front
     uint64_t frame=0;                     // the frame of its last starfield draw
     int seen=0,last=0;                    // star passes after the starfield this frame; how many the draw waits for
     int hist[kHist]{};int histN=0,histAt=0;   // the passes of recent frames: the draw waits for the fewest
@@ -1144,7 +1143,7 @@ struct Eye {
 };
 Eye eyes[2];
 unsigned eyeNext=0;
-struct { unsigned long long atStars=0,afterStar=0,missed=0,recovers=0,flares=0,flaresOnEye=0,flareRecovers=0,flareNoDepth=0,flareLayered=0,flareAdded=0,flareMissed=0,beams=0,beamsWhole=0,beamRedraws=0,beforeHole=0; ULONGLONG lastLog=0; bool earlyNoted=false,depthNoted=false,hideNoted=false,dssNoted=false; } tally;
+struct { unsigned long long atStars=0,afterStar=0,missed=0,recovers=0,flares=0,flaresOnEye=0,flareRecovers=0,flareNoDepth=0,flareLayered=0,flareAdded=0,flareMissed=0,beforeHole=0; ULONGLONG lastLog=0; bool earlyNoted=false,depthNoted=false,hideNoted=false,dssNoted=false; } tally;
 
 Eye* eyeFor(void* target,bool create){
     if(!target)return nullptr;
@@ -1550,18 +1549,12 @@ void noteStarStencil(ID3D11DeviceContext* ctx){
             on?"a bent ray whose light comes from where this test fails reads the sky cache":"the eye's stencil is not used");}
     noteStarBindings(ctx);
 }
-enum Pass { kPlain=0, kAfterStar=1, kRecover=2, kFlares=3, kRedraw=4 };   // kFlares: the flare layer added back through the lens (ps_flares)
-// kRedraw: the draw after the star again, whole, once a neutron star's beams are in the eye and in the
-// whole-sky layer, so the bent sky, now holding the beams, replaces their unbent light round the hole.
-// The beams test depth and write none, so the starfield's depth state is kept: when the beams come after
-// the cockpit or a ship (the neutron star near, behind the viewer), those stay in front.
+enum Pass { kPlain=0, kAfterStar=1, kRecover=2, kFlares=3 };   // kFlares: the flare layer added back through the lens (ps_flares)
 // Our draw (one instance per lens slot), everything it changes put back. With
 // `e`, the starfield's constants and depth state come from the eye's copies,
 // and after the star the star's depth copy is tested (kAfterStar) or the
 // opaque part alone is drawn again over a late star pass (kRecover).
 void issue(ID3D11DeviceContext* ctx,BlackHoleDrawInstanced draw,Eye* e,Pass pass){
-    const bool redraw=pass==kRedraw;
-    if(redraw && !e)return;
     const bool recover=pass==kRecover;
     ID3D11PixelShader* pixel=state.ps.Get();
     // A re-cover copies the kept hide target when this frame's draw wrote it;
@@ -1664,19 +1657,8 @@ void issue(ID3D11DeviceContext* ctx,BlackHoleDrawInstanced draw,Eye* e,Pass pass
         }
         ctx->PSGetShaderResources(4,1,&gcache);ID3D11ShaderResourceView* cs=state.cacheSrv.Get();ctx->PSSetShaderResources(4,1,&cs);
     }
-    // kRedraw comes after what the game drew since the hole: at the far depth (reversed, 0), so with the
-    // starfield's test it lands only where nothing wrote depth. The stars' own depth (about 10 m) would put
-    // it in front of a ship further than that, the ship in an external view.
-    D3D11_VIEWPORT rvp[D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE]{};UINT rvpn=0;
-    if(redraw){
-        rvpn=D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE;ctx->RSGetViewports(&rvpn,rvp);
-        if(rvpn){D3D11_VIEWPORT atFar[D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE];
-            for(UINT k=0;k<rvpn;++k){atFar[k]=rvp[k];atFar[k].MinDepth=0.0f;atFar[k].MaxDepth=0.0f;}
-            ctx->RSSetViewports(rvpn,atFar);}
-    }
     if(flares)draw(ctx,4,1,4u,0);
     else draw(ctx,4,2,withSky?0u:4u,0);
-    if(rvpn)ctx->RSSetViewports(rvpn,rvp);
     ++state.injected;
     if(withCache){ctx->PSSetShaderResources(4,1,&gcache);if(gcache)gcache->Release();}
     if(withZ){ctx->PSSetShaderResources(6,1,&gz);if(gz)gz->Release();ctx->PSSetShaderResources(7,1,&gzs);if(gzs)gzs->Release();}
@@ -1795,53 +1777,15 @@ void blackHoleEnd(ID3D11DeviceContext* ctx, BlackHoleDrawInstanced draw, uint64_
     const ULONGLONG t=GetTickCount64();
     if(t-tally.lastLog>=60000){
         tally.lastLog=t;
-        Log::get().note("black hole: draws at the starfield %llu, after the companion star %llu, waits that never ended %llu, re-covers after a late star pass %llu; eye waits for %d / %d passes, last frame's passes \"%s\" / \"%s\", depth copy %s / %s; solar flare draws %llu, on an eye target %llu, into the flare layer %llu (layer added back %llu, lost to a frame's end %llu), else covered again over the hole %llu, skipped without a depth buffer %llu; sky cache fills %llu; neutron star beam draws %llu, into the whole sky %llu, the draw made again after them %llu; other far draws before the hole into the whole sky %llu.",
+        Log::get().note("black hole: draws at the starfield %llu, after the companion star %llu, waits that never ended %llu, re-covers after a late star pass %llu; eye waits for %d / %d passes, last frame's passes \"%s\" / \"%s\", depth copy %s / %s; solar flare draws %llu, on an eye target %llu, into the flare layer %llu (layer added back %llu, lost to a frame's end %llu), else covered again over the hole %llu, skipped without a depth buffer %llu; sky cache fills %llu; other far draws before the hole into the whole sky %llu.",
             tally.atStars,tally.afterStar,tally.missed,tally.recovers,eyes[0].last,eyes[1].last,eyes[0].lastSeq,eyes[1].lastSeq,
-            eyes[0].depth?"held":"none",eyes[1].depth?"held":"none",tally.flares,tally.flaresOnEye,tally.flareLayered,tally.flareAdded,tally.flareMissed,tally.flareRecovers,tally.flareNoDepth,state.cacheFills,tally.beams,tally.beamsWhole,tally.beamRedraws,tally.beforeHole);
+            eyes[0].depth?"held":"none",eyes[1].depth?"held":"none",tally.flares,tally.flaresOnEye,tally.flareLayered,tally.flareAdded,tally.flareMissed,tally.flareRecovers,tally.flareNoDepth,state.cacheFills,tally.beforeHole);
     }
     if(cb0 && cb1 && mode==kMarker)probeConstants(ctx,cb0.Get(),cb1.Get(),target);   // the camera registers: a marker check's, not every flight's
 }
 // The star's solar flare billboards (particle_fix.cpp kFlareVs): drawn after
 // the hole, far behind it, and tested only against what is nearer.
 constexpr uint64_t kSolarFlareVs=0x06DFDD62A0DF8791ull;
-// A neutron star's two beams (build 337337), each drawn twice, right after
-// its star passes (A, B, R) and so after the hole: found by the trace
-// (experimental.black_hole_trace) at HIP 69578, where they crossed the
-// shadow. Each is drawn again into the whole-sky layer, which the bent sky
-// reads, and once the run of beams is over the draw after the star is made
-// again (kRedraw): the shadow hides them, the lens bends them.
-constexpr uint64_t kNeutronBeamVs[2]={0x2943865EDBA6E60Dull,0xB83C108DD3EECC4Bull};
-// Off: the census and the occlusion counts show both shaders cover no sample in the game's own draw,
-// so they are not what paints the star's beams; the redraw after them only re-lensed the eye's picture.
-bool neutronBeam(uint64_t vs){(void)vs;return false;}
-// Once per beam shader: its blend, depth state and the views it reads, so a
-// replay into the whole sky can be checked against what the draw needs.
-void noteBeamState(ID3D11DeviceContext* ctx,uint64_t vs,const Eye& e){
-    static uint64_t seen[4]{};static int n=0;
-    if(!e.depthRes)return;   // said once the star's depth copy is known, so the line says whether the beam reads it
-    for(int k=0;k<n;++k)if(seen[k]==vs)return;
-    if(n>=4)return;
-    seen[n++]=vs;
-    Ptr<ID3D11BlendState> bs;FLOAT bf[4]{};UINT mask=0;ctx->OMGetBlendState(&bs,bf,&mask);
-    D3D11_BLEND_DESC bd{};if(bs)bs->GetDesc(&bd);
-    const auto& t=bd.RenderTarget[0];
-    Ptr<ID3D11DepthStencilState> dss;UINT ref=0;ctx->OMGetDepthStencilState(&dss,&ref);
-    D3D11_DEPTH_STENCIL_DESC dd{};if(dss)dss->GetDesc(&dd);
-    ID3D11ShaderResourceView* srv[8]{};ctx->PSGetShaderResources(0,8,srv);
-    char views[200]{};int at=0;
-    for(UINT k=0;k<8;++k){
-        if(!srv[k])continue;
-        if(at>int(sizeof views)-48){srv[k]->Release();continue;}
-        Ptr<ID3D11Resource> r;srv[k]->GetResource(&r);
-        D3D11_SHADER_RESOURCE_VIEW_DESC sd{};srv[k]->GetDesc(&sd);
-        at+=snprintf(views+at,sizeof views-at,"%st%u fmt %u%s",at?", ":"",k,unsigned(sd.Format),r.Get()==e.depthRes?" (the star's depth copy)":"");
-        srv[k]->Release();
-    }
-    Log::get().note("black hole: neutron star beam VS %016llX: blend %s (colour %u,%u op %u; alpha %u,%u op %u; write 0x%X), depth %s (function %u, writes %s), stencil %s; reads %s.",
-        (unsigned long long)vs,bs&&t.BlendEnable?"on":"off",unsigned(t.SrcBlend),unsigned(t.DestBlend),unsigned(t.BlendOp),
-        unsigned(t.SrcBlendAlpha),unsigned(t.DestBlendAlpha),unsigned(t.BlendOpAlpha),unsigned(t.RenderTargetWriteMask),
-        dss&&dd.DepthEnable?"tested":"not tested",unsigned(dd.DepthFunc),dd.DepthWriteMask?"on":"off",dss&&dd.StencilEnable?"on":"off",at?views:"nothing");
-}
 // What the game draws after the star's flares, once every 30 s in one eye:
 // the draws that follow the first flare until 40 are seen or the eye's next
 // starfield, each as its shader (low 16 bits), F for a flare, * when it draws
@@ -1955,7 +1899,6 @@ void blackHoleNoteParticleVs(ID3D11DeviceContext* ctx,uint64_t vs,uint64_t frame
 // After it: the eye's own targets and blend back; the layer is added back at
 // the next draw seen this frame (the flares come in one run).
 bool justLayered=false;   // set by redirectEnd, taken by the next blackHoleAfterDraw
-bool beamJust=false;      // a neutron star's beam just went into the whole sky: the run goes on
 bool redirectEnd(ID3D11DeviceContext* ctx){
     if(!redirect.on)return false;
     justLayered=true;
@@ -1976,37 +1919,20 @@ void blackHoleAfterDraw(ID3D11DeviceContext* ctx, BlackHoleDrawInstanced draw, u
     if(mode!=kShadow || !ctx || !draw){if(ctx)redirectEnd(ctx);justLayered=false;return;}
     redirectEnd(ctx);
     const bool layered=justLayered;justLayered=false;
-    const bool afterBeam=beamJust;beamJust=false;
     // The flare layer, added back once the flares' run is over: at the first
     // other draw seen; a frame that ends first loses it (counted).
-    if(!layered && !afterBeam){
+    if(!layered){
         for(auto& ee:eyes){
             if(!ee.flarePending)continue;
             ee.flarePending=false;
             if(ee.flareFrame==frame && ee.frame==frame){issue(ctx,draw,&ee,kFlares);++tally.flareAdded;ee.flareFrame=~0ull;}   // added once: a later run starts it clear
             else ++tally.flareMissed;
         }
-        // The draw again over a run of beams just ended, into the eye they were drawn into.
-        for(auto& ee:eyes){
-            if(!ee.beamPending)continue;
-            ee.beamPending=false;
-            if(ee.beamFrame!=frame || ee.frame!=frame || !ee.beamRtv){ee.beamRtv.Reset();ee.beamDsv.Reset();continue;}
-            ID3D11RenderTargetView* grtv[D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT]{};ID3D11DepthStencilView* gdsv=nullptr;
-            ctx->OMGetRenderTargets(D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT,grtv,&gdsv);
-            ID3D11RenderTargetView* eye=ee.beamRtv.Get();
-            ctx->OMSetRenderTargetsAndUnorderedAccessViews(1,&eye,ee.beamDsv.Get(),1,D3D11_KEEP_UNORDERED_ACCESS_VIEWS,nullptr,nullptr);
-            issue(ctx,draw,&ee,kRedraw);++tally.beamRedraws;
-            ctx->OMSetRenderTargetsAndUnorderedAccessViews(D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT,grtv,gdsv,D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT,D3D11_KEEP_UNORDERED_ACCESS_VIEWS,nullptr,nullptr);
-            for(auto* r:grtv)if(r)r->Release();
-            if(gdsv)gdsv->Release();
-            ee.beamRtv.Reset();ee.beamDsv.Reset();
-        }
     }
     const uint64_t noted=g_particleVs;g_particleVs=0;
     const uint64_t vsHash=noted?noted:bindingShaderHash(BindSlot::Vs);
     const char role=noted?0:starRole(vsHash);
     const bool flare=!role && vsHash==kSolarFlareVs;
-    const bool beam=!role && !noted && neutronBeam(vsHash);
     if(order.on){
         if(frame!=order.frame)orderFlush("the next frame began");
         else orderNote(vsHash,flare,boundTarget(ctx)==order.target);
@@ -2020,14 +1946,14 @@ void blackHoleAfterDraw(ID3D11DeviceContext* ctx, BlackHoleDrawInstanced draw, u
     // part of the sky (a neutron star's plumes, its glow): into the whole sky
     // too, or the bent sky, which reads that layer, loses it round the hole
     // and the draw covers it there. The sky layers came in by blackHoleSkyDrawn.
-    if(!role && !flare && !beam && !skyOffered && (eyes[0].pending || eyes[1].pending) && ctx->GetType()==D3D11_DEVICE_CONTEXT_IMMEDIATE){
+    if(!role && !flare && !skyOffered && (eyes[0].pending || eyes[1].pending) && ctx->GetType()==D3D11_DEVICE_CONTEXT_IMMEDIATE){
         ID3D11RenderTargetView* r=nullptr;ctx->OMGetRenderTargets(1,&r,nullptr);
         Ptr<ID3D11Resource> res;if(r){r->GetResource(&res);r->Release();}
         Eye* pe=eyeFor(res.Get(),false);
         if(pe && pe->pending && pe->frame==frame){drawWhole(ctx,*pe,frame,replay,res.Get(),false);++tally.beforeHole;}
         return;
     }
-    if((!role && !flare && !beam) || ctx->GetType()!=D3D11_DEVICE_CONTEXT_IMMEDIATE)return;
+    if((!role && !flare) || ctx->GetType()!=D3D11_DEVICE_CONTEXT_IMMEDIATE)return;
     ID3D11RenderTargetView* rtv=nullptr;ID3D11DepthStencilView* dsv=nullptr;ctx->OMGetRenderTargets(1,&rtv,&dsv);
     const bool haveDsv=dsv!=nullptr;if(dsv)dsv->Release();
     Ptr<ID3D11Resource> targetRes;void* target=nullptr;
@@ -2038,21 +1964,6 @@ void blackHoleAfterDraw(ID3D11DeviceContext* ctx, BlackHoleDrawInstanced draw, u
     if(mode==kMarker && flare && !order.on && e->frame==frame && GetTickCount64()-order.last>=30000){
         order.last=GetTickCount64();order.on=true;order.target=target;order.frame=frame;order.n=0;order.flares=0;order.at=0;order.text[0]=0;
         orderNote(vsHash,true,true);
-    }
-    if(beam){
-        // In the eye already, unbent: into the whole sky too, and the draw is
-        // made again once the run of beams is over (at the next other draw).
-        ++tally.beams;
-        noteBeamState(ctx,vsHash,*e);
-        if(e->frame!=frame || !e->drawn || !e->copied)return;
-        drawWhole(ctx,*e,frame,replay,targetRes.Get(),false);
-        if(e->wholeFrame!=frame)return;   // no whole-sky layer: left as the game drew them
-        ++tally.beamsWhole;beamJust=true;
-        if(!e->beamPending){
-            ID3D11RenderTargetView* r=nullptr;ID3D11DepthStencilView* d=nullptr;ctx->OMGetRenderTargets(1,&r,&d);
-            e->beamRtv.Attach(r);e->beamDsv.Attach(d);e->beamPending=e->beamRtv!=nullptr;e->beamFrame=frame;
-        }
-        return;
     }
     if(flare && layered)return;   // in the layer: nothing reached the eye
     if(flare){
