@@ -598,6 +598,75 @@ int main(int argc, char** argv) {
         CHECK(!src.empty() && src.find("g_timingSampler.shouldSample(eye)") != std::string::npos);
     }
 
+    // Loading-screen warm-up dimensions: activeWidth/activeHeight from
+    // edvrQueryNativeRenderSizing can be odd (e.g. 4800x3745), whereas
+    // SystemPublication normalizes game-facing dimensions via
+    // gameFacingDimension to even (4800x3746).
+    {
+        uint32_t w = 0, h = 0;
+
+        // Odd height (e.g. 4800x3745 -> 4800x3746).
+        const uint32_t oddH_w[2] = {4800, 4800};
+        const uint32_t oddH_h[2] = {3745, 3745};
+        temporalWarmSize(oddH_w, oddH_h, &w, &h);
+        CHECK(w == 4800 && h == 3746);
+
+        // Odd width (3745x4800 -> 3746x4800).
+        const uint32_t oddW_w[2] = {3745, 3745};
+        const uint32_t oddW_h[2] = {4800, 4800};
+        temporalWarmSize(oddW_w, oddW_h, &w, &h);
+        CHECK(w == 3746 && h == 4800);
+
+        // Both axes odd (4801x3745 -> 4802x3746).
+        const uint32_t bothOdd_w[2] = {4801, 4801};
+        const uint32_t bothOdd_h[2] = {3745, 3745};
+        temporalWarmSize(bothOdd_w, bothOdd_h, &w, &h);
+        CHECK(w == 4802 && h == 3746);
+
+        // Already even stays unchanged.
+        const uint32_t even_w[2] = {4800, 4800};
+        const uint32_t even_h[2] = {3746, 3746};
+        temporalWarmSize(even_w, even_h, &w, &h);
+        CHECK(w == 4800 && h == 3746);
+
+        // Asymmetric eyes take the max on each axis, then normalize to even.
+        const uint32_t asym_w[2] = {4799, 4801};
+        const uint32_t asym_h[2] = {3745, 3743};
+        temporalWarmSize(asym_w, asym_h, &w, &h);
+        CHECK(w == 4802 && h == 3746);
+
+        // Bounds: 16383 rounds to 16384; 16384 stays 16384; >16384 and 0 fail closed to 0.
+        const uint32_t maxOdd[2] = {16383, 16383};
+        const uint32_t maxEven[2] = {16384, 16384};
+        temporalWarmSize(maxOdd, maxEven, &w, &h);
+        CHECK(w == 16384 && h == 16384);
+
+        const uint32_t overW[2] = {4800, 16385};
+        const uint32_t zeroH[2] = {0, 0};
+        temporalWarmSize(overW, zeroH, &w, &h);
+        CHECK(w == 0 && h == 0);
+
+        // Null output pointers are safe.
+        w = 0;
+        h = 0;
+        temporalWarmSize(oddH_w, oddH_h, &w, nullptr);
+        temporalWarmSize(oddH_w, oddH_h, nullptr, &h);
+        CHECK(w == 4800 && h == 3746);
+
+        // Source pins: temporal_pass.cpp warmTrainedOnce routes sizing through
+        // temporalWarmSize, and dlaa.h delegates rounding to gameFacingDimension.
+        std::ifstream tpSrc("src/d3d11/temporal_pass.cpp", std::ios::binary);
+        const std::string tp((std::istreambuf_iterator<char>(tpSrc)), std::istreambuf_iterator<char>());
+        CHECK(!tp.empty() &&
+              tp.find("temporalWarmSize(s.activeWidth, s.activeHeight, &w, &h);") != std::string::npos);
+
+        std::ifstream dlaaHdr("src/d3d11/dlaa.h", std::ios::binary);
+        const std::string hdr((std::istreambuf_iterator<char>(dlaaHdr)), std::istreambuf_iterator<char>());
+        CHECK(!hdr.empty() &&
+              hdr.find("#include \"../openxr/game_render_size.h\"") != std::string::npos &&
+              hdr.find("openxr::gameFacingDimension(") != std::string::npos);
+    }
+
     std::printf("dlaa_mode_test: %u checks, %u failures\n", checks, failures);
     return failures ? 1 : 0;
 }

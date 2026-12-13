@@ -6036,8 +6036,9 @@ void warmTrainedOnce(ID3D11DeviceContext* ctx) {
     }
     // The size the game will render both eyes at: the runtime's recommended
     // per-eye size, which GetRecommendedRenderTargetSize answers as the max
-    // over both eyes (src/openxr/openvr_system.cpp). Published at Init by the
-    // openxr half; a mutex and an 80-byte copy per poll until it is.
+    // over both eyes after gameFacingDimension (src/openxr/system_publication.h,
+    // src/openxr/openvr_system.cpp). Published at Init by the openxr half; a
+    // mutex and an 80-byte copy per poll until it is.
     EdvrNativeRenderSizing s{};                                                         // G5
     if (!edvrQueryNativeRenderSizing(EDVR_NATIVE_RENDER_SIZING_VERSION_1, sizeof(s), &s) ||
         s.valid != 1 || !s.activeWidth[0] || !s.activeHeight[0] || !s.activeWidth[1] ||
@@ -6045,8 +6046,8 @@ void warmTrainedOnce(ID3D11DeviceContext* ctx) {
         g_warmWhy = "openvr_api.dll had not published a native render size";
         return;   // Pending: polled again next tick
     }
-    const uint32_t w = s.activeWidth[0] > s.activeWidth[1] ? s.activeWidth[0] : s.activeWidth[1];
-    const uint32_t h = s.activeHeight[0] > s.activeHeight[1] ? s.activeHeight[0] : s.activeHeight[1];
+    uint32_t w = 0, h = 0;
+    temporalWarmSize(s.activeWidth, s.activeHeight, &w, &h);
     ID3D11Device* chanDev = nullptr;
     unsigned long chanThread = 0;
     if (!nativeTemporalWarmTarget(&chanDev, &chanThread) || !chanDev) {                // G6
