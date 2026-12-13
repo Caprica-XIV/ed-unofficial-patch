@@ -1052,6 +1052,34 @@ void blackHoleUnlensEnd(ID3D11DeviceContext* ctx){unlensEnd(ctx);}
 // the flare layer and added back through the lens. Up to 8.
 uint64_t farDraws[8]{};int farDrawN=0;
 bool farDraw(uint64_t vs){for(int k=0;k<farDrawN;++k)if(farDraws[k]==vs)return true;return false;}
+// Vertex shader hashes (16 hex digits each) in a setting, up to `most`.
+int parseHashes(const std::string& list,uint64_t* got,int most){
+    int n=0;
+    for(size_t at=0;at<list.size() && n<most;){
+        const size_t start=list.find_first_of("0123456789abcdefABCDEF",at);
+        if(start==std::string::npos)break;
+        size_t end=list.find_first_not_of("0123456789abcdefABCDEF",start);
+        if(end==std::string::npos)end=list.size();
+        if(end-start==16)got[n++]=std::strtoull(list.substr(start,16).c_str(),nullptr,16);
+        at=end;
+    }
+    return n;
+}
+// Diagnostic (experimental.black_hole_hide_cycle): the listed vertex shaders'
+// draws into an eye are hidden one at a time (colour writes off), 5 s each,
+// then 5 s with none; each change is logged, so a capture's time says which
+// draw was missing from it.
+struct { uint64_t vs[32]{}; int n=0; int shown=-2; } hideCycle;
+uint64_t hiddenNow(){
+    if(!hideCycle.n)return 0;
+    const int k=int((GetTickCount64()/5000)%ULONGLONG(hideCycle.n+1));
+    if(k!=hideCycle.shown){
+        hideCycle.shown=k;
+        if(k<hideCycle.n)Log::get().note("black hole hide cycle: hiding %016llX (%d of %d).",(unsigned long long)hideCycle.vs[k],k+1,hideCycle.n);
+        else Log::get().note("black hole hide cycle: hiding nothing.");
+    }
+    return k<hideCycle.n?hideCycle.vs[k]:0;
+}
 void blackHoleConfigure(Config& cfg){
     std::string value=cfg.getString("experimental.black_hole_lens","shadow");
     Mode want=value=="marker"?kMarker:value=="shadow"?kShadow:kOff;
@@ -1068,18 +1096,16 @@ void blackHoleConfigure(Config& cfg){
     traceOn=trace;
     {
         const std::string list=cfg.getString("experimental.black_hole_far_draws","");
-        uint64_t got[8]{};int n=0;
-        for(size_t at=0;at<list.size() && n<8;){
-            const size_t start=list.find_first_of("0123456789abcdefABCDEF",at);
-            if(start==std::string::npos)break;
-            size_t end=list.find_first_not_of("0123456789abcdefABCDEF",start);
-            if(end==std::string::npos)end=list.size();
-            if(end-start==16)got[n++]=std::strtoull(list.substr(start,16).c_str(),nullptr,16);
-            at=end;
-        }
+        uint64_t got[8]{};const int n=parseHashes(list,got,8);
         if(n!=farDrawN || memcmp(got,farDraws,sizeof got)!=0){
             memcpy(farDraws,got,sizeof got);farDrawN=n;
             Log::get().note("black hole: far draws bent like the solar flares (experimental.black_hole_far_draws): %d%s%s.",n,n?", ":"",n?list.c_str():"");
+        }
+        const std::string cycle=cfg.getString("experimental.black_hole_hide_cycle","");
+        uint64_t hc[32]{};const int hn=parseHashes(cycle,hc,32);
+        if(hn!=hideCycle.n || memcmp(hc,hideCycle.vs,sizeof hc)!=0){
+            memcpy(hideCycle.vs,hc,sizeof hc);hideCycle.n=hn;hideCycle.shown=-2;
+            Log::get().note("black hole hide cycle (experimental.black_hole_hide_cycle): %d draws, hidden one at a time for 5 s each in the eyes.",hn);
         }
     }
     configured=true;mode=want;hlslPath=path;
@@ -1926,7 +1952,25 @@ void blackHoleNoteParticleVs(ID3D11DeviceContext* ctx,uint64_t vs,uint64_t frame
     if((vs!=kSolarFlareVs && !listed) || mode!=kShadow || !ctx || redirect.on || ctx->GetType()!=D3D11_DEVICE_CONTEXT_IMMEDIATE)return;
     redirectBegin(ctx,frame,listed);
 }
+struct { bool on=false; Ptr<ID3D11BlendState> game; FLOAT f[4]{}; UINT m=0; ID3D11BlendState* from=nullptr; Ptr<ID3D11BlendState> none; } hiding;
 void blackHoleBeforeDraw(ID3D11DeviceContext* ctx,uint64_t frame){
+    if(hideCycle.n && ctx && !hiding.on && ctx->GetType()==D3D11_DEVICE_CONTEXT_IMMEDIATE){
+        const uint64_t h=hiddenNow();
+        const uint64_t vs=g_particleVs?g_particleVs:bindingShaderHash(BindSlot::Vs);
+        if(h && vs==h && eyeFor(boundTarget(ctx),false)){
+            ctx->OMGetBlendState(&hiding.game,hiding.f,&hiding.m);
+            if(!hiding.none || hiding.from!=hiding.game.Get()){
+                D3D11_BLEND_DESC bd{};if(hiding.game)hiding.game->GetDesc(&bd);
+                for(auto& t:bd.RenderTarget)t.RenderTargetWriteMask=0;
+                Ptr<ID3D11Device> dev;ctx->GetDevice(&dev);hiding.none.Reset();
+                if(dev)dev->CreateBlendState(&bd,&hiding.none);
+                hiding.from=hiding.game.Get();
+            }
+            if(hiding.none){ctx->OMSetBlendState(hiding.none.Get(),hiding.f,hiding.m);hiding.on=true;}
+            else hiding.game.Reset();
+            return;
+        }
+    }
     if(!farDrawN || mode!=kShadow || !ctx || redirect.on || ctx->GetType()!=D3D11_DEVICE_CONTEXT_IMMEDIATE)return;
     if(!farDraw(bindingShaderHash(BindSlot::Vs)))return;
     redirectBegin(ctx,frame,true);
@@ -1951,7 +1995,11 @@ bool redirectEnd(ID3D11DeviceContext* ctx){
 // with the note, so the eye gets its targets back even when no after-draw follows.
 void blackHoleParticleDrawn(ID3D11DeviceContext* ctx){if(ctx)redirectEnd(ctx);}
 // The game's own issue done (vscreen): the eye's targets back if a listed far draw went into the layer.
-void blackHoleDrawIssued(ID3D11DeviceContext* ctx){if(ctx)redirectEnd(ctx);}
+void blackHoleDrawIssued(ID3D11DeviceContext* ctx){
+    if(!ctx)return;
+    if(hiding.on){ctx->OMSetBlendState(hiding.game.Get(),hiding.f,hiding.m);hiding.game.Reset();hiding.on=false;}
+    redirectEnd(ctx);
+}
 void blackHoleAfterDraw(ID3D11DeviceContext* ctx, BlackHoleDrawInstanced draw, uint64_t frame, BlackHoleReplay replay){
     if(mode!=kShadow || !ctx || !draw){if(ctx)redirectEnd(ctx);justLayered=false;return;}
     redirectEnd(ctx);
