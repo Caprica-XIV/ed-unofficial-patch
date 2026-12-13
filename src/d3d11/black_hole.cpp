@@ -1183,6 +1183,7 @@ struct Eye {
     void* target=nullptr;                 // identity only, never dereferenced
     Ptr<ID3D11Buffer> c0,c1;              // copies of the starfield draw's VS b0 / b1
     Ptr<ID3D11DepthStencilState> dss;UINT ref=0;   // and its depth state
+    Ptr<ID3D11DepthStencilView> starDsv;  // and its depth view: a listed far draw's layer goes back tested against it
     Ptr<ID3D11ShaderResourceView> depth;  // the star's copy of this eye's linear depth (its surface pass, PS t0)
     Ptr<ID3D11Texture2D> sky;Ptr<ID3D11ShaderResourceView> skySrv;   // the eye's picture just before our draw (PS t1)
     bool skyFailed=false;
@@ -1219,6 +1220,7 @@ struct Eye {
 Eye eyes[2];
 unsigned eyeNext=0;
 Eye* holeEye=nullptr;   // the eye the hole was last drawn into
+bool redirectNoted=false;
 bool offEyeNoted=false;
 struct { unsigned long long atStars=0,afterStar=0,missed=0,recovers=0,flares=0,flaresOnEye=0,flareRecovers=0,flareNoDepth=0,flareLayered=0,flareAdded=0,flareMissed=0,farDraws=0,farLayered=0,beforeHole=0,skyBefore=0; ULONGLONG lastLog=0; bool earlyNoted=false,depthNoted=false,hideNoted=false,dssNoted=false; } tally;
 
@@ -1836,6 +1838,7 @@ void blackHoleEnd(ID3D11DeviceContext* ctx, BlackHoleDrawInstanced draw, uint64_
         e->copied=copyConstants(ctx,*e,cb0.Get(),cb1.Get());
         if(e->copied){
             e->dss.Reset();ctx->OMGetDepthStencilState(&e->dss,&e->ref);
+            {ID3D11RenderTargetView* sr=nullptr;ID3D11DepthStencilView* sd=nullptr;ctx->OMGetRenderTargets(1,&sr,&sd);if(sr)sr->Release();e->starDsv.Reset();e->starDsv.Attach(sd);}
             D3D11_DEPTH_STENCIL_DESC dd{};if(e->dss)e->dss->GetDesc(&dd);
             e->dssTests=e->dss && dd.DepthEnable;
             if(!tally.dssNoted){tally.dssNoted=true;
@@ -1981,12 +1984,30 @@ void redirectBegin(ID3D11DeviceContext* ctx,uint64_t frame,bool listed){
     ID3D11BlendState* lb=layerBlend(ctx,gb.Get());
     if(!lb){drop();return;}
     if(e->flareFrame!=frame){const FLOAT zero[4]={0,0,0,0};ctx->ClearRenderTargetView(e->flareRtv.Get(),zero);e->flareFrame=frame;}
-    e->flareEyeRtv=rtv[0];e->flareEyeDsv=dsv;
+    // A listed far draw (the neutron star's jets and glare, full-screen passes)
+    // goes into the layer with no depth view: the game's depth would cut the
+    // shapes of near things out of it, and the lens would move those holes
+    // off the things. The layer goes back tested against the starfield's depth
+    // view instead, so near things stay in front.
+    e->flareEyeRtv=rtv[0];e->flareEyeDsv=listed?e->starDsv.Get():dsv;
+    if(listed && !redirectNoted){
+        redirectNoted=true;
+        Ptr<ID3D11DepthStencilState> ds;UINT dr=0;ctx->OMGetDepthStencilState(&ds,&dr);D3D11_DEPTH_STENCIL_DESC dd{};if(ds)ds->GetDesc(&dd);
+        char views[256]{};int at=0;
+        ID3D11ShaderResourceView* sv[8]{};ctx->PSGetShaderResources(0,8,sv);
+        for(int k=0;k<8;++k){
+            unsigned fmt=0;if(sv[k]){D3D11_SHADER_RESOURCE_VIEW_DESC d{};sv[k]->GetDesc(&d);fmt=unsigned(d.Format);sv[k]->Release();}
+            at+=snprintf(views+at,sizeof(views)-at,"%s t%d %u",k?",":"",k,fmt);
+        }
+        Log::get().note("black hole: a listed far draw (VS %016llX, PS %016llX) into the layer without its depth view (%s; depth test %s, function %u, stencil %s); its views:%s; back tested against the starfield's depth view (%s).",
+            (unsigned long long)bindingShaderHash(BindSlot::Vs),(unsigned long long)bindingShaderHash(BindSlot::Ps),dsv?"it had one":"it had none",
+            dd.DepthEnable?"on":"off",unsigned(dd.DepthFunc),dd.StencilEnable?"on":"off",views,e->starDsv?"held":"none");
+    }
     redirect.on=true;redirect.e=e;redirect.listed=listed;
     for(int k=0;k<D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT;++k)redirect.rtv[k]=rtv[k];
     redirect.dsv=dsv;redirect.blend=gb;memcpy(redirect.factors,f,sizeof(f));redirect.mask=m;
     ID3D11RenderTargetView* layer=e->flareRtv.Get();
-    ctx->OMSetRenderTargetsAndUnorderedAccessViews(1,&layer,dsv,1,D3D11_KEEP_UNORDERED_ACCESS_VIEWS,nullptr,nullptr);
+    ctx->OMSetRenderTargetsAndUnorderedAccessViews(1,&layer,listed?nullptr:dsv,1,D3D11_KEEP_UNORDERED_ACCESS_VIEWS,nullptr,nullptr);
     ctx->OMSetBlendState(lb,f,m);
 }
 void blackHoleNoteParticleVs(ID3D11DeviceContext* ctx,uint64_t vs,uint64_t frame){
