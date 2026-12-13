@@ -1,5 +1,15 @@
 # ED Unofficial Patch (ED-UP, formerly EDVR)
 
+> **This is ED-UP c14, an unofficial fork by Caprica XIV, for VR only.** It
+> adds physically based black holes to ED-UP: the shadow and photon ring, a
+> ray-traced accretion disk with jets, and the sky bent behind the hole. Its
+> releases are a single `d3d11.dll` to copy over an existing ED-UP install of
+> the same version; see [the releases](https://github.com/Caprica-XIV/ed-unofficial-patch/releases).
+> For black holes on a monitor (flat), use
+> [EDBF](https://github.com/feedmeweed/EDBF/releases) instead. Report the
+> fork's problems [here](https://github.com/Caprica-XIV/ed-unofficial-patch/issues),
+> not to ED-UP. The rest of this page is ED-UP's own.
+
 ED-UP adds DLSS, FSR, DittoSR, and XeSS to Elite Dangerous: Odyssey, on a monitor
 or in a headset. It keeps the menus and HUD sharp, draws the on-foot game in stereo,
 and fixes visual problems that show up once each eye has its own view. In VR
