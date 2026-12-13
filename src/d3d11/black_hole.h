@@ -59,6 +59,10 @@ using BlackHoleReplay = void (*)(ID3D11DeviceContext*);
 // own, without the star's cut-out for nearer things: the star a bent ray sees
 // behind a ship or the cockpit.
 void blackHoleAfterDraw(ID3D11DeviceContext*, BlackHoleDrawInstanced draw, uint64_t frame, BlackHoleReplay replay);
+// Diagnostic: round the game's own issue of a draw while the black hole waits, an occlusion query for a vertex
+// shader the whole-sky probe is about to count, so its line gives the game's own draw beside the replays.
+bool blackHoleOriginalBegin(ID3D11DeviceContext*);
+void blackHoleOriginalEnd(ID3D11DeviceContext*);
 // One of the game's sky layers (the starfield, its instanced layer, the
 // galaxy's glow: the draws whose lens the black hole switches off), right
 // after the game's own issue, its state (the lens-free b1 included) still

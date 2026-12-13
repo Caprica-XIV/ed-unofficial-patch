@@ -1481,20 +1481,46 @@ wd.Format=DXGI_FORMAT_R16G16B16A16_FLOAT;
 // own depth view and no colour written counts what the game's draw covers
 // there. The first line also gives the game's targets, blend, rasterizer,
 // depth state and pixel shader views at the replay.
-struct WholeProbe { uint64_t vs=0; Ptr<ID3D11Query> q,qe; bool pending=false,said=false; ULONGLONG last=0; int lines=0; char text[640]{}; };
+struct WholeProbe { uint64_t vs=0; Ptr<ID3D11Query> q,qe,qo; bool pending=false,said=false,origOpen=false,origPending=false; UINT64 orig=~0ull; ULONGLONG last=0; int lines=0; char text[640]{}; };
 WholeProbe wholeProbe[16];int wholeProbeN=0;
 void wholeProbePoll(ID3D11DeviceContext* ctx){
     for(int k=0;k<wholeProbeN;++k){
         WholeProbe& p=wholeProbe[k];
+        if(!p.pending && !p.origPending)continue;
+        if(p.origPending){
+            UINT64 o=0;
+            if(ctx->GetData(p.qo.Get(),&o,sizeof o,D3D11_ASYNC_GETDATA_DONOTFLUSH)!=S_OK)continue;
+            p.orig=o;p.origPending=false;
+        }
         if(!p.pending)continue;
         UINT64 samples=0,eye=~0ull;
         if(ctx->GetData(p.q.Get(),&samples,sizeof samples,D3D11_ASYNC_GETDATA_DONOTFLUSH)!=S_OK)continue;
         if(p.qe && ctx->GetData(p.qe.Get(),&eye,sizeof eye,D3D11_ASYNC_GETDATA_DONOTFLUSH)!=S_OK)continue;
         p.pending=false;++p.lines;
-        Log::get().note("black hole: whole-sky replay of VS %016llX wrote %llu samples, the same draw in the eye %lld%s%s.",(unsigned long long)p.vs,(unsigned long long)samples,
-            eye==~0ull?-1ll:(long long)eye,p.said?"":"; ",p.said?"":p.text);
-        p.said=true;
+        Log::get().note("black hole: whole-sky replay of VS %016llX wrote %llu samples, the same draw in the eye %lld, the game's own issue %lld%s%s.",(unsigned long long)p.vs,(unsigned long long)samples,
+            eye==~0ull?-1ll:(long long)eye,p.orig==~0ull?-1ll:(long long)p.orig,p.said?"":"; ",p.said?"":p.text);
+        p.said=true;p.orig=~0ull;
     }
+}
+// The game's own issue, measured when the probe for its vertex shader would count this draw's replay.
+WholeProbe* origProbe=nullptr;
+bool originalBegin(ID3D11DeviceContext* ctx){
+    if(mode!=kShadow || !ctx || ctx->GetType()!=D3D11_DEVICE_CONTEXT_IMMEDIATE)return false;
+    const uint64_t vs=bindingShaderHash(BindSlot::Vs);
+    const ULONGLONG now=GetTickCount64();
+    for(int k=0;k<wholeProbeN;++k){
+        WholeProbe& p=wholeProbe[k];
+        if(p.vs!=vs)continue;
+        if(p.pending || p.origPending || !p.q || p.lines>=20 || now-p.last<15000)return false;
+        if(!p.qo){Ptr<ID3D11Device> dev;ctx->GetDevice(&dev);D3D11_QUERY_DESC qd{D3D11_QUERY_OCCLUSION,0};
+            if(!dev || FAILED(dev->CreateQuery(&qd,&p.qo))){p.qo.Reset();return false;}}
+        ctx->Begin(p.qo.Get());origProbe=&p;return true;
+    }
+    return false;
+}
+void originalEnd(ID3D11DeviceContext* ctx){
+    if(!origProbe)return;
+    ctx->End(origProbe->qo.Get());origProbe->origPending=true;origProbe->orig=~0ull;origProbe=nullptr;
 }
 WholeProbe* wholeProbeBegin(ID3D11DeviceContext* ctx,ID3D11Resource* target,ID3D11RenderTargetView* const* grtv,ID3D11DepthStencilView* gdsv,ID3D11ShaderResourceView* const* gsrv){
     wholeProbePoll(ctx);
@@ -2010,6 +2036,8 @@ void blackHoleSkyDrawn(ID3D11DeviceContext* ctx,uint64_t frame,BlackHoleReplay r
     if(!e)return;
     drawWhole(ctx,*e,frame,replay,targetRes.Get(),false);
 }
+bool blackHoleOriginalBegin(ID3D11DeviceContext* ctx){return originalBegin(ctx);}
+void blackHoleOriginalEnd(ID3D11DeviceContext* ctx){originalEnd(ctx);}
 void blackHoleNoteParticleVs(ID3D11DeviceContext* ctx,uint64_t vs,uint64_t frame){
     g_particleVs=vs;
     if(vs!=kSolarFlareVs || mode!=kShadow || !ctx || redirect.on || ctx->GetType()!=D3D11_DEVICE_CONTEXT_IMMEDIATE)return;
@@ -2182,5 +2210,5 @@ void blackHoleAfterDraw(ID3D11DeviceContext* ctx, BlackHoleDrawInstanced draw, u
         issue(ctx,draw,e,kRecover);++tally.recovers;
     }
 }
-void blackHoleShutdown(){blackHoleLookShutdown();for(auto*& r:redirect.rtv)if(r){r->Release();r=nullptr;}if(redirect.dsv){redirect.dsv->Release();redirect.dsv=nullptr;}redirect.on=false;redirect.e=nullptr;redirect.blend.Reset();for(auto& c:blendCache){c.to.Reset();c.from=nullptr;}state=State{};for(auto& e:eyes)e=Eye{};tally={};for(auto& p:wholeProbe)p=WholeProbe{};wholeProbeN=0;detail::g_blackHoleWaiting=false;}
+void blackHoleShutdown(){blackHoleLookShutdown();for(auto*& r:redirect.rtv)if(r){r->Release();r=nullptr;}if(redirect.dsv){redirect.dsv->Release();redirect.dsv=nullptr;}redirect.on=false;redirect.e=nullptr;redirect.blend.Reset();for(auto& c:blendCache){c.to.Reset();c.from=nullptr;}state=State{};for(auto& e:eyes)e=Eye{};tally={};for(auto& p:wholeProbe)p=WholeProbe{};wholeProbeN=0;origProbe=nullptr;detail::g_blackHoleWaiting=false;}
 }
