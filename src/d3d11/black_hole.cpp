@@ -766,6 +766,7 @@ constexpr UINT kCb0Regs=2, kCb1Regs=279;   // read up to old cb1[278], the camer
 struct State {
     Ptr<ID3D11VertexShader> vs,vsFull,vsCache;
     Ptr<ID3D11PixelShader> ps, psDepth, psOcc, psRecover, psFlares, psCache, psZero;   // ps and psDepth write two targets (ps_mrt) in shadow mode; psZero: the cache's fade
+    Ptr<ID3D11DepthStencilState> noDepth; bool noDepthFailed=false;   // kRecoverOver's: no depth test, no write
     Ptr<ID3D11BlendState> blendOpaque, blendPremul, blendTwo;   // blendTwo: premultiplied into the eye, kept as is in the hide target
     Ptr<ID3D11BlendState> blendFade;   // the sky cache's fade: what it holds times the blend factor, colour and alpha
     Ptr<ID3D11RasterizerState> raster;
@@ -1535,18 +1536,30 @@ void noteStarStencil(ID3D11DeviceContext* ctx){
             on?"a bent ray whose light comes from where this test fails reads the sky cache":"the eye's stencil is not used");}
     noteStarBindings(ctx);
 }
-enum Pass { kPlain=0, kAfterStar=1, kRecover=2, kFlares=3 };   // kFlares: the flare layer added back through the lens (ps_flares)
+enum Pass { kPlain=0, kAfterStar=1, kRecover=2, kFlares=3, kRecoverOver=4 };   // kFlares: the flare layer added back through the lens (ps_flares)
+// kRecoverOver: a re-cover with no depth test, over a draw that wrote its own depth nearer than the
+// sky (a neutron star's beams). Only the kept hide target is copied back, and it holds only the pixels
+// where the hole won its own depth test, so what was nearer before the hole stays in front; it comes
+// right after the beams, before the ships and the cockpit are drawn.
 // Our draw (one instance per lens slot), everything it changes put back. With
 // `e`, the starfield's constants and depth state come from the eye's copies,
 // and after the star the star's depth copy is tested (kAfterStar) or the
 // opaque part alone is drawn again over a late star pass (kRecover).
 void issue(ID3D11DeviceContext* ctx,BlackHoleDrawInstanced draw,Eye* e,Pass pass){
+    const bool over=pass==kRecoverOver;
+    if(over && !e)return;
+    if(over && !state.noDepth && !state.noDepthFailed){
+        Ptr<ID3D11Device> dev;ctx->GetDevice(&dev);D3D11_DEPTH_STENCIL_DESC dd{};dd.DepthEnable=FALSE;dd.DepthWriteMask=D3D11_DEPTH_WRITE_MASK_ZERO;dd.DepthFunc=D3D11_COMPARISON_ALWAYS;
+        if(!dev || FAILED(dev->CreateDepthStencilState(&dd,&state.noDepth))){state.noDepthFailed=true;Log::get().note("black hole: no depth-free state; a neutron star's beams are covered with the depth test, so they may stay over the hole.");}
+    }
+    if(over && !state.noDepth)pass=kRecover;
+    const bool recover=pass==kRecover || pass==kRecoverOver;
     ID3D11PixelShader* pixel=state.ps.Get();
     // A re-cover copies the kept hide target when this frame's draw wrote it;
     // else it traces the opaque part again (BH_OCCLUDE), as before.
-    const bool copyBack=pass==kRecover && e && e->hideValid && e->hideSrv && state.psRecover;
+    const bool copyBack=recover && e && e->hideValid && e->hideSrv && state.psRecover;
     const bool withDepth=e && e->depth && pass!=kPlain && !copyBack;
-    if(withDepth)pixel=(pass==kRecover?state.psOcc:state.psDepth).Get();
+    if(withDepth)pixel=(recover?state.psOcc:state.psDepth).Get();
     if(copyBack)pixel=state.psRecover.Get();
     // The flare layer: the whole eye (vs_main with BH_FULL), into the eye target
     // the flares were taken from, with the depth view they were drawn with.
@@ -1557,11 +1570,11 @@ void issue(ID3D11DeviceContext* ctx,BlackHoleDrawInstanced draw,Eye* e,Pass pass
     }
     if(!pixel)return;
     // Shadow mode writes what hides the sky into the eye's hide target too (ps_mrt).
-    const bool two=mode==kShadow && pass!=kRecover && !flares && e && state.blendTwo && ensureHide(ctx,*e);
+    const bool two=mode==kShadow && !recover && !flares && e && state.blendTwo && ensureHide(ctx,*e);
     const bool useCopies=e && pass!=kPlain;
     // The bent sky reads a copy of the eye's picture taken now; without one the
     // draw starts at vertex 4, which tells the shader to leave the sky alone.
-    const bool withSky=e && pass!=kRecover && !flares && mode==kShadow && state.sampler && copySky(ctx,*e);
+    const bool withSky=e && !recover && !flares && mode==kShadow && state.sampler && copySky(ctx,*e);
     ID3D11Buffer* gcb[2]{};ID3D11DepthStencilState* gdss=nullptr;UINT gref=0;ID3D11ShaderResourceView* gsrv=nullptr;
     ID3D11Buffer* glook[2]{};
     const bool withLook=state.look!=nullptr;
@@ -1578,7 +1591,7 @@ void issue(ID3D11DeviceContext* ctx,BlackHoleDrawInstanced draw,Eye* e,Pass pass
     if(useCopies){
         ctx->VSGetConstantBuffers(0,2,gcb);ctx->OMGetDepthStencilState(&gdss,&gref);
         ID3D11Buffer* mine[2]={e->c0.Get(),e->c1.Get()};
-        ctx->VSSetConstantBuffers(0,2,mine);ctx->OMSetDepthStencilState(e->dss.Get(),e->ref);
+        ctx->VSSetConstantBuffers(0,2,mine);ctx->OMSetDepthStencilState(pass==kRecoverOver?state.noDepth.Get():e->dss.Get(),e->ref);
     }
     if(withDepth){ctx->PSGetShaderResources(0,1,&gsrv);ID3D11ShaderResourceView* d=e->depth.Get();ctx->PSSetShaderResources(0,1,&d);}
     ID3D11ShaderResourceView* gheld=nullptr;
@@ -1976,9 +1989,9 @@ void blackHoleAfterDraw(ID3D11DeviceContext* ctx, BlackHoleDrawInstanced draw, u
         // back where the hole hides the sky; the run of beams adds the layer
         // back once, at the next other draw.
         ++tally.beams;
-        if(e->frame!=frame || !e->drawn || !e->copied || !e->hideValid || !haveDsv || !e->dssTests)return;
+        if(e->frame!=frame || !e->drawn || !e->copied || !e->hideValid || !haveDsv)return;
         if(replayIntoFlares(ctx,*e,frame,replay)){++tally.beamsLayered;beamJust=true;}
-        issue(ctx,draw,e,kRecover);
+        issue(ctx,draw,e,kRecoverOver);
         return;
     }
     if(flare && layered)return;   // in the layer: nothing reached the eye
