@@ -59,6 +59,12 @@ using BlackHoleReplay = void (*)(ID3D11DeviceContext*);
 // own, without the star's cut-out for nearer things: the star a bent ray sees
 // behind a ship or the cockpit.
 void blackHoleAfterDraw(ID3D11DeviceContext*, BlackHoleDrawInstanced draw, uint64_t frame, BlackHoleReplay replay);
+// One of the game's sky layers (the starfield, its instanced layer, the
+// galaxy's glow: the draws whose lens the black hole switches off), right
+// after the game's own issue, its state (the lens-free b1 included) still
+// bound: `replay` draws it again into the eye's whole-sky layer, with nothing
+// nearer in front, which the bent sky reads.
+void blackHoleSkyDrawn(ID3D11DeviceContext*, uint64_t frame, BlackHoleReplay replay);
 // The game's vertex shader of a particle billboard draw, noted before the billboard fix swaps in its own: the next
 // blackHoleAfterDraw tells the star's solar flares by it, and a flare over a hole this frame is drawn into a layer of
 // its own, added back through the lens once the flares' run is over.

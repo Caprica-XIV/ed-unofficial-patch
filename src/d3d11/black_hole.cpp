@@ -149,10 +149,17 @@ static const bool kNeedSky = false;   // the re-cover never redraws the sky
 static const bool kNeedSky = BH_SKY > 0;
 #endif
 Texture2D<float3> skyCopy : register(t1);
-// The star whole, drawn again without its cut-out for nearer things
-// (black_hole.cpp drawWholeStar): where a bent ray's light comes from the star
-// behind a ship or the cockpit, the star is read here. Unbound, it reads 0.
-Texture2D<float3> wholeStar : register(t8);
+// The whole sky: the game's sky layers and the star's passes drawn again
+// with nothing nearer in front (black_hole.cpp drawWhole). A bent ray's light
+// comes from far away, never from behind our ship or the cockpit, so where it
+// is bound the bent sky and the sky cache read it instead of the eye's picture,
+// with no mask for what is near. Unbound, it has no size.
+Texture2D<float3> wholeSky : register(t8);
+bool haveWhole() {
+    uint w, h;
+    wholeSky.GetDimensions(w, h);
+    return w > 0;
+}
 SamplerState skySampler : register(s0);
 // The eye's own depth buffer, copied just before the draw (reversed: the sky
 // is 0, a thing at distance d is about near / d). Past BH_EYE_NEAR_Z something
@@ -309,12 +316,12 @@ float diskPattern(float lr, float az, float r, float time) {
     float p0 = 0.10 * sin(38.0 * lr + 2.0 * a0) + 0.08 * sin(97.0 * lr - 3.0 * a0);
     float p1 = 0.10 * sin(38.0 * lr + 2.0 * a1) + 0.08 * sin(97.0 * lr - 3.0 * a1);
     float w0 = 1.0 - abs(2.0 * cyc - 1.0);              // copy 0 restarts at cyc 0, copy 1 at 0.5: each unseen then
-    return 0.82 + p0 * w0 + p1 * (1.0 - w0);
+)HLSL"
+R"HLSL(    return 0.82 + p0 * w0 + p1 * (1.0 - w0);
 }
 float3 diskColour(float t) {
     // A rough blackbody: deep orange when cool, white, then blue-white when hot.
-)HLSL"
-R"HLSL(    float3 c = lerp(float3(1.0, 0.28, 0.06), float3(1.0, 0.86, 0.66), saturate(t * 1.1 - 0.45));
+    float3 c = lerp(float3(1.0, 0.28, 0.06), float3(1.0, 0.86, 0.66), saturate(t * 1.1 - 0.45));
     return lerp(c, float3(0.78, 0.86, 1.0), saturate(t * 1.6 - 1.5));
 }
 // Follows the ray of this pixel back from the eye around a Schwarzschild hole
@@ -517,11 +524,11 @@ float4 ps_main(V i) : SV_Target {
     float phase = floor(frac(bhLook.z / (3.0 * BH_COPY_VIEW)) * 3.0);
     if (i.skyOk > 0.5 && BH_LIVE && phase > 0.5) {
         int2 p = int2(i.pos.xy) + (phase > 1.5 ? int2(0, BH_COPY_SHIFT) : int2(0, 0));
-        float3 t = float3(0.0, 0.0, 0.0);
+)HLSL"
+R"HLSL(        float3 t = float3(0.0, 0.0, 0.0);
         float ez = eyeDepth.Load(int3(p, 0));
         if (ez > BH_EYE_NEAR_Z) t += float3(0.0, 0.0, 1.0);
-)HLSL"
-R"HLSL(        else if (ez > 0.0) t += float3(1.0, 0.0, 1.0);
+        else if (ez > 0.0) t += float3(1.0, 0.0, 1.0);
         if (starCutAt(p)) t += float3(1.0, 0.0, 0.0);
 #ifdef BH_DEPTH
         float sz = sceneDepth.Load(int3(p, 0));
@@ -582,7 +589,8 @@ R"HLSL(        else if (ez > 0.0) t += float3(1.0, 0.0, 1.0);
     if (BH_SKY > 0 && i.skyOk > 0.5 && escaped > 0.0 && shadow < 1.0) {
         float bend = atan2(length(cross(esc, dir)), dot(esc, dir));
         float3 c = float3(dot(esc, i.mx), dot(esc, i.my), dot(esc, i.mw));
-        float wc = 0.0;            // the copy's share
+        const bool whole = haveWhole();
+        float wc = 0.0;            // the copy's share (the whole sky's, when bound)
         float2 uv = float2(0.5, 0.5);
         if (c.z > 1e-6) {
             float2 ndc = c.xy / c.z;
@@ -593,9 +601,10 @@ R"HLSL(        else if (ez > 0.0) t += float3(1.0, 0.0, 1.0);
             // Behind a ship or a canopy strut: never bend those into the sky.
             uint dw, dh;
             skyCopy.GetDimensions(dw, dh);
-            if (wc > 0.0 && nearAt(int2(saturate(uv) * float2(dw - 1, dh - 1)))) wc = 0.0;
+            if (wc > 0.0 && !whole && nearAt(int2(saturate(uv) * float2(dw - 1, dh - 1)))) wc = 0.0;
         }
-        float3 fromCopy = wc > 0.0 ? skyCopy.SampleLevel(skySampler, saturate(uv), 0) : float3(0.0, 0.0, 0.0);
+        float3 fromCopy = wc <= 0.0 ? float3(0.0, 0.0, 0.0) :
+                          whole ? wholeSky.SampleLevel(skySampler, saturate(uv), 0) : skyCopy.SampleLevel(skySampler, saturate(uv), 0);
         float wk = 0.0;
         float3 fromCache = float3(0.0, 0.0, 0.0);
         float filled = 0.0;
@@ -612,11 +621,6 @@ R"HLSL(        else if (ez > 0.0) t += float3(1.0, 0.0, 1.0);
             }
             wk = (1.0 - wc) * saturate(k.a);
             fromCache = k.rgb / max(k.a, 1e-3);
-            // The star behind what hides it: brighter than any sky the cache
-            // could guess there, and sure where the cache never saw it.
-            float3 ws = (c.z > 1e-6 && all(saturate(uv) == uv)) ? wholeStar.SampleLevel(skySampler, uv, 0) : float3(0.0, 0.0, 0.0);
-            bool starWins = dot(ws, float3(1.0, 1.0, 1.0)) > dot(fromCache, float3(1.0, 1.0, 1.0)) * saturate(k.a) + 1e-4;
-            if (starWins) { fromCache = ws; wk = 1.0 - wc; filled = 2.0; }
             // Multiplied only: the sky's own detail stays readable (an added green
             // drowns it once the game's exposure scales the picture up).
             if (BH_CACHE_TINT == 1) fromCache *= filled > 0.5 ? float3(1.6, 0.35, 1.6) : float3(0.35, 1.6, 0.35);
@@ -723,6 +727,7 @@ float4 ps_cache(VC i) : SV_Target {
     float2 ndc = i.clip.xy / i.clip.z;
     float2 uv = float2(0.5 + 0.5 * ndc.x, 0.5 - 0.5 * ndc.y);
     if (any(uv < 0.002) || any(uv > 0.998)) discard;
+    if (haveWhole()) return float4(wholeSky.SampleLevel(skySampler, uv, 0), 1.0);
     // Nothing near within two pixels: the edges of the cockpit blend its
     // colour into sky pixels the depth calls far.
     uint dw, dh;
@@ -1092,10 +1097,13 @@ struct Eye {
     Ptr<ID3D11RenderTargetView> flareEyeRtv;Ptr<ID3D11DepthStencilView> flareEyeDsv;   // where they were going: added back there
     UINT flareW=0,flareH=0;
     bool flareFailed=false,flarePending=false;
-    // The star whole, its surface pass repeated without its cut-out for nearer
-    // things (PS t8): what a bent ray sees of the star behind a ship or the cockpit.
+    // The whole sky (PS t8): the game's sky layers and the star's passes drawn
+    // again with nothing nearer in front. A bent ray's light comes from far
+    // away along its own path, never from behind our ship or the cockpit, so
+    // the bent sky reads it here rather than the eye's picture.
     Ptr<ID3D11Texture2D> whole;Ptr<ID3D11RenderTargetView> wholeRtv;Ptr<ID3D11ShaderResourceView> wholeSrv;
-    bool wholeFailed=false;uint64_t wholeFrame=~0ull;   // the frame it was last drawn in
+    bool wholeFailed=false;uint64_t wholeFrame=~0ull;   // the frame it was last cleared in
+    void* depthRes=nullptr;               // the star's linear depth copy (identity only): replaced by the far texel in a replay
     uint64_t flareFrame=~0ull;            // the frame the layer was last cleared in                  // the starfield's depth state tests depth: a copy back keeps nearer things in front
     uint64_t frame=0;                     // the frame of its last starfield draw
     int seen=0,last=0;                    // star passes after the starfield this frame; how many the draw waits for
@@ -1410,7 +1418,7 @@ bool ensureFar(ID3D11DeviceContext* ctx){
     }
     return true;
 }
-// The eye's whole-star layer, the size of the star pass's target, half floats.
+// The eye's whole-sky layer, the size of the eye target, half floats.
 bool ensureWhole(ID3D11DeviceContext* ctx,Eye& e,ID3D11Texture2D* target){
     if(e.wholeFailed)return false;
     D3D11_TEXTURE2D_DESC td{};target->GetDesc(&td);
@@ -1423,19 +1431,20 @@ bool ensureWhole(ID3D11DeviceContext* ctx,Eye& e,ID3D11Texture2D* target){
     if(td.SampleDesc.Count!=1 || !dev || FAILED(dev->CreateTexture2D(&wd,nullptr,&e.whole)) ||
        FAILED(dev->CreateRenderTargetView(e.whole.Get(),nullptr,&e.wholeRtv)) || FAILED(dev->CreateShaderResourceView(e.whole.Get(),nullptr,&e.wholeSrv))){
         e.whole.Reset();e.wholeRtv.Reset();e.wholeSrv.Reset();e.wholeFailed=true;
-        Log::get().note("black hole: no whole-star layer (%ux%u, %u samples); a bent ray whose light comes from the star behind a ship or the cockpit reads the sky cache alone.",
+        Log::get().note("black hole: no whole-sky layer (%ux%u, %u samples); the bent sky reads the eye's picture and the sky cache.",
             td.Width,td.Height,td.SampleDesc.Count);
         return false;
     }
-    Log::get().note("black hole: the star's surface pass is drawn again into a layer of its own (%ux%u), with nothing nearer than the star: a bent ray whose light comes from the star behind a ship or the cockpit reads it there.",
+    Log::get().note("black hole: the sky layers and the star's passes are drawn again into a whole-sky layer (%ux%u), with nothing nearer in front: the bent sky reads it, so no ship or cockpit shows bent round the hole.",
         td.Width,td.Height);
     return true;
 }
-// Right after the game's surface pass, with its state still bound: the same
-// draw again into the eye's whole-star layer, its depth copy (t0) the far
-// texel and no depth view, so the star is drawn whole. Cleared at the first
-// surface pass of the eye's frame; the game's targets and t0 go back.
-void drawWholeStar(ID3D11DeviceContext* ctx,Eye& e,uint64_t frame,BlackHoleReplay replay,ID3D11Resource* target){
+// Right after a sky layer or a star pass, with its state still bound: the same
+// draw again into the eye's whole-sky layer, with no depth view and the star's
+// linear depth copy (wherever the pass reads it, and t0 for the surface pass)
+// the far texel, so nothing nearer cuts it. Cleared at the first such draw of
+// the eye's frame; the game's targets and views go back.
+void drawWhole(ID3D11DeviceContext* ctx,Eye& e,uint64_t frame,BlackHoleReplay replay,ID3D11Resource* target,bool farT0){
     if(!replay || mode!=kShadow || !target)return;
     Ptr<ID3D11Texture2D> tex;
     if(FAILED(target->QueryInterface(IID_PPV_ARGS(&tex))) || !ensureWhole(ctx,e,tex.Get()) || !ensureFar(ctx))return;
@@ -1445,13 +1454,22 @@ void drawWholeStar(ID3D11DeviceContext* ctx,Eye& e,uint64_t frame,BlackHoleRepla
     }
     ID3D11RenderTargetView* grtv[D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT]{};ID3D11DepthStencilView* gdsv=nullptr;
     ctx->OMGetRenderTargets(D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT,grtv,&gdsv);
-    ID3D11ShaderResourceView* gt0=nullptr;ctx->PSGetShaderResources(0,1,&gt0);
+    constexpr UINT kViews=8;
+    ID3D11ShaderResourceView* gsrv[kViews]{};ctx->PSGetShaderResources(0,kViews,gsrv);
+    ID3D11ShaderResourceView* use[kViews]{};bool swapped=false;
+    for(UINT k=0;k<kViews;++k){
+        use[k]=gsrv[k];
+        bool depth=k==0 && farT0;
+        if(!depth && gsrv[k] && e.depthRes){Ptr<ID3D11Resource> r;gsrv[k]->GetResource(&r);depth=r.Get()==e.depthRes;}
+        if(depth){use[k]=state.farSrv.Get();swapped=true;}
+    }
     ID3D11RenderTargetView* w=e.wholeRtv.Get();
     ctx->OMSetRenderTargetsAndUnorderedAccessViews(1,&w,nullptr,1,D3D11_KEEP_UNORDERED_ACCESS_VIEWS,nullptr,nullptr);
-    ID3D11ShaderResourceView* farTexel=state.farSrv.Get();ctx->PSSetShaderResources(0,1,&farTexel);
+    if(swapped)ctx->PSSetShaderResources(0,kViews,use);
     replay(ctx);
     ++state.wholeDraws;
-    ctx->PSSetShaderResources(0,1,&gt0);if(gt0)gt0->Release();
+    if(swapped)ctx->PSSetShaderResources(0,kViews,gsrv);
+    for(auto* s:gsrv)if(s)s->Release();
     ctx->OMSetRenderTargetsAndUnorderedAccessViews(D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT,grtv,gdsv,D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT,D3D11_KEEP_UNORDERED_ACCESS_VIEWS,nullptr,nullptr);
     for(auto* r:grtv)if(r)r->Release();
     if(gdsv)gdsv->Release();
@@ -1585,7 +1603,7 @@ void issue(ID3D11DeviceContext* ctx,BlackHoleDrawInstanced draw,Eye* e,Pass pass
     // The eye's depth buffer, copied now: what is near where a bent ray comes from (PS t6).
     const bool withZ=withSky && copyEyeDepth(ctx,*e);
     ID3D11ShaderResourceView* gzs=nullptr;
-    // The whole star, when this eye's surface pass drew it this frame (PS t8).
+    // The whole sky, when this eye's sky layers were drawn into it this frame (PS t8).
     ID3D11ShaderResourceView* gwhole=nullptr;
     const bool withWhole=withSky && e->wholeSrv && e->wholeFrame==e->frame;
     if(withWhole){ctx->PSGetShaderResources(8,1,&gwhole);ID3D11ShaderResourceView* ws=e->wholeSrv.Get();ctx->PSSetShaderResources(8,1,&ws);}
@@ -1781,6 +1799,15 @@ bool ensureFlare(ID3D11DeviceContext* ctx,Eye& e,ID3D11RenderTargetView* eyeRtv)
 // Before a particle billboard draw (vscreen, ahead of the billboard fix's
 // swap): the game's shader noted, and a star's flare drawn over a hole this
 // frame is sent into the eye's flare layer instead of the eye.
+void blackHoleSkyDrawn(ID3D11DeviceContext* ctx,uint64_t frame,BlackHoleReplay replay){
+    if(!ctx || !replay || mode!=kShadow || ctx->GetType()!=D3D11_DEVICE_CONTEXT_IMMEDIATE)return;
+    ID3D11RenderTargetView* rtv=nullptr;ctx->OMGetRenderTargets(1,&rtv,nullptr);
+    if(!rtv)return;
+    Ptr<ID3D11Resource> targetRes;rtv->GetResource(&targetRes);rtv->Release();
+    Eye* e=eyeFor(targetRes.Get(),false);   // the eyes are known from their starfield draws: other targets keep their sky
+    if(!e)return;
+    drawWhole(ctx,*e,frame,replay,targetRes.Get(),false);
+}
 void blackHoleNoteParticleVs(ID3D11DeviceContext* ctx,uint64_t vs,uint64_t frame){
     g_particleVs=vs;
     if(vs!=kSolarFlareVs || mode!=kShadow || !ctx || redirect.on || ctx->GetType()!=D3D11_DEVICE_CONTEXT_IMMEDIATE)return;
@@ -1875,16 +1902,16 @@ void blackHoleAfterDraw(ID3D11DeviceContext* ctx, BlackHoleDrawInstanced draw, u
     }
     if(role=='R' && e->prevRole!='A' && e->prevRole!='B')return;   // the drives' smoke, not the star's ring
     e->prevRole=role;++e->seen;
+    drawWhole(ctx,*e,frame,replay,targetRes.Get(),role=='S');   // every pass of the star into the whole sky
     if(e->seqN<16){e->seq[e->seqN++]=role;e->seq[e->seqN]=0;}
     if(role=='S'){
         noteStarStencil(ctx);
-        drawWholeStar(ctx,*e,frame,replay,targetRes.Get());
         // The surface pass samples the eye's linear depth at t0, to hide the
         // star behind ships: the same copy hides our draw behind them.
         ID3D11ShaderResourceView* srv=nullptr;ctx->PSGetShaderResources(0,1,&srv);
         Ptr<ID3D11Resource> res;if(srv)srv->GetResource(&res);
         if(srv && sameSize(res.Get(),targetRes.Get())){
-            e->depth.Attach(srv);srv=nullptr;
+            e->depth.Attach(srv);srv=nullptr;e->depthRes=res.Get();
             if(!tally.depthNoted){
                 tally.depthNoted=true;D3D11_SHADER_RESOURCE_VIEW_DESC sd{};e->depth->GetDesc(&sd);
                 Log::get().note("black hole: using the star's depth copy (format %u) to hide the draw behind ships.",unsigned(sd.Format));

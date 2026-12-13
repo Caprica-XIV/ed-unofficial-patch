@@ -4997,6 +4997,12 @@ void forwardWithVerdict(ID3D11DeviceContext* self, DrawVerdict v, const DrawCall
     if (markerFixed) nativeOnFootMarkerFixEnd(self);   // F47: the game's b0 back, after every issue of the draw
     // The black hole waits for the companion star's passes (black_hole.h): each is offered after the game's own issue, its
     // state back. One relaxed load while the black hole is off.
+    // The sky layers the black hole bends: drawn again into its whole-sky layer, before the verdict's End puts the game's
+    // lens back in b1.
+    if (originalIssued && (v == DrawVerdict::kBlackHoleUnlens || v == DrawVerdict::kBlackHole)) {
+        g_blackHoleOffered = {kind, count, instances, args};
+        blackHoleSkyDrawn(self, g_state->frameNo, &blackHoleReplayOffered);
+    }
     if (originalIssued && blackHoleWaiting()) {
         g_blackHoleOffered = {kind, count, instances, args};
         blackHoleAfterDraw(self, g_state->realDrawInstanced, g_state->frameNo, &blackHoleReplayOffered);
