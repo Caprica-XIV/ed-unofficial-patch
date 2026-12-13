@@ -1502,10 +1502,69 @@ void wholeProbePoll(ID3D11DeviceContext* ctx){
         p.said=true;p.orig=~0ull;
     }
 }
+void* boundTarget(ID3D11DeviceContext* ctx);
+// Diagnostic: one eye's frame every 15 s (12 times), from its starfield to its
+// next starfield (at most 160 draws): an occlusion query round each of the
+// game's own issues into that eye, logged as VS/PS low bits, samples, and w
+// when the draw writes depth, b when it blends. Says which draws paint what is
+// seen in the sky (a draw that covers nothing paints nothing).
+struct Census {
+    static constexpr int kMax=160;
+    struct Entry { uint64_t vs=0; uint32_t ps=0; bool writes=false,blends=false; UINT64 samples=~0ull; };
+    Ptr<ID3D11Query> q[kMax]; Entry at[kMax]; int n=0, open=-1, lines=0;
+    bool on=false, waiting=false; void* target=nullptr; ULONGLONG last=0;
+} census;
+void censusPoll(ID3D11DeviceContext* ctx){
+    if(!census.waiting)return;
+    for(int k=0;k<census.n;++k){
+        if(census.at[k].samples!=~0ull)continue;
+        UINT64 v=0;
+        if(ctx->GetData(census.q[k].Get(),&v,sizeof v,D3D11_ASYNC_GETDATA_DONOTFLUSH)!=S_OK)return;
+        census.at[k].samples=v;
+    }
+    census.waiting=false;++census.lines;
+    char text[1400];int at=0,covered=0;
+    for(int k=0;k<census.n;++k){
+        const auto& x=census.at[k];if(x.samples)++covered;
+        if(at<int(sizeof text)-48)at+=snprintf(text+at,sizeof text-at,"%s%d:%016llX/%04X=%llu%s%s",at?" ":"",k,(unsigned long long)x.vs,unsigned(x.ps&0xFFFF),
+            (unsigned long long)x.samples,x.writes?"w":"",x.blends?"b":"");
+        if(at>=int(sizeof text)-48 || k==census.n-1){
+            Log::get().note("black hole census %d (%d draws, %d cover something): %s",census.lines,census.n,covered,text);
+            at=0;text[0]=0;
+        }
+    }
+}
+void censusStart(ID3D11DeviceContext* ctx,void* target){
+    censusPoll(ctx);
+    if(census.on && census.target==target){census.on=false;census.waiting=census.n>0;return;}   // the eye's next starfield: the frame is whole
+    if(census.on || census.waiting || census.lines>=12 || GetTickCount64()-census.last<15000)return;
+    if(!census.q[0]){
+        Ptr<ID3D11Device> dev;ctx->GetDevice(&dev);D3D11_QUERY_DESC qd{D3D11_QUERY_OCCLUSION,0};
+        for(auto& q:census.q)if(!dev || FAILED(dev->CreateQuery(&qd,&q))){census.lines=12;return;}
+    }
+    census.on=true;census.target=target;census.n=0;census.open=-1;census.last=GetTickCount64();
+}
+bool censusBegin(ID3D11DeviceContext* ctx){
+    if(!census.on)return false;
+    if(census.n>=Census::kMax){census.on=false;census.waiting=true;return false;}
+    if(boundTarget(ctx)!=census.target)return false;
+    Census::Entry& x=census.at[census.n];x=Census::Entry{};
+    x.vs=bindingShaderHash(BindSlot::Vs);x.ps=uint32_t(bindingShaderHash(BindSlot::Ps));
+    Ptr<ID3D11DepthStencilState> dss;UINT ref=0;ctx->OMGetDepthStencilState(&dss,&ref);D3D11_DEPTH_STENCIL_DESC dd{};
+    if(dss)dss->GetDesc(&dd);
+    x.writes=!dss || (dd.DepthEnable && dd.DepthWriteMask==D3D11_DEPTH_WRITE_MASK_ALL);
+    Ptr<ID3D11BlendState> bs;FLOAT bf[4]{};UINT mask=0;ctx->OMGetBlendState(&bs,bf,&mask);D3D11_BLEND_DESC bd{};if(bs)bs->GetDesc(&bd);
+    x.blends=bs && bd.RenderTarget[0].BlendEnable;
+    census.open=census.n++;
+    ctx->Begin(census.q[census.open].Get());
+    return true;
+}
 // The game's own issue, measured when the probe for its vertex shader would count this draw's replay.
 WholeProbe* origProbe=nullptr;
 bool originalBegin(ID3D11DeviceContext* ctx){
     if(mode!=kShadow || !ctx || ctx->GetType()!=D3D11_DEVICE_CONTEXT_IMMEDIATE)return false;
+    censusPoll(ctx);
+    if(censusBegin(ctx))return true;
     const uint64_t vs=bindingShaderHash(BindSlot::Vs);
     const ULONGLONG now=GetTickCount64();
     for(int k=0;k<wholeProbeN;++k){
@@ -1519,6 +1578,7 @@ bool originalBegin(ID3D11DeviceContext* ctx){
     return false;
 }
 void originalEnd(ID3D11DeviceContext* ctx){
+    if(census.open>=0){ctx->End(census.q[census.open].Get());census.open=-1;return;}
     if(!origProbe)return;
     ctx->End(origProbe->qo.Get());origProbe->origPending=true;origProbe->orig=~0ull;origProbe=nullptr;
 }
@@ -1876,6 +1936,7 @@ void blackHoleEnd(ID3D11DeviceContext* ctx, BlackHoleDrawInstanced draw, uint64_
     Eye* e=nullptr;
     bool now=true;
     if(mode==kShadow && cb0 && cb1 && (e=eyeFor(target,true))!=nullptr){
+        censusStart(ctx,target);
         if(e->pending)++tally.missed;   // last frame's wait never ended: nothing was drawn in this eye then
         const int prev=frame-e->frame<=1?e->seen:0;
         e->hist[e->histAt]=prev;e->histAt=(e->histAt+1)%kHist;if(e->histN<kHist)++e->histN;
@@ -2210,5 +2271,5 @@ void blackHoleAfterDraw(ID3D11DeviceContext* ctx, BlackHoleDrawInstanced draw, u
         issue(ctx,draw,e,kRecover);++tally.recovers;
     }
 }
-void blackHoleShutdown(){blackHoleLookShutdown();for(auto*& r:redirect.rtv)if(r){r->Release();r=nullptr;}if(redirect.dsv){redirect.dsv->Release();redirect.dsv=nullptr;}redirect.on=false;redirect.e=nullptr;redirect.blend.Reset();for(auto& c:blendCache){c.to.Reset();c.from=nullptr;}state=State{};for(auto& e:eyes)e=Eye{};tally={};for(auto& p:wholeProbe)p=WholeProbe{};wholeProbeN=0;origProbe=nullptr;detail::g_blackHoleWaiting=false;}
+void blackHoleShutdown(){blackHoleLookShutdown();for(auto*& r:redirect.rtv)if(r){r->Release();r=nullptr;}if(redirect.dsv){redirect.dsv->Release();redirect.dsv=nullptr;}redirect.on=false;redirect.e=nullptr;redirect.blend.Reset();for(auto& c:blendCache){c.to.Reset();c.from=nullptr;}state=State{};for(auto& e:eyes)e=Eye{};tally={};for(auto& p:wholeProbe)p=WholeProbe{};wholeProbeN=0;origProbe=nullptr;for(auto& q:census.q)q.Reset();census.on=census.waiting=false;census.n=0;census.open=-1;detail::g_blackHoleWaiting=false;}
 }
