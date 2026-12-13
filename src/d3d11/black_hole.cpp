@@ -4,6 +4,8 @@
 #include <wrl/client.h>
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
+#include <cstring>
 #include <vector>
 #include <string>
 #include "binding_shadow.h"
@@ -1045,6 +1047,11 @@ bool blackHoleUnlensMatches(){
 }
 void blackHoleUnlensBegin(ID3D11DeviceContext* ctx){unlensBegin(ctx);}
 void blackHoleUnlensEnd(ID3D11DeviceContext* ctx){unlensEnd(ctx);}
+// The game's far draws made after the hole that it should bend like the solar
+// flares (experimental.black_hole_far_draws: vertex shader hashes): drawn into
+// the flare layer and added back through the lens. Up to 8.
+uint64_t farDraws[8]{};int farDrawN=0;
+bool farDraw(uint64_t vs){for(int k=0;k<farDrawN;++k)if(farDraws[k]==vs)return true;return false;}
 void blackHoleConfigure(Config& cfg){
     std::string value=cfg.getString("experimental.black_hole_lens","shadow");
     Mode want=value=="marker"?kMarker:value=="shadow"?kShadow:kOff;
@@ -1059,6 +1066,22 @@ void blackHoleConfigure(Config& cfg){
     if(trace!=traceOn)Log::get().note("black hole: trace %s (experimental.black_hole_trace): %s.",trace?"on":"off",
         trace?"every 5 s, the draws an eye gets after the hole, as role, VS hash, PS low 16 bits, * into the eye, + blended, d depth bound":"no draw list");
     traceOn=trace;
+    {
+        const std::string list=cfg.getString("experimental.black_hole_far_draws","");
+        uint64_t got[8]{};int n=0;
+        for(size_t at=0;at<list.size() && n<8;){
+            const size_t start=list.find_first_of("0123456789abcdefABCDEF",at);
+            if(start==std::string::npos)break;
+            size_t end=list.find_first_not_of("0123456789abcdefABCDEF",start);
+            if(end==std::string::npos)end=list.size();
+            if(end-start==16)got[n++]=std::strtoull(list.substr(start,16).c_str(),nullptr,16);
+            at=end;
+        }
+        if(n!=farDrawN || memcmp(got,farDraws,sizeof got)!=0){
+            memcpy(farDraws,got,sizeof got);farDrawN=n;
+            Log::get().note("black hole: far draws bent like the solar flares (experimental.black_hole_far_draws): %d%s%s.",n,n?", ":"",n?list.c_str():"");
+        }
+    }
     configured=true;mode=want;hlslPath=path;
     detail::g_blackHoleOn=mode!=kOff;
 }
@@ -1143,7 +1166,7 @@ struct Eye {
 };
 Eye eyes[2];
 unsigned eyeNext=0;
-struct { unsigned long long atStars=0,afterStar=0,missed=0,recovers=0,flares=0,flaresOnEye=0,flareRecovers=0,flareNoDepth=0,flareLayered=0,flareAdded=0,flareMissed=0,beforeHole=0; ULONGLONG lastLog=0; bool earlyNoted=false,depthNoted=false,hideNoted=false,dssNoted=false; } tally;
+struct { unsigned long long atStars=0,afterStar=0,missed=0,recovers=0,flares=0,flaresOnEye=0,flareRecovers=0,flareNoDepth=0,flareLayered=0,flareAdded=0,flareMissed=0,farDraws=0,farLayered=0,beforeHole=0; ULONGLONG lastLog=0; bool earlyNoted=false,depthNoted=false,hideNoted=false,dssNoted=false; } tally;
 
 Eye* eyeFor(void* target,bool create){
     if(!target)return nullptr;
@@ -1777,9 +1800,9 @@ void blackHoleEnd(ID3D11DeviceContext* ctx, BlackHoleDrawInstanced draw, uint64_
     const ULONGLONG t=GetTickCount64();
     if(t-tally.lastLog>=60000){
         tally.lastLog=t;
-        Log::get().note("black hole: draws at the starfield %llu, after the companion star %llu, waits that never ended %llu, re-covers after a late star pass %llu; eye waits for %d / %d passes, last frame's passes \"%s\" / \"%s\", depth copy %s / %s; solar flare draws %llu, on an eye target %llu, into the flare layer %llu (layer added back %llu, lost to a frame's end %llu), else covered again over the hole %llu, skipped without a depth buffer %llu; sky cache fills %llu; other far draws before the hole into the whole sky %llu.",
+        Log::get().note("black hole: draws at the starfield %llu, after the companion star %llu, waits that never ended %llu, re-covers after a late star pass %llu; eye waits for %d / %d passes, last frame's passes \"%s\" / \"%s\", depth copy %s / %s; solar flare draws %llu, on an eye target %llu, into the flare layer %llu (layer added back %llu, lost to a frame's end %llu), else covered again over the hole %llu, skipped without a depth buffer %llu; sky cache fills %llu; listed far draws %llu, into the flare layer %llu; other far draws before the hole into the whole sky %llu.",
             tally.atStars,tally.afterStar,tally.missed,tally.recovers,eyes[0].last,eyes[1].last,eyes[0].lastSeq,eyes[1].lastSeq,
-            eyes[0].depth?"held":"none",eyes[1].depth?"held":"none",tally.flares,tally.flaresOnEye,tally.flareLayered,tally.flareAdded,tally.flareMissed,tally.flareRecovers,tally.flareNoDepth,state.cacheFills,tally.beforeHole);
+            eyes[0].depth?"held":"none",eyes[1].depth?"held":"none",tally.flares,tally.flaresOnEye,tally.flareLayered,tally.flareAdded,tally.flareMissed,tally.flareRecovers,tally.flareNoDepth,state.cacheFills,tally.farDraws,tally.farLayered,tally.beforeHole);
     }
     if(cb0 && cb1 && mode==kMarker)probeConstants(ctx,cb0.Get(),cb1.Get(),target);   // the camera registers: a marker check's, not every flight's
 }
@@ -1810,6 +1833,7 @@ struct {
     bool on=false;Eye* e=nullptr;
     ID3D11RenderTargetView* rtv[D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT]{};ID3D11DepthStencilView* dsv=nullptr;
     Ptr<ID3D11BlendState> blend;FLOAT factors[4]{};UINT mask=0;
+    bool listed=false;   // a listed far draw (black_hole_far_draws), not a solar flare
 } redirect;
 // The layer's blend, from the flare's own: its colour blend kept; its alpha
 // made the coverage when the flare blends over (1 - source alpha), else kept
@@ -1873,9 +1897,9 @@ void blackHoleSkyDrawn(ID3D11DeviceContext* ctx,uint64_t frame,BlackHoleReplay r
     if(!e)return;
     drawWhole(ctx,*e,frame,replay,targetRes.Get(),false);
 }
-void blackHoleNoteParticleVs(ID3D11DeviceContext* ctx,uint64_t vs,uint64_t frame){
-    g_particleVs=vs;
-    if(vs!=kSolarFlareVs || mode!=kShadow || !ctx || redirect.on || ctx->GetType()!=D3D11_DEVICE_CONTEXT_IMMEDIATE)return;
+// The draw about to be issued into the flare layer instead of the eye, when it
+// lands in an eye after the hole this frame; redirectEnd puts the eye back.
+void redirectBegin(ID3D11DeviceContext* ctx,uint64_t frame,bool listed){
     ID3D11RenderTargetView* rtv[D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT]{};ID3D11DepthStencilView* dsv=nullptr;
     ctx->OMGetRenderTargets(D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT,rtv,&dsv);
     auto drop=[&]{for(auto*& r:rtv)if(r){r->Release();r=nullptr;}if(dsv){dsv->Release();dsv=nullptr;}};
@@ -1889,12 +1913,23 @@ void blackHoleNoteParticleVs(ID3D11DeviceContext* ctx,uint64_t vs,uint64_t frame
     if(!lb){drop();return;}
     if(e->flareFrame!=frame){const FLOAT zero[4]={0,0,0,0};ctx->ClearRenderTargetView(e->flareRtv.Get(),zero);e->flareFrame=frame;}
     e->flareEyeRtv=rtv[0];e->flareEyeDsv=dsv;
-    redirect.on=true;redirect.e=e;
+    redirect.on=true;redirect.e=e;redirect.listed=listed;
     for(int k=0;k<D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT;++k)redirect.rtv[k]=rtv[k];
     redirect.dsv=dsv;redirect.blend=gb;memcpy(redirect.factors,f,sizeof(f));redirect.mask=m;
     ID3D11RenderTargetView* layer=e->flareRtv.Get();
     ctx->OMSetRenderTargetsAndUnorderedAccessViews(1,&layer,dsv,1,D3D11_KEEP_UNORDERED_ACCESS_VIEWS,nullptr,nullptr);
     ctx->OMSetBlendState(lb,f,m);
+}
+void blackHoleNoteParticleVs(ID3D11DeviceContext* ctx,uint64_t vs,uint64_t frame){
+    g_particleVs=vs;
+    const bool listed=vs!=kSolarFlareVs && farDraw(vs);
+    if((vs!=kSolarFlareVs && !listed) || mode!=kShadow || !ctx || redirect.on || ctx->GetType()!=D3D11_DEVICE_CONTEXT_IMMEDIATE)return;
+    redirectBegin(ctx,frame,listed);
+}
+void blackHoleBeforeDraw(ID3D11DeviceContext* ctx,uint64_t frame){
+    if(!farDrawN || mode!=kShadow || !ctx || redirect.on || ctx->GetType()!=D3D11_DEVICE_CONTEXT_IMMEDIATE)return;
+    if(!farDraw(bindingShaderHash(BindSlot::Vs)))return;
+    redirectBegin(ctx,frame,true);
 }
 // After it: the eye's own targets and blend back; the layer is added back at
 // the next draw seen this frame (the flares come in one run).
@@ -1908,13 +1943,15 @@ bool redirectEnd(ID3D11DeviceContext* ctx){
     for(auto*& r:redirect.rtv)if(r){r->Release();r=nullptr;}
     if(redirect.dsv){redirect.dsv->Release();redirect.dsv=nullptr;}
     redirect.blend.Reset();
-    if(redirect.e){redirect.e->flarePending=true;++tally.flareLayered;}
+    if(redirect.e){redirect.e->flarePending=true;++(redirect.listed?tally.farLayered:tally.flareLayered);}
     redirect.e=nullptr;
     return true;
 }
 // The particle draw is over (vscreen, the billboard fix's End): always paired
 // with the note, so the eye gets its targets back even when no after-draw follows.
 void blackHoleParticleDrawn(ID3D11DeviceContext* ctx){if(ctx)redirectEnd(ctx);}
+// The game's own issue done (vscreen): the eye's targets back if a listed far draw went into the layer.
+void blackHoleDrawIssued(ID3D11DeviceContext* ctx){if(ctx)redirectEnd(ctx);}
 void blackHoleAfterDraw(ID3D11DeviceContext* ctx, BlackHoleDrawInstanced draw, uint64_t frame, BlackHoleReplay replay){
     if(mode!=kShadow || !ctx || !draw){if(ctx)redirectEnd(ctx);justLayered=false;return;}
     redirectEnd(ctx);
@@ -1932,7 +1969,9 @@ void blackHoleAfterDraw(ID3D11DeviceContext* ctx, BlackHoleDrawInstanced draw, u
     const uint64_t noted=g_particleVs;g_particleVs=0;
     const uint64_t vsHash=noted?noted:bindingShaderHash(BindSlot::Vs);
     const char role=noted?0:starRole(vsHash);
-    const bool flare=!role && vsHash==kSolarFlareVs;
+    const bool listed=!role && vsHash!=kSolarFlareVs && farDraw(vsHash);
+    if(listed)++tally.farDraws;
+    const bool flare=!role && (vsHash==kSolarFlareVs || listed);
     if(order.on){
         if(frame!=order.frame)orderFlush("the next frame began");
         else orderNote(vsHash,flare,boundTarget(ctx)==order.target);
@@ -1958,7 +1997,7 @@ void blackHoleAfterDraw(ID3D11DeviceContext* ctx, BlackHoleDrawInstanced draw, u
     const bool haveDsv=dsv!=nullptr;if(dsv)dsv->Release();
     Ptr<ID3D11Resource> targetRes;void* target=nullptr;
     if(rtv){rtv->GetResource(&targetRes);target=targetRes.Get();rtv->Release();}
-    if(flare)++tally.flares;
+    if(flare && !listed)++tally.flares;
     Eye* e=eyeFor(target,false);
     if(!e)return;
     if(mode==kMarker && flare && !order.on && e->frame==frame && GetTickCount64()-order.last>=30000){
@@ -1969,7 +2008,7 @@ void blackHoleAfterDraw(ID3D11DeviceContext* ctx, BlackHoleDrawInstanced draw, u
     if(flare){
         // A flare over the hole this frame: the kept cover copied back where
         // it hides the sky, behind anything nearer in the game's depth buffer.
-        ++tally.flaresOnEye;
+        if(!listed)++tally.flaresOnEye;
         if(e->frame!=frame || !e->drawn || !e->copied || !e->hideValid)return;
         if(!haveDsv || !e->dssTests){++tally.flareNoDepth;return;}
         issue(ctx,draw,e,kRecover);++tally.flareRecovers;

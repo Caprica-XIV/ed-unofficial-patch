@@ -4982,8 +4982,11 @@ void forwardWithVerdict(ID3D11DeviceContext* self, DrawVerdict v, const DrawCall
     // restore. A false Begin leaves the game's state as it was: the draw goes into the layer as the plain lines the game drew,
     // counted by the module.
     const bool barsBound = layered && barsDecided && supercruiseBarsBegin(self, count);
+    const bool bhWaits = owner && blackHoleWaiting();
+    if (bhWaits) blackHoleBeforeDraw(self, g_state->frameNo);   // a listed far draw into the black hole's flare layer (black_hole.h)
     const bool originalIssued=observedDraw(alteredClass == AlteredDrawClass::Verdict
                                                ? AlteredDraw(alteredClass, alteredFixOf(v)) : AlteredDraw(alteredClass));
+    if (bhWaits) blackHoleDrawIssued(self);
     if (layered && originalIssued && normalDustFamily && kind == 'N')
         vScreenReissueNormalSpaceDust(self, count, instances, static_cast<uint32_t>(args.base), args.startInstance);
     if (orbitScaled) orbitalWidthEnd(self);   // the game's vertex shader and its slot 13 back, before anything else looks

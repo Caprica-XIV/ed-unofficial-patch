@@ -71,6 +71,11 @@ void blackHoleSkyDrawn(ID3D11DeviceContext*, uint64_t frame, BlackHoleReplay rep
 void blackHoleNoteParticleVs(ID3D11DeviceContext* ctx, uint64_t vs, uint64_t frame);
 // The billboard fix's End for that draw: the eye's targets back if the flare went into the layer.
 void blackHoleParticleDrawn(ID3D11DeviceContext* ctx);
+// Round the game's own issue of a draw while the black hole waits (vscreen): a far draw listed in
+// experimental.black_hole_far_draws that lands in an eye after the hole goes into the flare layer, like
+// the solar flares, and the eye's targets come back once it is issued.
+void blackHoleBeforeDraw(ID3D11DeviceContext* ctx, uint64_t frame);
+void blackHoleDrawIssued(ID3D11DeviceContext* ctx);
 // The game's own lens switched off in its sky layers' draws (eye targets,
 // shadow mode), so the bent sky lenses an unbent sky. Asked per eye draw.
 bool blackHoleUnlensMatches();
