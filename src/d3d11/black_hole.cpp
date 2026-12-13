@@ -1107,6 +1107,8 @@ struct Eye {
     bool skyFailed=false;
     // The eye's own depth buffer just before our draw (PS t6): what is near, the cockpit included.
     Ptr<ID3D11Texture2D> zc;Ptr<ID3D11ShaderResourceView> zcSrv,zsSrv;bool zcFailed=false;   // zsSrv: its stencil (PS t7), when it has one
+    Ptr<ID3D11DepthStencilView> zcDsv;    // the copy as a read-only depth view: what the draw after the star is tested against
+    uint64_t zcPreFrame=~0ull;            // the frame the copy was taken at the starfield, before the star passes wrote their depth
     // What hides the sky (ps_mrt's second target): copied back over a later far pass (ps_recover).
     Ptr<ID3D11Texture2D> hide;Ptr<ID3D11RenderTargetView> hideRtv;Ptr<ID3D11ShaderResourceView> hideSrv;
     bool hideFailed=false,hideValid=false;   // hideValid: written by this frame's draw
@@ -1269,6 +1271,14 @@ bool copyEyeDepth(ID3D11DeviceContext* ctx,Eye& e){
         DXGI_FORMAT sv=td.Format==DXGI_FORMAT_R32G8X24_TYPELESS?DXGI_FORMAT_X32_TYPELESS_G8X24_UINT:td.Format==DXGI_FORMAT_R24G8_TYPELESS?DXGI_FORMAT_X24_TYPELESS_G8_UINT:DXGI_FORMAT_UNKNOWN;
         e.zsSrv.Reset();
         if(sv!=DXGI_FORMAT_UNKNOWN){D3D11_SHADER_RESOURCE_VIEW_DESC ss=sd;ss.Format=sv;if(FAILED(dev->CreateShaderResourceView(e.zc.Get(),&ss,&e.zsSrv)))e.zsSrv.Reset();}
+        // Read-only, so it is bound while the shader reads the same copy at t6/t7.
+        e.zcDsv.Reset();
+        const DXGI_FORMAT dv=td.Format==DXGI_FORMAT_R32G8X24_TYPELESS?DXGI_FORMAT_D32_FLOAT_S8X24_UINT:td.Format==DXGI_FORMAT_R24G8_TYPELESS?DXGI_FORMAT_D24_UNORM_S8_UINT:
+                             td.Format==DXGI_FORMAT_R32_TYPELESS?DXGI_FORMAT_D32_FLOAT:DXGI_FORMAT_D16_UNORM;
+        D3D11_DEPTH_STENCIL_VIEW_DESC dd{};dd.Format=dv;dd.ViewDimension=D3D11_DSV_DIMENSION_TEXTURE2D;
+        dd.Flags=D3D11_DSV_READ_ONLY_DEPTH|(sv!=DXGI_FORMAT_UNKNOWN?D3D11_DSV_READ_ONLY_STENCIL:0);
+        if(FAILED(dev->CreateDepthStencilView(e.zc.Get(),&dd,&e.zcDsv))){e.zcDsv.Reset();
+            Log::get().note("black hole: no read-only depth view of the eye's depth copy; the draw after the star is tested against the game's depth, so a star pass that writes depth (a neutron star close by) can show over the hole.");}
         Log::get().note("black hole: the eye's depth buffer is copied before each draw (%ux%u, format %u, stencil %s): a bent ray whose light comes from behind the cockpit, a ship or a station reads the sky cache instead.",
             td.Width,td.Height,unsigned(td.Format),e.zsSrv?"read too":"none");
     }
@@ -1614,7 +1624,8 @@ void issue(ID3D11DeviceContext* ctx,BlackHoleDrawInstanced draw,Eye* e,Pass pass
         ctx->OMGetRenderTargets(D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT,grtv,&gdsv);
         const FLOAT zero[4]={0,0,0,0};ctx->ClearRenderTargetView(e->hideRtv.Get(),zero);ctx->ClearRenderTargetView(e->lensRtv.Get(),zero);
         ID3D11RenderTargetView* three[3]={grtv[0],e->hideRtv.Get(),e->lensRtv.Get()};
-        ctx->OMSetRenderTargetsAndUnorderedAccessViews(3,three,gdsv,3,D3D11_KEEP_UNORDERED_ACCESS_VIEWS,nullptr,nullptr);
+        const bool preDsv=pass==kAfterStar && e->zcPreFrame==e->frame && e->zcDsv;
+        ctx->OMSetRenderTargetsAndUnorderedAccessViews(3,three,preDsv?e->zcDsv.Get():gdsv,3,D3D11_KEEP_UNORDERED_ACCESS_VIEWS,nullptr,nullptr);
     }
     Ptr<ID3D11VertexShader> vs;ID3D11ClassInstance* vsc[256]{};UINT vsn=256;ctx->VSGetShader(&vs,vsc,&vsn);
     Ptr<ID3D11PixelShader> ps;ID3D11ClassInstance* psc[256]{};UINT psn=256;ctx->PSGetShader(&ps,psc,&psn);
@@ -1636,7 +1647,8 @@ void issue(ID3D11DeviceContext* ctx,BlackHoleDrawInstanced draw,Eye* e,Pass pass
     // is near), then read by the draw where the eye's copy lacks the sky.
     ID3D11ShaderResourceView* gcache=nullptr;ID3D11ShaderResourceView* gz=nullptr;
     // The eye's depth buffer, copied now: what is near where a bent ray comes from (PS t6).
-    const bool withZ=withSky && copyEyeDepth(ctx,*e);
+    const bool pre=pass==kAfterStar && e && e->zcPreFrame==e->frame && e->zcDsv;   // the copy taken at the starfield: kept, not taken again
+    const bool withZ=withSky && (pre || copyEyeDepth(ctx,*e));
     ID3D11ShaderResourceView* gzs=nullptr;
     // The whole sky, when this eye's sky layers were drawn into it this frame (PS t8).
     ID3D11ShaderResourceView* gwhole=nullptr;
@@ -1764,7 +1776,13 @@ void blackHoleEnd(ID3D11DeviceContext* ctx, BlackHoleDrawInstanced draw, uint64_
                     e->dss?(dd.DepthEnable?"tested":"not tested"):"the default",unsigned(dd.DepthFunc),dd.DepthWriteMask?"on":"off",
                     e->dssTests?"is tested against the game's depth buffer, so nearer things stay in front":"would not be tested, so the star's flares are left as drawn");}
         }
-        if(e->last>0 && e->copied){e->pending=true;now=false;}
+        if(e->last>0 && e->copied){
+            e->pending=true;now=false;
+            // The depth before the star passes: the draw after them is tested
+            // against it, so a pass that writes depth (a neutron star's surface
+            // close by) does not keep its pixels in front of the hole.
+            if(copyEyeDepth(ctx,*e))e->zcPreFrame=frame;
+        }
         detail::g_blackHoleWaiting=true;
     }
     if(now){issue(ctx,draw,e,kPlain);++tally.atStars;if(e)e->drawn=true;
