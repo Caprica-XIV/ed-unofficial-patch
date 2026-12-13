@@ -118,7 +118,10 @@ cbuffer CB1 : register(b1) { float4 cb1[280]; };
 // bhJet: x the polar jets' brightness, y the corona's (already eased for supercruise).
 // bhDonor: x the feeding star's surface temperature (K; 0: none), y how much
 // of the outer disk takes its colour (experimental.black_hole_donor_tint).
-cbuffer BHP : register(b3) { float4 bhDisk; float4 bhLook; float4 bhJet; float4 bhDonor; };
+// bhAxis: xyz the disk's axis, one of its own for each hole (sky-fixed star
+// layer space; zero: BH_DISK_NORMAL), w the gas's pace (the clock's scale,
+// from the mass; 0: 1).
+cbuffer BHP : register(b3) { float4 bhDisk; float4 bhLook; float4 bhJet; float4 bhDonor; float4 bhAxis; };
 #ifndef BH_JET
 #define BH_JET 0.5
 #endif
@@ -137,6 +140,8 @@ cbuffer BHP : register(b3) { float4 bhDisk; float4 bhLook; float4 bhJet; float4 
 #define DISK_OUT (BH_LIVE ? bhDisk.z : BH_DISK_OUT)
 #define DISK_HUE (BH_LIVE ? bhDisk.w : 1.0)
 #define HALO_GAIN (BH_LIVE ? bhLook.x : BH_HALO)
+// The gas's clock (s): the time scaled to the hole's mass (a heavier hole turns slower).
+#define BH_CLOCK (bhLook.z * (BH_LIVE && bhAxis.w > 0.0 ? bhAxis.w : 1.0))
 #ifdef BH_DEPTH
 // The companion star's copy of the eye's linear depth (metres; the sky is far
 // past the star). Bound when the draw follows the star's passes.
@@ -284,7 +289,7 @@ V vs_main(uint id : SV_VertexID, uint inst : SV_InstanceID) {
     o.d = d;
     o.eu = u;
     o.ev = v;
-    float3 nl = normalize(BH_DISK_NORMAL);
+    float3 nl = (BH_LIVE && dot(bhAxis.xyz, bhAxis.xyz) > 0.25) ? normalize(bhAxis.xyz) : normalize(BH_DISK_NORMAL);
     float3 bl = normalize(cross(nl, abs(nl.x) < 0.9 ? float3(1, 0, 0) : float3(0, 0, 1)));
     o.n = normalize(lensToView(nl));
     o.b1 = normalize(lensToView(bl));
@@ -309,15 +314,15 @@ float3 blackbody(float T) {
 }
 // The gas's pattern at (r, az), turning at the Kepler rate: the inner edge of
 // a non-spinning hole's disk (3 rs) once every 4 s, a spinning one's closer
-// edge faster. Two copies, restarted in turn and crossfaded, so the shear
+)HLSL"
+R"HLSL(// edge faster. Two copies, restarted in turn and crossfaded, so the shear
 // never winds the pattern up past a few turns.
 float diskPattern(float lr, float az, float r, float time) {
     float w = 1.5707963 * pow(abs(3.0 / r), 1.5);            // rad/s
     float cyc = frac(time / 12.0);
     float a0 = az - w * cyc * 12.0, a1 = az - w * frac(cyc + 0.5) * 12.0 + 1.7;
     float p0 = 0.10 * sin(38.0 * lr + 2.0 * a0) + 0.08 * sin(97.0 * lr - 3.0 * a0);
-)HLSL"
-R"HLSL(    float p1 = 0.10 * sin(38.0 * lr + 2.0 * a1) + 0.08 * sin(97.0 * lr - 3.0 * a1);
+    float p1 = 0.10 * sin(38.0 * lr + 2.0 * a1) + 0.08 * sin(97.0 * lr - 3.0 * a1);
     float w0 = 1.0 - abs(2.0 * cyc - 1.0);              // copy 0 restarts at cyc 0, copy 1 at 0.5: each unseen then
     return 0.82 + p0 * w0 + p1 * (1.0 - w0);
 }
@@ -387,7 +392,7 @@ void traceRay(V i, float3 dir, float psi, inout float3 col, inout float trans, o
                 float px_ = dot(pd, i.b1), py_ = dot(pd, b2);
                 float q = max(px_ * px_ + py_ * py_, 1e-6);
                 float sk, ck;
-                sincos(0.45 * rho - 0.8 * bhLook.z, sk, ck);
+                sincos(0.45 * rho - 0.8 * BH_CLOCK, sk, ck);
                 float arms = 0.7 + 0.3 * (((px_ * px_ - py_ * py_) * ck + 2.0 * px_ * py_ * sk) / q);
                 float ds = 5.0 * h * sqrt(du * du + u * u) / (u * u);   // path length, rs
                 float em = cg * dens * arms * (1.0 - u) * ds;
@@ -421,10 +426,10 @@ void traceRay(V i, float3 dir, float psi, inout float3 col, inout float trans, o
                 float F = max((1.0 - rsqrt(x)) / (x * x * x), 0.0) / 0.0567;   // thin-disk flux, peak 1
                 float lr = log(r);
                 float az = atan2(dot(er, b2), dot(er, i.b1));
-                float tex = diskPattern(lr, az, r, bhLook.z);
+                float tex = diskPattern(lr, az, r, BH_CLOCK);
                 // A hot spot riding the orbit just outside the inner edge, as the flares seen at Sagittarius A*.
                 float rh = DISK_IN * 1.4;
-                float dA = az - 1.5707963 * pow(abs(3.0 / rh), 1.5) * bhLook.z;
+                float dA = az - 1.5707963 * pow(abs(3.0 / rh), 1.5) * BH_CLOCK;
                 dA = dA - 6.2831853 * floor(dA / 6.2831853 + 0.5);
                 tex *= 1.0 + 1.5 * exp(-dA * dA / 0.12) * exp(-((r - rh) * (r - rh)) / (0.09 * rh * rh));
                 float fade = smoothstep(DISK_OUT, DISK_OUT * 0.6, r) * smoothstep(DISK_IN, DISK_IN * 1.06, r);
@@ -484,7 +489,7 @@ float3 jetLight(V i, float3 dir, float ang, out float behind) {
     float dop = 1.0 / (1.6666667 * (1.0 - 0.8 * cosv));   // 0.33 .. 3
     // A gentle shimmer running outward, two incommensurate waves so it never
     // reads as rings, and dying out with distance.
-    float zr = z - 5.0 * bhLook.z;
+    float zr = z - 5.0 * BH_CLOCK;
     float knots = 1.0 + 0.12 * exp(-z / 15.0) * (sin(0.7 * zr) * sin(1.73 * zr + 1.3));
     float rim = 1.0 - smoothstep(i.outer * 0.85, i.outer, ang);
     float I = 2.2 * J * prof * knots * dop * dop * exp(-0.5 * dot(q, q) / (wd * wd)) * min(rsqrt(den), 4.0) * rim;
@@ -516,15 +521,15 @@ float4 ps_main(V i) : SV_Target {
 #else
     float a = i.edge;
     float px = max(fwidth(ang), 1e-6);                  // one pixel, in radians
-#if BH_COPY_VIEW > 0 && !defined(BH_OCCLUDE)
+)HLSL"
+R"HLSL(#if BH_COPY_VIEW > 0 && !defined(BH_OCCLUDE)
     // Diagnostic: in two phases out of three, nothing is bent; the draw
     // shows the copy of the eye's picture, with what tells a
     // pixel near added over it: blue the eye's depth copy, yellow the star's
     // depth copy (t0), red the star's stencil test. A dark cut-out with no
     // colour over it is one the bent sky reads as sky.
     // Three phases of BH_COPY_VIEW seconds: normal, the copy at the pixel, the
-)HLSL"
-R"HLSL(    // copy BH_COPY_SHIFT pixels lower (what lies behind the top of the
+    // copy BH_COPY_SHIFT pixels lower (what lies behind the top of the
     // dashboard, which the game draws after us, shown in the sky above it).
     // Cyan: the star's depth copy holds something nearer than BH_COPY_FAR yet
     // past BH_SCENE_NEAR; magenta: the eye's depth is above zero yet under
@@ -736,7 +741,8 @@ float4 ps_cache(VC i) : SV_Target {
     if (any(uv < 0.002) || any(uv > 0.998)) discard;
     if (haveWhole()) return float4(wholeSky.SampleLevel(skySampler, uv, 0), 1.0);
     // Nothing near within two pixels: the edges of the cockpit blend its
-    // colour into sky pixels the depth calls far.
+)HLSL"
+R"HLSL(    // colour into sky pixels the depth calls far.
     uint dw, dh;
     skyCopy.GetDimensions(dw, dh);
     int2 q = int2(uv * float2(dw - 1, dh - 1));
@@ -1317,8 +1323,8 @@ void updateLook(ID3D11DeviceContext* ctx){
     const BlackHoleLook& k=blackHoleLookTick();
     if(!state.look){
         Ptr<ID3D11Device> dev;ctx->GetDevice(&dev);if(!dev)return;
-        D3D11_BUFFER_DESC bd{};bd.ByteWidth=64;bd.Usage=D3D11_USAGE_DEFAULT;bd.BindFlags=D3D11_BIND_CONSTANT_BUFFER;
-        const float zero[16]{};D3D11_SUBRESOURCE_DATA init{zero,0,0};
+        D3D11_BUFFER_DESC bd{};bd.ByteWidth=80;bd.Usage=D3D11_USAGE_DEFAULT;bd.BindFlags=D3D11_BIND_CONSTANT_BUFFER;
+        const float zero[20]{};D3D11_SUBRESOURCE_DATA init{zero,0,0};
         if(FAILED(dev->CreateBuffer(&bd,&init,&state.look)))return;
         state.lookRevision=0;
     }
@@ -1326,8 +1332,9 @@ void updateLook(ID3D11DeviceContext* ctx){
     state.lookRevision=k.revision;
     static const ULONGLONG start=GetTickCount64();
     const float seconds=float((GetTickCount64()-start)%3600000ull)/1000.0f;
-    const float v[16]={k.gain,k.rin,k.rout,k.hue,k.halo,k.tIn,seconds,k.valid?1.0f:0.0f,k.jet,k.corona*k.fog,starStencil.packed,starStencil.enabled,
-                       k.valid?k.donorT:0.0f,k.donorTint,0.0f,0.0f};
+    const float v[20]={k.gain,k.rin,k.rout,k.hue,k.halo,k.tIn,seconds,k.valid?1.0f:0.0f,k.jet,k.corona*k.fog,starStencil.packed,starStencil.enabled,
+                       k.valid?k.donorT:0.0f,k.donorTint,0.0f,0.0f,
+                       k.axis[0],k.axis[1],k.axis[2],k.valid?k.clock:0.0f};
     ctx->UpdateSubresource(state.look.Get(),0,nullptr,v,0,0);
 }
 // The sky cache: a cube of 1024 texels a face, half floats, alpha 1 where an

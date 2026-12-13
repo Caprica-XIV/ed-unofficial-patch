@@ -81,6 +81,16 @@ double surfaceOf(const Body& s) {
     }
 }
 
+// The disk's axis, one of its own for each hole and the same at every visit:
+// a direction spread evenly over the sphere, drawn from the hole's name.
+void axisOf(const std::string& name, float out[3]) {
+    uint64_t h = 1469598103934665603ull;   // FNV-1a
+    for (unsigned char c : name) { h ^= c; h *= 1099511628211ull; }
+    const double u1 = double(h >> 40) / double(1ull << 24), u2 = double((h >> 16) & 0xFFFFFFull) / double(1ull << 24);
+    const double z = 2.0 * u1 - 1.0, s = std::sqrt(std::max(0.0, 1.0 - z * z)), ph = 6.283185307 * u2;
+    out[0] = float(s * std::cos(ph)); out[1] = float(z); out[2] = float(s * std::sin(ph));
+}
+
 // Eggleton (1983): the Roche lobe's radius over the separation, q = the
 // star's mass over the hole's.
 double rocheFraction(double q) {
@@ -160,6 +170,15 @@ Derived derive(const Body& h, const std::vector<Body>& stars, double spinGiven, 
     // The outer disk, lit by the feeding star and made of its gas, takes that
     // star's colour (the inner disk, millions of kelvin, stays blue-white).
     k.donorT = feeder ? float(surfaceOf(*feeder)) : 0.0f;
+    // The gas's pace. Its orbits are the same for every hole measured in its
+    // radius, so a turn takes a time in proportion to the mass: milliseconds
+    // for a stellar hole (a blur), half an hour at Sagittarius A*. Compressed
+    // to the fourth root, so the order holds and both stay watchable: the
+    // inner edge of a 10-sun hole turns once in 4 s, the game's Sagittarius A*
+    // in a minute, M87* in ten.
+    const double turn = std::min(4.0 * std::pow(std::max(h.mass, 0.1) / 10.0, 0.25), 600.0);
+    k.clock = float(4.0 / turn);
+    axisOf(h.name, k.axis);
     // The jets: the spin's energy drawn out by the disk's magnetic field
     // (Blandford-Znajek), so the spin squared, plus a floor for the disk's own
     // wind-driven outflow; and only while fed. A stellar hole launches them
@@ -171,16 +190,17 @@ Derived derive(const Body& h, const std::vector<Body>& stars, double spinGiven, 
     // The corona: hot, thin gas over the disk. A giant hole's quiet flow is
     // nearly all of it; a fed stellar one shows a glow over its disk.
     k.corona = float(super ? 0.5 : (level > 0.05 ? 0.15 + 0.25 * level : 0.03));
-    char buf[760];
+    char buf[860];
     std::snprintf(buf, sizeof(buf),
         "%s: %s, %.4g suns, spin a* %.3f (innermost orbit %.2f rs); feeding %s%s%s%s, separation %.0f light-seconds, "
         "Roche lobe filled %.0f%%%s, its surface %.0f K; accretion %.2g of Eddington, inner edge %.0f K; disk gain %.2f, %.2f to %.1f rs, halo %.3f, "
-        "jets %.2f, corona %.2f",
+        "jets %.2f, corona %.2f; inner edge turns in %.1f s, axis (%.2f, %.2f, %.2f)",
         source, h.name.c_str(), h.mass, a, rin,
         feeder ? feeder->name.c_str() : "nothing (no star shares its orbit)",
         feeder ? " (" : "", feeder ? feeder->type.c_str() : "", feeder ? ")" : "",
         bestSep / kLs, bestFill * 100.0, overflow ? ", overflowing" : (feeder ? ", wind-fed" : ""), double(k.donorT),
-        edd, double(k.tIn), k.gain, k.rin, k.rout, k.halo, k.jet, k.corona);
+        edd, double(k.tIn), k.gain, k.rin, k.rout, k.halo, k.jet, k.corona, 4.0 / double(k.clock),
+        double(k.axis[0]), double(k.axis[1]), double(k.axis[2]));
     d.text = buf;
     return d;
 }
