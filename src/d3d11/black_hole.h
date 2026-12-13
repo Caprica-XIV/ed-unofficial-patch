@@ -52,7 +52,13 @@ void blackHoleEnd(ID3D11DeviceContext*, BlackHoleDrawInstanced draw, uint64_t fr
 // with copies of the starfield's constants and depth state.
 namespace detail { extern bool g_blackHoleWaiting; }
 inline bool blackHoleWaiting() { return detail::g_blackHoleWaiting; }
-void blackHoleAfterDraw(ID3D11DeviceContext*, BlackHoleDrawInstanced draw, uint64_t frame);
+// Issues the draw just offered once more, with the game's own arguments and
+// whatever state is bound at the call (vscreen.cpp's pureDrawReissue).
+using BlackHoleReplay = void (*)(ID3D11DeviceContext*);
+// `replay` repeats the star's surface pass into a layer of the black hole's
+// own, without the star's cut-out for nearer things: the star a bent ray sees
+// behind a ship or the cockpit.
+void blackHoleAfterDraw(ID3D11DeviceContext*, BlackHoleDrawInstanced draw, uint64_t frame, BlackHoleReplay replay);
 // The game's vertex shader of a particle billboard draw, noted before the billboard fix swaps in its own: the next
 // blackHoleAfterDraw tells the star's solar flares by it, and a flare over a hole this frame is drawn into a layer of
 // its own, added back through the lens once the flares' run is over.

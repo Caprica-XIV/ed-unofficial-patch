@@ -4199,6 +4199,16 @@ __declspec(noinline) void pureDrawReissue(ReissueCaller who, ID3D11DeviceContext
     }
 }
 
+// The draw just offered to the black hole (blackHoleAfterDraw, on the owner context only, which issues it again at
+// most once before returning): its arguments, for the replay below. A star pass repeated is the star_glow re-issue's
+// kind of work, so it is counted under that caller.
+struct BlackHoleOffered { char kind = 0; UINT count = 0, instances = 0; DrawArgs args{}; };
+static BlackHoleOffered g_blackHoleOffered;
+static void blackHoleReplayOffered(ID3D11DeviceContext* self) {
+    const BlackHoleOffered& o = g_blackHoleOffered;
+    if (o.kind) pureDrawReissue(ReissueCaller::StarGlow, self, o.kind, o.count, o.instances, o.args);
+}
+
 // visual.star_glow in the headset (vr_star_glow.h). Right after the game's own issue of a draw on the owner context, with everything the draw ran with still
 // bound, the module puts the game's view of H back at t0 (when the draw was the first level reading H'), classifies the draw, and for a star pass it lets
 // through binds the pass's layer; the draw is then issued once more here, with the game's own arguments and state (the planet re-issue's shape), and the
@@ -4987,7 +4997,10 @@ void forwardWithVerdict(ID3D11DeviceContext* self, DrawVerdict v, const DrawCall
     if (markerFixed) nativeOnFootMarkerFixEnd(self);   // F47: the game's b0 back, after every issue of the draw
     // The black hole waits for the companion star's passes (black_hole.h): each is offered after the game's own issue, its
     // state back. One relaxed load while the black hole is off.
-    if (originalIssued && blackHoleWaiting()) blackHoleAfterDraw(self, g_state->realDrawInstanced, g_state->frameNo);
+    if (originalIssued && blackHoleWaiting()) {
+        g_blackHoleOffered = {kind, count, instances, args};
+        blackHoleAfterDraw(self, g_state->realDrawInstanced, g_state->frameNo, &blackHoleReplayOffered);
+    }
     // the crisp-HUD half of fix.ui_quality: the game's tonemap draw, admitted in the eye-draw branch
     // while the HDR HUD layer holds this frame's HUD draws, is issued once
     // more with the layer as its HDR source -- tonemapping the HUD into the
