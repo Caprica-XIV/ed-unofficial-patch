@@ -940,12 +940,12 @@ static void mathCases() {
         uint32_t sig;
     };
     const Pair pairs[11] = {
-        {0x1989E6D3B405FDE0ull, 0xEAB8A1C95A13FFBEull, "1989E6D3", 0},         {0x0465548F9DE478A3ull, 0x59A23EE4E4F29063ull, "2CECEC30", 1},
-        {0xDF3503CD07F9B10Cull, 0x8C08EB252B0F6095ull, "DF3503CD", 2},         {0x44DDCDEBAEA137D8ull, 0x1DDFB30B70E72A50ull, "44DDCDEB", 3},
-        {0x9B34C331902DC1EDull, 0x3B3433E4FEBBC37Bull, "9B34C331", 4},         {0x9611A454527F7FEBull, 0x1E1C49DC51C0E509ull, "9611A454", 5},
-        {0xB932058F26B76691ull, 0x65861AC394D51526ull, "B932058F", 6},         {0x8F0406C30FE7F2DCull, 0xF98A4172A82672DDull, "5559BD94.EA02FAC2", 7},
+        {0x85CA0AD783DA26B9ull, 0x4BFF67D4B566EE0Cull, "1989E6D3", 0},         {0x0465548F9DE478A3ull, 0x59A23EE4E4F29063ull, "2CECEC30", 1},
+        {0xDF3503CD07F9B10Cull, 0x8C08EB252B0F6095ull, "DF3503CD", 2},         {0x363A5DBB96D238A9ull, 0x1DDFB30B70E72A50ull, "44DDCDEB", 3},
+        {0x8D82BA2B60F10B95ull, 0x1DDF92CA04191F82ull, "9B34C331", 4},         {0x9611A454527F7FEBull, 0x17CAE5374E4920D6ull, "9611A454", 5},
+        {0xB932058F26B76691ull, 0xC35DCD932351F64Full, "B932058F", 6},         {0x8F0406C30FE7F2DCull, 0xF98A4172A82672DDull, "5559BD94.EA02FAC2", 7},
         {0x8F0406C30FE7F2DCull, 0xE6E29EE4A860F7BEull, "5559BD94.E95634B0", 7},
-        {0x9A80F437CC6C9D3Cull, 0xA2965EC2931A39C8ull, "81216C77.A2965EC2", 9},  {0x9A80F437CC6C9D3Cull, 0xB4786E0A0B199285ull, "81216C77.B4786E0A", 9},
+        {0x9A80F437CC6C9D3Cull, 0x2A24AB58F7A95816ull, "81216C77.A2965EC2", 9},  {0x9A80F437CC6C9D3Cull, 0xB4786E0A0B199285ull, "81216C77.B4786E0A", 9},
     };
     bool pairsOk = true, crossOk = true;
     for (uint32_t i = 0; i < 11; ++i) {
@@ -979,7 +979,7 @@ static void mathCases() {
             radar += g == st::Group::kRadar ? 1 : 0;
             ok = ok && ((i < 2 || i >= 9) == (g == st::Group::kPanels)) && !std::strcmp(st::kFamilies[i].name, pairs[i].name);
         }
-        ok = ok && panels == 4 && radar == 7 && st::kGroupCount == 2 && st::kFamilies[0].vs == 0x1989E6D3B405FDE0ull && st::kFamilies[1].vs == 0x0465548F9DE478A3ull &&
+        ok = ok && panels == 4 && radar == 7 && st::kGroupCount == 2 && st::kFamilies[0].vs == 0x85CA0AD783DA26B9ull && st::kFamilies[1].vs == 0x0465548F9DE478A3ull &&
              st::kFamilies[9].vs == 0x9A80F437CC6C9D3Cull && st::kFamilies[10].vs == 0x9A80F437CC6C9D3Cull;
         check(ok, "every family has a group: 1989E6D3, 2CECEC30 and the two 81216C77 pairs are the panels, the other seven (DF3503CD, 44DDCDEB, 9B34C331, 9611A454, B932058F and the sphere's two) the radar");
     }

@@ -18,10 +18,10 @@ constexpr uint64_t kReplacedPsHash = 0x17D38FAC3280DC85ull;
 constexpr uint64_t kCanopyVsHash = 0x9B5E70DC18A70C28ull;
 
 // The ice and condensation pixel shaders at quality 3, over which the legacy dirt is drawn as an overlay (their bindings were checked against the intact shader's:
-// docs\cockpit-glass-legacy-port.md section 11). The quality 0-2 variants (F90EA0D834A8B44E, 4BF640EED290C885, 3B4EDBBAF1BA87BF, 2A4B54153FBF97EE) bind other slot layouts
-// and stay as the game draws them. The vertex shaders are the ice one 63C6E375A08C78AA and the condensation one 3245BAA85513D01B.
-constexpr uint64_t kIcePsQ3Hash = 0x7F770D61DEA7CD30ull;
-constexpr uint64_t kCondensationPsQ3Hash = 0x42747CC92CF844C4ull;
+// docs\cockpit-glass-legacy-port.md section 11). The quality 0-2 variants (D05331492B9D936E, 909BA27B6AED88F2, 07F627073915726F, 2C7B8241A33972D4) bind other slot layouts
+// and stay as the game draws them. The vertex shaders are the ice one CCBB3121C0FB009E and the condensation one 471CBAD0CA230874.
+constexpr uint64_t kIcePsQ3Hash = 0x54C6487721F96748ull;
+constexpr uint64_t kCondensationPsQ3Hash = 0x8BF3105E514BC612ull;
 enum class Overlay : int8_t { None = -1, Ice = 0, Condensation = 1 };
 inline Overlay overlayFor(uint64_t psHash) {
     if (psHash == kIcePsQ3Hash) return Overlay::Ice;

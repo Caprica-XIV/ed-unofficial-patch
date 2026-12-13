@@ -1695,7 +1695,7 @@ inline void selfMarkingCase(const Harness& h, const std::vector<BYTE>& vsBytes) 
     g.writeScene(g.sceneA.Get(), g.rows[0]);
     g.pass(0);
     g.setVs(vs4361.Get(), 0x6879A569958A0AB7ull);
-    g.setPs(psSeam.Get(), 0xBCF75CEA37060EAEull);
+    g.setPs(psSeam.Get(), 0xD04BB7D212805D01ull);
     bindWithG6();
     g.draw();
     g.draw();   // a second seam draw of the eye-frame must not re-latch or double-count
@@ -1713,7 +1713,7 @@ inline void selfMarkingCase(const Harness& h, const std::vector<BYTE>& vsBytes) 
     g.writeScene(g.sceneA.Get(), g.rows[0]);
     g.pass(0);
     g.setVs(vs4361.Get(), 0x6879A569958A0AB7ull);
-    g.setPs(psSeam.Get(), 0xBCF75CEA37060EAEull);
+    g.setPs(psSeam.Get(), 0xD04BB7D212805D01ull);
     {
         ID3D11RenderTargetView* r[8] = {g.sourceRtv[0].Get(), nullptr, nullptr, nullptr, nullptr, nullptr,
                                         g6Rtv.Get(), nullptr};
@@ -1738,7 +1738,7 @@ inline void selfMarkingCase(const Harness& h, const std::vector<BYTE>& vsBytes) 
     g.writeScene(g.sceneA.Get(), g.rows[0]);
     g.pass(0);
     g.setVs(vs4361.Get(), 0x6879A569958A0AB7ull);
-    g.setPs(psSeam.Get(), 0xBCF75CEA37060EAEull);
+    g.setPs(psSeam.Get(), 0xD04BB7D212805D01ull);
     {
         D3D11_TEXTURE2D_DESC td{};
         td.Width = kW; td.Height = kH; td.MipLevels = td.ArraySize = td.SampleDesc.Count = 1;
@@ -1766,7 +1766,7 @@ inline void selfMarkingCase(const Harness& h, const std::vector<BYTE>& vsBytes) 
     g.writeScene(g.sceneA.Get(), g.rows[0]);
     g.pass(0);
     g.setVs(vs4361.Get(), 0x6879A569958A0AB7ull);
-    lifecycle_fake::g_objectHash[psSeam.Get()] = 0xBCF75CEA37060EAEull;
+    lifecycle_fake::g_objectHash[psSeam.Get()] = 0xD04BB7D212805D01ull;
     bindWithG6();
     h.context->PSSetShader(psSeam.Get(), nullptr, 0);   // live only: the shadow never sees it
     edvr::engine_velocity_detail::psShadowProbe(h.context);   // the sampled probe, called deterministically here
@@ -1796,7 +1796,7 @@ inline void selfMarkingCase(const Harness& h, const std::vector<BYTE>& vsBytes) 
     g.writeScene(g.sceneA.Get(), g.rows[0]);
     g.pass(0);
     g.setVs(vs4361.Get(), 0x6879A569958A0AB7ull);
-    g.setPs(psSeam.Get(), 0xBCF75CEA37060EAEull);
+    g.setPs(psSeam.Get(), 0xD04BB7D212805D01ull);
     bindWithG6();
     g.draw();
     const ULONG g6Latched = refCount(g6.Get());
@@ -1804,7 +1804,7 @@ inline void selfMarkingCase(const Harness& h, const std::vector<BYTE>& vsBytes) 
     g.writeScene(g.sceneA.Get(), g.rows[0]);
     g.pass(0);
     g.setVs(vs4361.Get(), 0x6879A569958A0AB7ull);
-    g.setPs(psSeam.Get(), 0xBCF75CEA37060EAEull);
+    g.setPs(psSeam.Get(), 0xD04BB7D212805D01ull);
     bindWithG6();
     g.draw();
     h.check(refCount(g6.Get()) == g6Latched, "S4/F2: re-capturing the same channel texture leaks no reference");
@@ -1824,7 +1824,7 @@ inline void selfMarkingCase(const Harness& h, const std::vector<BYTE>& vsBytes) 
     g.writeScene(g.sceneA.Get(), g.rows[0]);
     g.pass(0);
     g.setVs(vs4361.Get(), 0x6879A569958A0AB7ull);
-    g.setPs(psSeam.Get(), 0xBCF75CEA37060EAEull);
+    g.setPs(psSeam.Get(), 0xD04BB7D212805D01ull);
     {
         ID3D11RenderTargetView* r[8] = {g.rtv[0][0].Get(), g.rtv[0][1].Get(), g.rtv[0][2].Get(), g.rtv[0][3].Get(),
                                         nullptr, nullptr, g6bRtv.Get(), nullptr};

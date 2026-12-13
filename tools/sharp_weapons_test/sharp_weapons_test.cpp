@@ -1346,7 +1346,7 @@ static void flatTests() {
                   flatUiFamilyFor(kUiVsLegacyGlass, kUiPsLegacyGlass, false, true) == UiLayerFamily::kNone && flatUiFamilyFor(kUiVsLegacyGlass, kUiPsLegacyGlass, true, true, false) == UiLayerFamily::kNone,
               "odyssey: the same pair names no family, with or without a map open: the game's own canopy draw is never asked");
         check(flatUiFamilyOf(kUiVsLegacyGlass, kUiPsShieldRefract, true) == UiLayerFamily::kNone && flatUiFamilyOf(kUiVsWeaponBeams, kUiPsLegacyGlass, true) != g &&
-                  flatUiFamilyOf(kUiVsLegacyGlass, 0x3EAF4DB5B3E21089ull, true) == UiLayerFamily::kNone && flatUiFamilyOf(kUiVsLegacyGlass, 0xF36532A719856B86ull, true) == UiLayerFamily::kNone,
+                  flatUiFamilyOf(kUiVsLegacyGlass, 0x24F234D71C21AEAFull, true) == UiLayerFamily::kNone && flatUiFamilyOf(kUiVsLegacyGlass, 0xF36532A719856B86ull, true) == UiLayerFamily::kNone,
               "...by the exact pair: the canopy vertex shader with another pixel shader (the quality 0-2 canopies) is not the family");
         check(flatUiLayerTakesFamily(g) && uiLayerFamilyTakesHdr(g) && uiLayerFamilyUsesWeaponsLayer(g), "the family is taken by flat, goes to the HDR route and rides the weapons layer");
         for (int q = 0; q < 2; ++q)

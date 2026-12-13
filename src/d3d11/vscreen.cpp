@@ -4534,7 +4534,7 @@ void uiLayerSecondIssues(ID3D11DeviceContext* self, char kind, UINT count, UINT 
 }
 
 // Issue 140 (experimental.srv_turret_hud_forward, experimental.srv_turret_radar_forward, experimental.srv_turret_panels_back, experimental.srv_turret_radar_back and experimental.srv_turret_hud_gap; srv_turret.h): in the Scorpion's turret view the HUD is drawn by eleven shader
-// pairs (srv_turret_math.h kFamilies): the four hologram families (vs 1989E6D3B405FDE0 with ps EAB8A1C95A13FFBE, vs 0465548F9DE478A3 with ps 59A23EE4E4F29063, and vs 9A80F437CC6C9D3C with ps A2965EC2931A39C8 or B4786E0A0B199285) that draw the weapon
+// pairs (srv_turret_math.h kFamilies): the four hologram families (vs 85CA0AD783DA26B9 with ps 4BFF67D4B566EE0C, vs 0465548F9DE478A3 with ps 59A23EE4E4F29063, and vs 9A80F437CC6C9D3C with ps 2A24AB58F7A95816 or B4786E0A0B199285) that draw the weapon
 // panels, from records 0.27 to 0.70 m out, and the larger panels from records 1.3 m and deeper, and the radar-named billboard families and the target hologram sphere, which draw the
 // radar from 0.11 to 0.44 m. Their draws are issued through the signature's private geometry shader, which moves every vertex forward by its group's forward key (HUD forward for the panels, radar forward for the radar) and then, in 3D about a fixed
 // anchor, pushes a vertex within 1 m of it deeper by its group's key (or, with no push, brings a vertex in the deep band forward by the gap). (The targeting sprite, vs 1A6EE8FA9FE4F7B6 with ps 63ABD86359B57D01, is the reticle's three layers at about 500 m, not the

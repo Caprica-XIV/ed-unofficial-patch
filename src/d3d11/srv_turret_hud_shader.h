@@ -48,17 +48,17 @@
 // right * d.x + up * d.y + forward * d.z, with the three unit vectors read from rows 276, 277 and 278 of that buffer.
 //
 // THE SHADERS, by signature (the first family's vertex shader names it):
-//   A  vs 1989E6D3B405FDE0 + ps EAB8A1C95A13FFBE    hologram panels        TEXCOORD0 xyzw, TEXCOORD6 xyz, SV_POSITION
+//   A  vs 85CA0AD783DA26B9 + ps 4BFF67D4B566EE0C    hologram panels        TEXCOORD0 xyzw, TEXCOORD6 xyz, SV_POSITION
 //   B  vs 0465548F9DE478A3 + ps 59A23EE4E4F29063    hologram panels        TEXCOORD0 xyzw, TEXCOORD7 xy, SV_POSITION
 //   C  vs DF3503CD07F9B10C + ps 8C08EB252B0F6095                           M_TEXCOORD xy, SV_POSITION
-//   D  vs 44DDCDEBAEA137D8 + ps 1DDFB30B70E72A50                           RADAR_LOCALKEY_COLOUR xyzw, RADAR_LOCALKEY_POSITIONOFFSET xyzw, M_TEXCOORD x, SV_POSITION
-//   E  vs 9B34C331902DC1ED + ps 3B3433E4FEBBC37B                           RADAR_LOCALKEY_COLOUR xyzw, RADAR_LOCALKEY_POSITIONOFFSET xyz, SV_POSITION
-//   F  vs 9611A454527F7FEB + ps 1E1C49DC51C0E509                           RADAR_LOCALKEY_COLOUR xyz, RADAR_LOCALKEY_POSITIONOFFSET xy, SV_POSITION
-//   G  vs B932058F26B76691 + ps 65861AC394D51526                           RADAR_LOCALKEY_COLOUR xyz, SV_POSITION
+//   D  vs 363A5DBB96D238A9 + ps 1DDFB30B70E72A50                           RADAR_LOCALKEY_COLOUR xyzw, RADAR_LOCALKEY_POSITIONOFFSET xyzw, M_TEXCOORD x, SV_POSITION
+//   E  vs 8D82BA2B60F10B95 + ps 1DDF92CA04191F82                           RADAR_LOCALKEY_COLOUR xyzw, RADAR_LOCALKEY_POSITIONOFFSET xyz, SV_POSITION
+//   F  vs 9611A454527F7FEB + ps 17CAE5374E4920D6                           RADAR_LOCALKEY_COLOUR xyz, RADAR_LOCALKEY_POSITIONOFFSET xy, SV_POSITION
+//   G  vs B932058F26B76691 + ps C35DCD932351F64F                           RADAR_LOCALKEY_COLOUR xyz, SV_POSITION
 //   H  vs 8F0406C30FE7F2DC + ps F98A4172A82672DD or E6E29EE4A860F7BE        M_LIGHTINGPOSITION xyz, M_TEXCOORD xy, SV_POSITION (the Scorpion's hologram: the near quad of ps EA02FAC2, and the target hologram sphere)
-//   I  vs 5DAD41AA66757CE3                                      the gunner camera's curved sheet, 2016 indices only   TEXCOORD0 xyzw, SV_POSITION
+//   I  vs D3C1A35B5A0136EA                                      the gunner camera's curved sheet, 2016 indices only   TEXCOORD0 xyzw, SV_POSITION
 //   K  vs F8B8F9BD03EE64A5 + ps 9107E72CB016CC02               the gunner sheet with Disable GUI effects off, 2016 indices only   TEXCOORD0 xyzw, TEXCOORD2 xyz, TEXCOORD4 xyz, TEXCOORD5 xyz, TEXCOORD6 xy, SV_POSITION
-//   J  vs 9A80F437CC6C9D3C + ps A2965EC2931A39C8 or B4786E0A0B199285    hologram panels, Disable GUI effects off   TEXCOORD0 xyzw, TEXCOORD4 xyz, TEXCOORD6 xyz, TEXCOORD7 xyz, TEXCOORD8 xy, SV_POSITION
+//   J  vs 9A80F437CC6C9D3C + ps 2A24AB58F7A95816 or B4786E0A0B199285    hologram panels, Disable GUI effects off   TEXCOORD0 xyzw, TEXCOORD4 xyz, TEXCOORD6 xyz, TEXCOORD7 xyz, TEXCOORD8 xy, SV_POSITION
 namespace edvr {
 
 // The shader text: EDVR_SRV_TURRET_GS_HEAD (the constant buffer and the opening of the `Vertex` struct), the members, EDVR_SRV_TURRET_GS_TAIL (the struct's end and the pass-through).
@@ -199,7 +199,7 @@ constexpr char kSrvTurretHudGsH[] = EDVR_SRV_TURRET_GS_HEAD
     "        o.v.l += g[276].xyz * d.x + g[277].xyz * d.y + g[278].xyz * d.z;\n"
     EDVR_SRV_TURRET_GS_TAIL_C;
 
-// The gunner camera's curved sheet (vs 5DAD41AA66757CE3, 2016 indices). One mesh holds the faint frame and the
+// The gunner camera's curved sheet (vs D3C1A35B5A0136EA, 2016 indices). One mesh holds the faint frame and the
 // bright card brackets; nothing in the vertex marks them apart (dump 113734647001: packed colour is constant, the
 // UV follows the position). The split is the mesh's own local metres. The game's vertex shader writes
 // clip = (dot(cb0[4], w), dot(cb0[5], w), dot(cb0[6], w), dot(cb0[7], w)) with w = local - cb1[274] (identity

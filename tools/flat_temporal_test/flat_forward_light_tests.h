@@ -129,7 +129,7 @@ inline int run() {
         if(field==0)changed.buffer++;if(field==1)changed.generation++;if(field==2)changed.bank++;if(field==3)changed.first++;if(field==4)changed.count--;
         ledger.observe(raw,Role::Origin,true,true,changed,f.bytes(),11);expect(ledger.domains[0].failure==Reason::Ambiguous,"buffer generation bank and range independently establish source identity");}
     expect(typedRole(0x89DD0A0BC175604Aull,0)==Role::ProjectionOnly&&typedRole(0x89DD0A0BC175604Aull,1)==Role::Unknown,"projection role requires exact shader pair");
-    expect(typedRole(0x73947D5C6720B7D4ull,0xBD43EB1E0AAEFC7Aull)==Role::Origin&&typedRole(0xB959D660CFF69FDFull,0x634A942BBE49F2BDull)==Role::Origin,"known world shader pairs have typed origin roles");
+    expect(typedRole(0x73947D5C6720B7D4ull,0x9B6B586E561C3475ull)==Role::Origin&&typedRole(0xB959D660CFF69FDFull,0x634A942BBE49F2BDull)==Role::Origin,"known world shader pairs have typed origin roles");
     expect(typedRole(kVs,kPs)==Role::Unknown&&typedRole(1,2)==Role::Unknown,"light pair cannot donate its own geometry origin");
     const auto published=[&](){ledger.reset(src.frame);auto token=ledger.publish(raw,linear,20);ledger.issued(token);ledger.returned(token);return token;};
     Reason why=Reason::None;ledger.reset(src.frame);expect(!ledger.find(raw,linear,30,why)&&why==Reason::MissingProducer,"resource identity alone supplies no converter");

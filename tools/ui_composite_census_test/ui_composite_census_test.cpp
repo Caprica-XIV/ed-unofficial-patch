@@ -57,10 +57,10 @@ void check(bool ok, const char* label) {
 }
 
 // The pair the disassembly named (docs\ui-layer-2026-09-23.md, 2026-10-01) and the stock pair it replaces.
-constexpr uint64_t kGuiFxVs = 0x1989E6D3B405FDE0ull, kGuiFxPs = 0xEAB8A1C95A13FFBEull;
-constexpr uint64_t kStockVs = 0x9A80F437CC6C9D3Cull, kStockPs = 0xA2965EC2931A39C8ull;
+constexpr uint64_t kGuiFxVs = 0x85CA0AD783DA26B9ull, kGuiFxPs = 0x4BFF67D4B566EE0Cull;
+constexpr uint64_t kStockVs = 0x9A80F437CC6C9D3Cull, kStockPs = 0x2A24AB58F7A95816ull;
 // The pair the game draws the same panels with close to a planet's surface (docs\ui-layer-2026-09-23.md, 2026-10-31: log edvr_gfx_20261031_135903.log, 22.00 draws a frame, no family).
-constexpr uint64_t kNoShadowVs = 0x925ACEDA0153AA5Bull, kNoShadowPs = 0x738A98ED038E58B7ull;
+constexpr uint64_t kNoShadowVs = 0xF021E50C34D03EA8ull, kNoShadowPs = 0x738A98ED038E58B7ull;
 // The null-output quad (Frontier shader dump of 2026-09-06: vs_96E5335E27592314.dxbc a position-only mesh vertex shader, ps_258B95AC99520C1F.dxbc `mov o0.xyzw, l(0,0,0,0)` with
 // no input): the pair the 15:09 flight's census named as a composite left in the scene (log edvr_gfx_20261001_150919.log, 2.00 draws a frame on the loading screen).
 constexpr uint64_t kNullVs = 0x96E5335E27592314ull, kNullPs = 0x258B95AC99520C1Full;
@@ -109,9 +109,9 @@ void caseR1() {
               "R1e: a draw that is not into an eye target is no family, whatever its shaders");
     }
     check(kHoloGuiFxOffVs == kGuiFxVs && kHoloGuiFxOffPs == kGuiFxPs && kUiVsHoloGuiFxOff == kGuiFxVs && kUiVsHolo == kStockVs,
-          "R1f: the hashes are the disassembled ones: vs 1989E6D3B405FDE0 / ps EAB8A1C95A13FFBE with the setting on, vs 9A80F437CC6C9D3C without");
+          "R1f: the hashes are the disassembled ones: vs 85CA0AD783DA26B9 / ps 4BFF67D4B566EE0C with the setting on, vs 9A80F437CC6C9D3C without");
     check(kHoloNoShadowVs == kNoShadowVs && kHoloNoShadowPs == kNoShadowPs && kUiVsHoloNoShadow == kNoShadowVs,
-          "R1k: the hashes are the disassembled ones: vs 925ACEDA0153AA5B / ps 738A98ED038E58B7 close to a planet's surface");
+          "R1k: the hashes are the disassembled ones: vs F021E50C34D03EA8 / ps 738A98ED038E58B7 close to a planet's surface");
     check(holoSurfaceSlot(kNoShadowPs) == 1 && holoSurfaceSlot(kHoloUnlitPs) == 1 && holoSurfaceSlot(kGuiFxPs) == 2 && holoSurfaceSlot(kStockPs) == 2,
           "R1l: the interface surface sits in t1 for the pair without the shadow stage (as for the stock unlit material), in t2 for the lit materials and the Disable-GUI-effects pair");
     check(uiVsIsHoloPanel(kStockVs) && uiVsIsHoloPanel(kGuiFxVs) && uiVsIsHoloPanel(kNoShadowVs) && !uiVsIsHoloPanel(kUiVsFlightHud) &&
@@ -190,7 +190,7 @@ void caseR4() {
     for (int i = 0; i < 56320; ++i) w.noteLeft(kGuiFxVs, kGuiFxPs, 0);
     const std::string line = uiSceneCompositeText(w, 2560, true);
     check(line == "ui quality: composites left in the scene: 56320 of 61440 composite draws (22.00 a frame) in 2560 frames (2500 live) -- vs "
-                  "1989E6D3B405FDE0 ps EAB8A1C95A13FFBE (no family) 22.00 a frame.",
+                  "85CA0AD783DA26B9 ps 4BFF67D4B566EE0C (no family) 22.00 a frame.",
           "R4a: composites left name their pair: both hashes in sixteen upper-case hex digits, the family or \"no family\", the draws a frame -- and the "
           "total, the seen count, the frames and the frames the layer was live lead");
     UiSceneCompositeWindow m;
@@ -199,7 +199,7 @@ void caseR4() {
     for (int i = 0; i < 50; ++i) m.noteLeft(kGuiFxVs, kGuiFxPs, 0);
     const std::string two = uiSceneCompositeText(m, 100, true);
     check(two == "ui quality: composites left in the scene: 80 of 80 composite draws (0.80 a frame) in 100 frames (100 live) -- vs "
-                 "9A80F437CC6C9D3C ps A2965EC2931A39C8 (cockpit holo panels, not taken) 0.30 a frame; vs 1989E6D3B405FDE0 ps EAB8A1C95A13FFBE (no family) 0.50 a frame.",
+                 "9A80F437CC6C9D3C ps 2A24AB58F7A95816 (cockpit holo panels, not taken) 0.30 a frame; vs 85CA0AD783DA26B9 ps 4BFF67D4B566EE0C (no family) 0.50 a frame.",
           "R4b: a named family is said with its census name and \"not taken\", pairs come in the order first left, separated by semicolons");
     check(line.find('\n') == std::string::npos && two.find('\n') == std::string::npos, "R4c: one line");
     // The rate is draws a FRAME, never draws a composite: 4 of 400 draws over 8 frames is 0.50, not 0.01.
@@ -406,7 +406,7 @@ void caseR9() {
     for (int i = 0; i < 50; ++i) m.noteLeft(kGuiFxVs, kGuiFxPs, 0);
     for (int i = 0; i < 200; ++i) m.noteLeft(kNullVs, kNullPs, 0);
     check(uiSceneCompositeText(m, 100, true) ==
-              "ui quality: composites left in the scene: 50 of 350 composite draws (0.50 a frame) in 100 frames (100 live) -- vs 1989E6D3B405FDE0 ps EAB8A1C95A13FFBE (no family) "
+              "ui quality: composites left in the scene: 50 of 350 composite draws (0.50 a frame) in 100 frames (100 live) -- vs 85CA0AD783DA26B9 ps 4BFF67D4B566EE0C (no family) "
               "0.50 a frame; vs 96E5335E27592314 ps 258B95AC99520C1F (null-output quad, kept in the scene by design) 200 draws, 2.00 a frame.",
           "R9g: a pair left beside the kept one: the pair left leads and the kept clause follows, no \"none\"; the headline's left count and rate leave the kept out");
     UiSceneCompositeWindow p;
@@ -704,8 +704,8 @@ void pins() {
     const auto depthLeftOut = [](const std::string& all, const std::string& table, const std::string& list) {
         return !table.empty() && !list.empty() && countOf(all, "kHoloGuiFxOffVs") == 1 && countOf(all, "kHoloGuiFxOffPs") == 0 &&
                countOf(all, "kHoloNoShadowVs") == 1 && countOf(all, "kHoloNoShadowPs") == 0 &&
-               has(all, "noteFamily(h, ph, h == kHoloGuiFxOffVs || h == kHoloNoShadowVs ?") && countOf(all, "0x1989E6D3B405FDE0") == 0 &&
-               countOf(all, "0xEAB8A1C95A13FFBE") == 0 && countOf(all, "0x925ACEDA0153AA5B") == 0 && countOf(all, "0x738A98ED038E58B7") == 0 &&
+               has(all, "noteFamily(h, ph, h == kHoloGuiFxOffVs || h == kHoloNoShadowVs ?") && countOf(all, "0x85CA0AD783DA26B9") == 0 &&
+               countOf(all, "0x4BFF67D4B566EE0C") == 0 && countOf(all, "0xF021E50C34D03EA8") == 0 && countOf(all, "0x738A98ED038E58B7") == 0 &&
                table.find("kHoloGuiFxOff") == std::string::npos && list.find("kHoloGuiFxOff") == std::string::npos &&
                table.find("kHoloNoShadow") == std::string::npos && list.find("kHoloNoShadow") == std::string::npos;
     };

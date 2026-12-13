@@ -105,7 +105,7 @@ std::atomic<const ID3D11Resource*> watch[kWatchSlots] = {};
 // Eye run 055427 (2026-09-26, parked at the port, the "close range" entry):
 // vs_61AE's stock pixel shader ps_3EC912B4E2509CC2 drew hull parts all
 // session, and the two big rotating families drew NOTHING through their keyed
-// pairs at this range -- vs_4361 through ps_51EE1F922FD220B0, vs_889A through
+// pairs at this range -- vs_4361 through ps_598174B6C0A54038, vs_889A through
 // ps_D058BF44A4CAFD22, both stock -- so most of the hull kept the camera term
 // while it moved. All three keyed: ps_4504 from the 09-06 dump, ps_51EE and
 // ps_D31D dumped by the 2026-09-27 shader-dump flight at the port; each
@@ -3823,7 +3823,7 @@ void noteResourceWrite(const ID3D11Resource* resource) noexcept {
 
 // The seam arc's shadow probe (2026-09-27), retained as a backstop for a
 // genuine unobserved bind. Provenance correction, 2026-09-28: the cited
-// ps_BCF75CEA37060EAE is our own generated patch of ps_51EE1F922FD220B0.
+// ps_D04BB7D212805D01 is our own generated patch of ps_598174B6C0A54038.
 // Zero hooked binds for it is expected. All live/shadow shader differences
 // in the first three 162120 capture frames reproduce our generated hashes;
 // those captures supply no evidence of a real bypass. Sampled by the header

@@ -70,7 +70,7 @@ constexpr Family kFamilies[] = {
     // draws. (AACFDCF2/CAD1F585, EDHM's build, was keyed 2026-11-16, above.)
     {0xA89938EF767C26BEull, "vs_A89938EF767C26BE", {0x4C6ECE5D2FCDA820ull, 0xA67821C901672FE2ull, 0, 0}, false, 0x61A9C0A713B726A2ull},
     {0xFABC4C3582ECC7D8ull, "vs_FABC4C3582ECC7D8", {0x4351BB298DD54DB0ull, 0x46B412B3CF0A542Bull, 0x3EC912B4E2509CC2ull, 0}, false, 0, false, true},
-    {0x6879A569958A0AB7ull, "vs_6879A569958A0AB7", {0xCE275087FB9FAA53ull, 0x51EE1F922FD220B0ull, 0, 0}},
+    {0x6879A569958A0AB7ull, "vs_6879A569958A0AB7", {0xCE275087FB9FAA53ull, 0x598174B6C0A54038ull, 0, 0}},
     {0xE2DA11C67C3A1DE1ull, "vs_E2DA11C67C3A1DE1", {0x867C016BF07CFF5Full, 0x47AB9706D0F817FAull, 0xD058BF44A4CAFD22ull, 0}},
     // Epic flat cockpit shell: the real shader corpus proves the exported
     // t33 slot and byte-identical G-buffer/depth after the MRT6 patch.
@@ -107,7 +107,7 @@ constexpr Family kFamilies[] = {
     // 2026-11-05, an NPC's eyes (Frontier 14:37, eye run 143722980001, a bartender; docs/vr-npc-eye-motion-2026-11-05.md). No slot and no E, so these
     // pixels took the world path while the face round them had E: 2.8 to 7.7 native px a frame apart while the head moved. Drawn by a depth prepass
     // (vs F516/ps B40B, depth only) and then this forward pass, the shape of the hair above. Its 432- and 168-index meshes are not identified.
-    // Still VR-only: the 2026-11-20 flat concourse created the vertex shader and neither keyed pixel shader (98B1, nor the flat recipe's 6B8C).
+    // Still VR-only: the 2026-11-20 flat concourse created the vertex shader and neither keyed pixel shader (98B1, nor the flat recipe's 04E1).
     {0xDB14AF2F2F33D220ull, "vs_DB14AF2F2F33D220", {0x98B178C1002F5CBCull, 0, 0, 0}, false, 0, true, true},
 };
 constexpr int kFamilyCount = static_cast<int>(sizeof(kFamilies) / sizeof(kFamilies[0]));
@@ -133,7 +133,7 @@ constexpr bool skinPair(uint64_t vs, uint64_t ps) noexcept {
 // CORRECTION, 2026-09-28: every PS below is EDVR's generated substitution,
 // not a native game shader. Re-running engineVelocityPatchPs on the captured
 // originals reproduces these exact creation-byte hashes:
-//   51EE1F922FD220B0 -> BCF75CEA37060EAE
+//   598174B6C0A54038 -> D04BB7D212805D01
 //   D058BF44A4CAFD22 -> 27FAD72AF3E0A191
 //   2CB80C50F6800E89 -> 54A18153C0018AF1
 //   BE4D858CA791CEC9 -> C2CF2B4AFEF9C352
@@ -146,7 +146,7 @@ struct SelfMarking {
     uint64_t vs, ps;
 };
 constexpr SelfMarking kSelfMarking[] = {
-    {0x6879A569958A0AB7ull, 0xBCF75CEA37060EAEull},
+    {0x6879A569958A0AB7ull, 0xD04BB7D212805D01ull},
     {0xE2DA11C67C3A1DE1ull, 0x27FAD72AF3E0A191ull},
     // The 15:46 session's marker-bearing draws: these are also EDVR's
     // generated shaders, as the exact lineage above proves.

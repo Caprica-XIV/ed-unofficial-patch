@@ -232,7 +232,7 @@ uint64_t boundVsHashFast(ID3D11DeviceContext* ctx) {
 // The game's own rows 276/277 are the eye's axes there and stock quads stay upright.
 constexpr int kRollFreeCount = 8;
 constexpr uint64_t kRollFreeVs[kRollFreeCount] = {
-    0x1B285CBC9F185D4Dull,
+    0x156D7F419561D79Cull,
     0xAD5A48A68F9E6C6Eull,   // drew around the explosion
     0x1FBA99C4911D7ACFull, 0x443BD941BA403D81ull, 0xDB113566B6A59C5Bull,
     0x31CB1843F539317Aull,   // the stretched sky billboard (direct span)
