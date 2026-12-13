@@ -772,7 +772,6 @@ constexpr UINT kCb0Regs=2, kCb1Regs=279;   // read up to old cb1[278], the camer
 struct State {
     Ptr<ID3D11VertexShader> vs,vsFull,vsCache;
     Ptr<ID3D11PixelShader> ps, psDepth, psOcc, psRecover, psFlares, psCache, psZero;   // ps and psDepth write two targets (ps_mrt) in shadow mode; psZero: the cache's fade
-    Ptr<ID3D11DepthStencilState> noDepth; bool noDepthFailed=false;   // kRedraw's: no depth test, no write
     Ptr<ID3D11BlendState> blendOpaque, blendPremul, blendTwo;   // blendTwo: premultiplied into the eye, kept as is in the hide target
     Ptr<ID3D11BlendState> blendFade;   // the sky cache's fade: what it holds times the blend factor, colour and alpha
     Ptr<ID3D11RasterizerState> raster;
@@ -1458,9 +1457,7 @@ bool ensureWhole(ID3D11DeviceContext* ctx,Eye& e,ID3D11Texture2D* target){
     e.whole.Reset();e.wholeRtv.Reset();e.wholeSrv.Reset();
     Ptr<ID3D11Device> dev;ctx->GetDevice(&dev);
     D3D11_TEXTURE2D_DESC wd{};wd.Width=td.Width;wd.Height=td.Height;wd.MipLevels=1;wd.ArraySize=1;
-    // The eye's own format: a draw whose blend reads the target's alpha sees what it sees in the eye (no alpha
-    // channel there reads 1, a cleared RGBA layer's reads 0).
-    wd.Format=td.Format==DXGI_FORMAT_R11G11B10_FLOAT?td.Format:DXGI_FORMAT_R16G16B16A16_FLOAT;
+wd.Format=DXGI_FORMAT_R16G16B16A16_FLOAT;
     wd.SampleDesc.Count=1;wd.Usage=D3D11_USAGE_DEFAULT;wd.BindFlags=D3D11_BIND_RENDER_TARGET|D3D11_BIND_SHADER_RESOURCE;
     if(td.SampleDesc.Count!=1 || !dev || FAILED(dev->CreateTexture2D(&wd,nullptr,&e.whole)) ||
        FAILED(dev->CreateRenderTargetView(e.whole.Get(),nullptr,&e.wholeRtv)) || FAILED(dev->CreateShaderResourceView(e.whole.Get(),nullptr,&e.wholeSrv))){
@@ -1549,10 +1546,9 @@ void noteStarStencil(ID3D11DeviceContext* ctx){
 }
 enum Pass { kPlain=0, kAfterStar=1, kRecover=2, kFlares=3, kRedraw=4 };   // kFlares: the flare layer added back through the lens (ps_flares)
 // kRedraw: the draw after the star again, whole, once a neutron star's beams are in the eye and in the
-// whole-sky layer: with no depth test (the beams wrote their own, nearer than the sky), so the bent sky,
-// now holding the beams, replaces their unbent light round the hole. What is nearer than the hole still
-// stays in front (the star's linear depth copy, ps_mrt with BH_DEPTH); the ships and the cockpit come
-// after the beams and are drawn over it.
+// whole-sky layer, so the bent sky, now holding the beams, replaces their unbent light round the hole.
+// The beams test depth and write none, so the starfield's depth state is kept: when the beams come after
+// the cockpit or a ship (the neutron star near, behind the viewer), those stay in front.
 // Our draw (one instance per lens slot), everything it changes put back. With
 // `e`, the starfield's constants and depth state come from the eye's copies,
 // and after the star the star's depth copy is tested (kAfterStar) or the
@@ -1560,11 +1556,6 @@ enum Pass { kPlain=0, kAfterStar=1, kRecover=2, kFlares=3, kRedraw=4 };   // kFl
 void issue(ID3D11DeviceContext* ctx,BlackHoleDrawInstanced draw,Eye* e,Pass pass){
     const bool redraw=pass==kRedraw;
     if(redraw && !e)return;
-    if(redraw && !state.noDepth && !state.noDepthFailed){
-        Ptr<ID3D11Device> dev;ctx->GetDevice(&dev);D3D11_DEPTH_STENCIL_DESC dd{};dd.DepthEnable=FALSE;dd.DepthWriteMask=D3D11_DEPTH_WRITE_MASK_ZERO;dd.DepthFunc=D3D11_COMPARISON_ALWAYS;
-        if(!dev || FAILED(dev->CreateDepthStencilState(&dd,&state.noDepth))){state.noDepthFailed=true;Log::get().note("black hole: no depth-free state; a neutron star's beams stay unbent over the hole.");}
-    }
-    if(redraw && !state.noDepth)return;
     const bool recover=pass==kRecover;
     ID3D11PixelShader* pixel=state.ps.Get();
     // A re-cover copies the kept hide target when this frame's draw wrote it;
@@ -1603,7 +1594,7 @@ void issue(ID3D11DeviceContext* ctx,BlackHoleDrawInstanced draw,Eye* e,Pass pass
     if(useCopies){
         ctx->VSGetConstantBuffers(0,2,gcb);ctx->OMGetDepthStencilState(&gdss,&gref);
         ID3D11Buffer* mine[2]={e->c0.Get(),e->c1.Get()};
-        ctx->VSSetConstantBuffers(0,2,mine);ctx->OMSetDepthStencilState(redraw?state.noDepth.Get():e->dss.Get(),e->ref);
+        ctx->VSSetConstantBuffers(0,2,mine);ctx->OMSetDepthStencilState(e->dss.Get(),e->ref);
     }
     if(withDepth){ctx->PSGetShaderResources(0,1,&gsrv);ID3D11ShaderResourceView* d=e->depth.Get();ctx->PSSetShaderResources(0,1,&d);}
     ID3D11ShaderResourceView* gheld=nullptr;
