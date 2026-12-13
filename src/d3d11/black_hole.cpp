@@ -1457,7 +1457,10 @@ bool ensureWhole(ID3D11DeviceContext* ctx,Eye& e,ID3D11Texture2D* target){
     if(e.whole && have.Width==td.Width && have.Height==td.Height)return true;
     e.whole.Reset();e.wholeRtv.Reset();e.wholeSrv.Reset();
     Ptr<ID3D11Device> dev;ctx->GetDevice(&dev);
-    D3D11_TEXTURE2D_DESC wd{};wd.Width=td.Width;wd.Height=td.Height;wd.MipLevels=1;wd.ArraySize=1;wd.Format=DXGI_FORMAT_R16G16B16A16_FLOAT;
+    D3D11_TEXTURE2D_DESC wd{};wd.Width=td.Width;wd.Height=td.Height;wd.MipLevels=1;wd.ArraySize=1;
+    // The eye's own format: a draw whose blend reads the target's alpha sees what it sees in the eye (no alpha
+    // channel there reads 1, a cleared RGBA layer's reads 0).
+    wd.Format=td.Format==DXGI_FORMAT_R11G11B10_FLOAT?td.Format:DXGI_FORMAT_R16G16B16A16_FLOAT;
     wd.SampleDesc.Count=1;wd.Usage=D3D11_USAGE_DEFAULT;wd.BindFlags=D3D11_BIND_RENDER_TARGET|D3D11_BIND_SHADER_RESOURCE;
     if(td.SampleDesc.Count!=1 || !dev || FAILED(dev->CreateTexture2D(&wd,nullptr,&e.whole)) ||
        FAILED(dev->CreateRenderTargetView(e.whole.Get(),nullptr,&e.wholeRtv)) || FAILED(dev->CreateShaderResourceView(e.whole.Get(),nullptr,&e.wholeSrv))){
@@ -1801,6 +1804,33 @@ constexpr uint64_t kSolarFlareVs=0x06DFDD62A0DF8791ull;
 // again (kRedraw): the shadow hides them, the lens bends them.
 constexpr uint64_t kNeutronBeamVs[2]={0x2943865EDBA6E60Dull,0xB83C108DD3EECC4Bull};
 bool neutronBeam(uint64_t vs){return vs==kNeutronBeamVs[0] || vs==kNeutronBeamVs[1];}
+// Once per beam shader: its blend, depth state and the views it reads, so a
+// replay into the whole sky can be checked against what the draw needs.
+void noteBeamState(ID3D11DeviceContext* ctx,uint64_t vs,const Eye& e){
+    static uint64_t seen[4]{};static int n=0;
+    for(int k=0;k<n;++k)if(seen[k]==vs)return;
+    if(n>=4)return;
+    seen[n++]=vs;
+    Ptr<ID3D11BlendState> bs;FLOAT bf[4]{};UINT mask=0;ctx->OMGetBlendState(&bs,bf,&mask);
+    D3D11_BLEND_DESC bd{};if(bs)bs->GetDesc(&bd);
+    const auto& t=bd.RenderTarget[0];
+    Ptr<ID3D11DepthStencilState> dss;UINT ref=0;ctx->OMGetDepthStencilState(&dss,&ref);
+    D3D11_DEPTH_STENCIL_DESC dd{};if(dss)dss->GetDesc(&dd);
+    ID3D11ShaderResourceView* srv[8]{};ctx->PSGetShaderResources(0,8,srv);
+    char views[200]{};int at=0;
+    for(UINT k=0;k<8;++k){
+        if(!srv[k])continue;
+        if(at>int(sizeof views)-48){srv[k]->Release();continue;}
+        Ptr<ID3D11Resource> r;srv[k]->GetResource(&r);
+        D3D11_SHADER_RESOURCE_VIEW_DESC sd{};srv[k]->GetDesc(&sd);
+        at+=snprintf(views+at,sizeof views-at,"%st%u fmt %u%s",at?", ":"",k,unsigned(sd.Format),r.Get()==e.depthRes?" (the star's depth copy)":"");
+        srv[k]->Release();
+    }
+    Log::get().note("black hole: neutron star beam VS %016llX: blend %s (colour %u,%u op %u; alpha %u,%u op %u; write 0x%X), depth %s (function %u, writes %s), stencil %s; reads %s.",
+        (unsigned long long)vs,bs&&t.BlendEnable?"on":"off",unsigned(t.SrcBlend),unsigned(t.DestBlend),unsigned(t.BlendOp),
+        unsigned(t.SrcBlendAlpha),unsigned(t.DestBlendAlpha),unsigned(t.BlendOpAlpha),unsigned(t.RenderTargetWriteMask),
+        dss&&dd.DepthEnable?"tested":"not tested",unsigned(dd.DepthFunc),dd.DepthWriteMask?"on":"off",dss&&dd.StencilEnable?"on":"off",at?views:"nothing");
+}
 // What the game draws after the star's flares, once every 30 s in one eye:
 // the draws that follow the first flare until 40 are seen or the eye's next
 // starfield, each as its shader (low 16 bits), F for a flare, * when it draws
@@ -2002,6 +2032,7 @@ void blackHoleAfterDraw(ID3D11DeviceContext* ctx, BlackHoleDrawInstanced draw, u
         // In the eye already, unbent: into the whole sky too, and the draw is
         // made again once the run of beams is over (at the next other draw).
         ++tally.beams;
+        noteBeamState(ctx,vsHash,*e);
         if(e->frame!=frame || !e->drawn || !e->copied)return;
         drawWhole(ctx,*e,frame,replay,targetRes.Get(),false);
         if(e->wholeFrame!=frame)return;   // no whole-sky layer: left as the game drew them
