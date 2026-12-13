@@ -1051,6 +1051,12 @@ void blackHoleUnlensEnd(ID3D11DeviceContext* ctx){unlensEnd(ctx);}
 // flares (experimental.black_hole_far_draws: vertex shader hashes): drawn into
 // the flare layer and added back through the lens. Up to 8.
 uint64_t farDraws[8]{};int farDrawN=0;
+// The game's draws into an eye before its starfield in the frame (the galaxy's
+// glow; experimental.black_hole_sky_draws), drawn again into the whole-sky
+// layer: listed vertex or pixel shaders, or all of them with "auto". Each is
+// logged once (up to 24) whatever the list.
+uint64_t skyDraws[8]{};int skyDrawN=0;bool skyDrawsAll=false;
+struct { uint64_t vs[24]{},ps[24]{}; int n=0; } skySeen;
 bool farDraw(uint64_t vs){for(int k=0;k<farDrawN;++k)if(farDraws[k]==vs)return true;return false;}
 // A listed hash may name the vertex or the pixel shader (a full-screen pass is told by its pixel shader).
 bool farDrawBound(uint64_t vs){return farDraw(vs) || farDraw(bindingShaderHash(BindSlot::Ps));}
@@ -1107,6 +1113,13 @@ void blackHoleConfigure(Config& cfg){
         if(n!=farDrawN || memcmp(got,farDraws,sizeof got)!=0){
             memcpy(farDraws,got,sizeof got);farDrawN=n;
             Log::get().note("black hole: far draws bent like the solar flares (experimental.black_hole_far_draws): %d%s%s.",n,n?", ":"",n?list.c_str():"");
+        }
+        const std::string sky=cfg.getString("experimental.black_hole_sky_draws","");
+        uint64_t sg[8]{};const bool all=sky.find("auto")!=std::string::npos;const int sn=all?0:parseHashes(sky,sg,8);
+        if(all!=skyDrawsAll || sn!=skyDrawN || memcmp(sg,skyDraws,sizeof sg)!=0){
+            memcpy(skyDraws,sg,sizeof sg);skyDrawN=sn;skyDrawsAll=all;
+            Log::get().note("black hole: draws into an eye before its starfield drawn again into the whole sky (experimental.black_hole_sky_draws): %s%s.",
+                all?"all":sn?"":"none",(!all && sn)?sky.c_str():"");
         }
         const std::string cycle=cfg.getString("experimental.black_hole_hide_cycle","");
         const bool autoCycle=cycle.rfind("auto",0)==0;
@@ -1207,7 +1220,7 @@ Eye eyes[2];
 unsigned eyeNext=0;
 Eye* holeEye=nullptr;   // the eye the hole was last drawn into
 bool offEyeNoted=false;
-struct { unsigned long long atStars=0,afterStar=0,missed=0,recovers=0,flares=0,flaresOnEye=0,flareRecovers=0,flareNoDepth=0,flareLayered=0,flareAdded=0,flareMissed=0,farDraws=0,farLayered=0,beforeHole=0; ULONGLONG lastLog=0; bool earlyNoted=false,depthNoted=false,hideNoted=false,dssNoted=false; } tally;
+struct { unsigned long long atStars=0,afterStar=0,missed=0,recovers=0,flares=0,flaresOnEye=0,flareRecovers=0,flareNoDepth=0,flareLayered=0,flareAdded=0,flareMissed=0,farDraws=0,farLayered=0,beforeHole=0,skyBefore=0; ULONGLONG lastLog=0; bool earlyNoted=false,depthNoted=false,hideNoted=false,dssNoted=false; } tally;
 
 Eye* eyeFor(void* target,bool create){
     if(!target)return nullptr;
@@ -1841,9 +1854,9 @@ void blackHoleEnd(ID3D11DeviceContext* ctx, BlackHoleDrawInstanced draw, uint64_
     const ULONGLONG t=GetTickCount64();
     if(t-tally.lastLog>=60000){
         tally.lastLog=t;
-        Log::get().note("black hole: draws at the starfield %llu, after the companion star %llu, waits that never ended %llu, re-covers after a late star pass %llu; eye waits for %d / %d passes, last frame's passes \"%s\" / \"%s\", depth copy %s / %s; solar flare draws %llu, on an eye target %llu, into the flare layer %llu (layer added back %llu, lost to a frame's end %llu), else covered again over the hole %llu, skipped without a depth buffer %llu; sky cache fills %llu; listed far draws %llu, into the flare layer %llu; other far draws before the hole into the whole sky %llu.",
+        Log::get().note("black hole: draws at the starfield %llu, after the companion star %llu, waits that never ended %llu, re-covers after a late star pass %llu; eye waits for %d / %d passes, last frame's passes \"%s\" / \"%s\", depth copy %s / %s; solar flare draws %llu, on an eye target %llu, into the flare layer %llu (layer added back %llu, lost to a frame's end %llu), else covered again over the hole %llu, skipped without a depth buffer %llu; sky cache fills %llu; listed far draws %llu, into the flare layer %llu; other far draws before the hole into the whole sky %llu; draws before the starfield into it %llu.",
             tally.atStars,tally.afterStar,tally.missed,tally.recovers,eyes[0].last,eyes[1].last,eyes[0].lastSeq,eyes[1].lastSeq,
-            eyes[0].depth?"held":"none",eyes[1].depth?"held":"none",tally.flares,tally.flaresOnEye,tally.flareLayered,tally.flareAdded,tally.flareMissed,tally.flareRecovers,tally.flareNoDepth,state.cacheFills,tally.farDraws,tally.farLayered,tally.beforeHole);
+            eyes[0].depth?"held":"none",eyes[1].depth?"held":"none",tally.flares,tally.flaresOnEye,tally.flareLayered,tally.flareAdded,tally.flareMissed,tally.flareRecovers,tally.flareNoDepth,state.cacheFills,tally.farDraws,tally.farLayered,tally.beforeHole,tally.skyBefore);
     }
     if(cb0 && cb1 && mode==kMarker)probeConstants(ctx,cb0.Get(),cb1.Get(),target);   // the camera registers: a marker check's, not every flight's
 }
@@ -2099,6 +2112,28 @@ void blackHoleAfterDraw(ID3D11DeviceContext* ctx, BlackHoleDrawInstanced draw, u
         else traceNote(ctx,vsHash,role,noted!=0);
     }
     const bool skyOffered=g_skyOffered;g_skyOffered=false;
+    // Before the eye's starfield this frame: the galaxy's glow and whatever
+    // else the game draws into the eye first (black_hole_sky_draws).
+    if(!role && !flare && !skyOffered && ctx->GetType()==D3D11_DEVICE_CONTEXT_IMMEDIATE){
+        ID3D11RenderTargetView* r=nullptr;ID3D11DepthStencilView* dv=nullptr;ctx->OMGetRenderTargets(1,&r,&dv);
+        const bool withDsv=dv!=nullptr;if(dv)dv->Release();
+        Ptr<ID3D11Resource> res;if(r){r->GetResource(&res);r->Release();}
+        Eye* pe=res?eyeFor(res.Get(),false):nullptr;
+        if(pe && pe->frame!=frame){
+            const uint64_t ps=bindingShaderHash(BindSlot::Ps);
+            bool known=false;for(int k=0;k<skySeen.n;++k)known=known||(skySeen.vs[k]==vsHash && skySeen.ps[k]==ps);
+            if(!known && skySeen.n<24){
+                skySeen.vs[skySeen.n]=vsHash;skySeen.ps[skySeen.n]=ps;++skySeen.n;
+                Ptr<ID3D11BlendState> bs;FLOAT bf[4]{};UINT m=0;ctx->OMGetBlendState(&bs,bf,&m);D3D11_BLEND_DESC bd{};if(bs)bs->GetDesc(&bd);
+                Log::get().note("black hole: a draw into an eye before its starfield: VS %016llX, PS %016llX, blend %s (%u,%u), depth view %s.",
+                    (unsigned long long)vsHash,(unsigned long long)ps,bs&&bd.RenderTarget[0].BlendEnable?"on":"off",
+                    unsigned(bd.RenderTarget[0].SrcBlend),unsigned(bd.RenderTarget[0].DestBlend),withDsv?"bound":"none");
+            }
+            bool listed=skyDrawsAll;for(int k=0;k<skyDrawN;++k)listed=listed||skyDraws[k]==vsHash||skyDraws[k]==ps;
+            if(listed){drawWhole(ctx,*pe,frame,replay,res.Get(),false);++tally.skyBefore;}
+            return;
+        }
+    }
     // Any other draw into an eye between its starfield and the hole is far,
     // part of the sky (a neutron star's plumes, its glow): into the whole sky
     // too, or the bent sky, which reads that layer, loses it round the hole
