@@ -1658,8 +1658,19 @@ void issue(ID3D11DeviceContext* ctx,BlackHoleDrawInstanced draw,Eye* e,Pass pass
         }
         ctx->PSGetShaderResources(4,1,&gcache);ID3D11ShaderResourceView* cs=state.cacheSrv.Get();ctx->PSSetShaderResources(4,1,&cs);
     }
+    // kRedraw comes after what the game drew since the hole: at the far depth (reversed, 0), so with the
+    // starfield's test it lands only where nothing wrote depth. The stars' own depth (about 10 m) would put
+    // it in front of a ship further than that, the ship in an external view.
+    D3D11_VIEWPORT rvp[D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE]{};UINT rvpn=0;
+    if(redraw){
+        rvpn=D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE;ctx->RSGetViewports(&rvpn,rvp);
+        if(rvpn){D3D11_VIEWPORT atFar[D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE];
+            for(UINT k=0;k<rvpn;++k){atFar[k]=rvp[k];atFar[k].MinDepth=0.0f;atFar[k].MaxDepth=0.0f;}
+            ctx->RSSetViewports(rvpn,atFar);}
+    }
     if(flares)draw(ctx,4,1,4u,0);
     else draw(ctx,4,2,withSky?0u:4u,0);
+    if(rvpn)ctx->RSSetViewports(rvpn,rvp);
     ++state.injected;
     if(withCache){ctx->PSSetShaderResources(4,1,&gcache);if(gcache)gcache->Release();}
     if(withZ){ctx->PSSetShaderResources(6,1,&gz);if(gz)gz->Release();ctx->PSSetShaderResources(7,1,&gzs);if(gzs)gzs->Release();}
