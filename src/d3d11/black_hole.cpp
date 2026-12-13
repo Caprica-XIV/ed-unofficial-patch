@@ -1197,6 +1197,8 @@ struct Eye {
 };
 Eye eyes[2];
 unsigned eyeNext=0;
+Eye* holeEye=nullptr;   // the eye the hole was last drawn into
+bool offEyeNoted=false;
 struct { unsigned long long atStars=0,afterStar=0,missed=0,recovers=0,flares=0,flaresOnEye=0,flareRecovers=0,flareNoDepth=0,flareLayered=0,flareAdded=0,flareMissed=0,farDraws=0,farLayered=0,beforeHole=0; ULONGLONG lastLog=0; bool earlyNoted=false,depthNoted=false,hideNoted=false,dssNoted=false; } tally;
 
 Eye* eyeFor(void* target,bool create){
@@ -1823,7 +1825,7 @@ void blackHoleEnd(ID3D11DeviceContext* ctx, BlackHoleDrawInstanced draw, uint64_
         if(e->last>0 && e->copied){e->pending=true;now=false;}
         detail::g_blackHoleWaiting=true;
     }
-    if(now){issue(ctx,draw,e,kPlain);++tally.atStars;if(e)e->drawn=true;
+    if(now){issue(ctx,draw,e,kPlain);++tally.atStars;if(e){e->drawn=true;holeEye=e;}
         if(e && traceOn && !trace.on && GetTickCount64()-trace.last>=5000){
             trace.last=GetTickCount64();trace.on=true;trace.target=target;trace.frame=frame;trace.n=0;trace.part=0;trace.at=0;trace.text[0]=0;
         }}
@@ -1937,6 +1939,20 @@ void redirectBegin(ID3D11DeviceContext* ctx,uint64_t frame,bool listed){
     void* target=nullptr;
     if(rtv[0]){Ptr<ID3D11Resource> res;rtv[0]->GetResource(&res);target=res.Get();}
     Eye* e=eyeFor(target,false);
+    // A listed far draw into a target of the eye's size that is not the eye
+    // (a layer the game adds to the eye later): bent with the eye whose hole
+    // was just drawn, and added back into that target.
+    if(!e && listed && holeEye && holeEye->hide && rtv[0]){
+        Ptr<ID3D11Resource> res;rtv[0]->GetResource(&res);Ptr<ID3D11Texture2D> tex;D3D11_TEXTURE2D_DESC td{},hd{};
+        holeEye->hide->GetDesc(&hd);
+        if(res && SUCCEEDED(res.As(&tex))){tex->GetDesc(&td);
+            if(td.Width==hd.Width && td.Height==hd.Height){
+                e=holeEye;
+                if(!offEyeNoted){offEyeNoted=true;Log::get().note("black hole: a listed far draw (VS %016llX) goes into a %ux%u target (format %u) that is not an eye: bent with the eye whose hole was just drawn.",
+                    (unsigned long long)bindingShaderHash(BindSlot::Vs),td.Width,td.Height,unsigned(td.Format));}
+            }
+        }
+    }
     if(!e || e->frame!=frame || !e->drawn || !e->copied || !e->hideValid || !e->dssTests || !dsv ||
        !state.vsFull || !state.psFlares || !state.sampler || !ensureFlare(ctx,*e,rtv[0])){drop();return;}
     Ptr<ID3D11BlendState> gb;FLOAT f[4]{};UINT m=0;ctx->OMGetBlendState(&gb,f,&m);
@@ -2133,7 +2149,7 @@ void blackHoleAfterDraw(ID3D11DeviceContext* ctx, BlackHoleDrawInstanced draw, u
     // drawing at it at the latest means a frame that loses passes never goes without; a later
     // pass (the arcs) gets the re-cover.
     if(e->pending && (e->seen>=e->last || role=='R')){
-        issue(ctx,draw,e,kAfterStar);e->pending=false;e->drawn=true;++tally.afterStar;
+        issue(ctx,draw,e,kAfterStar);e->pending=false;e->drawn=true;holeEye=e;++tally.afterStar;
         if(traceOn && !trace.on && GetTickCount64()-trace.last>=5000){
             trace.last=GetTickCount64();trace.on=true;trace.target=target;trace.frame=frame;trace.n=0;trace.part=0;trace.at=0;trace.text[0]=0;
         }
@@ -2141,5 +2157,5 @@ void blackHoleAfterDraw(ID3D11DeviceContext* ctx, BlackHoleDrawInstanced draw, u
         issue(ctx,draw,e,kRecover);++tally.recovers;
     }
 }
-void blackHoleShutdown(){blackHoleLookShutdown();for(auto*& r:redirect.rtv)if(r){r->Release();r=nullptr;}if(redirect.dsv){redirect.dsv->Release();redirect.dsv=nullptr;}redirect.on=false;redirect.e=nullptr;redirect.blend.Reset();for(auto& c:blendCache){c.to.Reset();c.from=nullptr;}state=State{};for(auto& e:eyes)e=Eye{};tally={};detail::g_blackHoleWaiting=false;}
+void blackHoleShutdown(){blackHoleLookShutdown();for(auto*& r:redirect.rtv)if(r){r->Release();r=nullptr;}if(redirect.dsv){redirect.dsv->Release();redirect.dsv=nullptr;}redirect.on=false;redirect.e=nullptr;redirect.blend.Reset();for(auto& c:blendCache){c.to.Reset();c.from=nullptr;}state=State{};for(auto& e:eyes)e=Eye{};tally={};holeEye=nullptr;detail::g_blackHoleWaiting=false;}
 }
