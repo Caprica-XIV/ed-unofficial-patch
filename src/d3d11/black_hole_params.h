@@ -10,6 +10,11 @@
 // horizon's angular velocity) sets the innermost stable orbit, where the disk
 // starts.
 //
+// The game's real holes (V404 Cygni, Cygnus X-1, Sagittarius A* and nine
+// more, matched by the hole's name) take the literature's mass, spin,
+// companion and orbit instead of the game's placeholders, the transients in a
+// moderate outburst (experimental.black_hole_real_data, on by default).
+//
 // A hotkey (experimental.black_hole_preset_key) steps through test presets of
 // known holes, real ones and the game's own (EDSM's published values), then
 // back to the journal: a look can be tried without flying there. The hole's

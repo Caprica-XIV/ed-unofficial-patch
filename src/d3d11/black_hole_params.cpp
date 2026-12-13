@@ -118,13 +118,17 @@ double spinOf(double massSun, double period) {
 struct Derived {
     BlackHoleLook look;
     std::string text;
+    Body hole;               // the hole it was derived for (the journal's: the real-data table looks it up by name)
 };
 
 constexpr double kLs = 299792458.0;
 constexpr double kSun = 6.957e8;   // solar radius, metres
 
 // The look of hole `h` among `stars`; `spinGiven` >= 0 overrides the rotation period.
-Derived derive(const Body& h, const std::vector<Body>& stars, double spinGiven, double eddGiven, const char* source) {
+// `levelFromEdd`: the disk's brightness and size follow `eddGiven` rather than
+// the feeding (a transient caught in an outburst of a chosen strength).
+Derived derive(const Body& h, const std::vector<Body>& stars, double spinGiven, double eddGiven, const char* source,
+               bool levelFromEdd = false) {
     const double a = spinGiven >= 0 ? spinGiven : spinOf(h.mass, h.rotation);
     const double rin = std::max(1.6, iscoM(a) / 2.0);   // rs = 2M; the tracer's orbits need r > 1.5
     // The feeding: the strongest of the stars it shares an orbit with.
@@ -147,12 +151,14 @@ Derived derive(const Body& h, const std::vector<Body>& stars, double spinGiven, 
     double level = best > 0 ? std::clamp(1.0 + 0.25 * std::log10(best), 0.0, 1.75) : 0.0;
     const bool super = h.type == "SupermassiveBlackHole" || h.mass > 1e5;
     if (super) level = std::max(level, 0.3);   // the crowded centre's winds feed it whatever the catalogue lists
+    if (levelFromEdd && eddGiven > 0 && !super) level = std::clamp(1.0 + 0.25 * std::log10(eddGiven / 0.1), 0.0, 1.75);
     Derived d;
+    d.hole = h;
     BlackHoleLook& k = d.look;
     k.valid = true;
     k.gain = level > 0.05 ? float(0.8 * level) : 0.04f;
     k.rin = float(rin);
-    k.rout = float(overflow ? 18.0 : std::clamp(8.0 + 6.0 * level, 8.0, 18.0));
+    k.rout = float(overflow && !levelFromEdd ? 18.0 : std::clamp(8.0 + 6.0 * level, 8.0, 18.0));
     k.rout = std::max(k.rout, k.rin * 2.5f);
     k.hue = float(std::clamp(std::pow(10.0 / std::max(h.mass, 0.1), 0.125) * std::pow(std::max(level, 0.05), 0.25), 0.45, 1.6));
     k.halo = float(0.05 * std::clamp(0.3 + 0.7 * level, 0.3, 1.5));
@@ -256,6 +262,93 @@ const std::vector<Preset>& presets() {
         return v;
     }();
     return p;
+}
+
+// ---------------------------------------------------------------- real data
+
+// The game's real holes, as the literature measures them. The game names
+// them (the journal's BodyName, then its system), and its values are mostly
+// a 7- or 8-sun placeholder and a companion placed anywhere (V404 Cygni: 153
+// suns, its K star 12 au out where the real one is at 0.13 and overflowing).
+// Masses, donors, mass ratios and periods from BlackCAT (Corral-Santana et
+// al. 2016, table 5); spins from McClintock et al. (2014, table 1), the
+// unmeasured ones kept from the game's rotation period; Cygnus X-1 from
+// Miller-Jones et al. (2021), GRS 1915+105 from Reid et al. (2014), Swift
+// J1753.5-0127 from the 2025 dynamical mass (8.8 suns).
+//
+// The transients sleep for decades between outbursts and are nearly dark
+// then: they are shown in a moderate outburst (3% of Eddington), not their
+// peak. Cygnus X-1 and GRS 1915+105 shine all the time and keep their own
+// rates, Sagittarius A* its starved one.
+struct Real {
+    const char* game;          // the hole's BodyName in the game
+    const char* title;
+    double spin;               // < 0: unmeasured, the game's rotation period
+    double edd;
+    bool transient;            // the disk follows edd (an outburst), not the feeding
+    std::vector<Body> stars;   // the hole first
+};
+
+constexpr double kOutburst = 0.03;
+
+// A hole of `m1` suns and its Roche-lobe-filling donor of `m2`, `hours` apart
+// in orbit (Kepler gives the separation).
+std::vector<Body> lmxb(const char* hole, double m1, const char* donor, const char* type, const char* lum, double m2, double hours) {
+    const double p = hours * 3600.0;
+    const double sep = std::cbrt(1.32712440018e20 * (m1 + m2) * p * p / (4.0 * 9.8696044011));
+    Body h = star(0, hole, "H", "VII", m1, 0, 'N', 9, 0);
+    Body d = star(1, donor, type, lum, m2, 0, 'N', 9, sep / 1.495978707e11);
+    d.radius = rocheFraction(m2 / m1) * sep;
+    return {h, d};
+}
+
+const std::vector<Real>& reals() {
+    static const std::vector<Real> r = [] {
+        std::vector<Real> v;
+        Body sgr = star(0, "Sagittarius A*", "SupermassiveBlackHole", "VII", 4.3e6, 0, 0, -1, 0);
+        v.push_back({"Sagittarius A*", "real data: Sagittarius A*, the galaxy's centre, fed thinly", 0.9, 1e-8, false, {sgr}});
+        v.push_back({"Cygni X-1", "real data: Cygnus X-1, an O supergiant's wind", 0.95, 0.02, false,
+                     {star(0, "Cygni X-1", "H", "VII", 21.2, 0, 'N', 9, 0), star(1, "HDE 226868", "O", "Iab", 40.6, 20.0, 'N', 9, 0.244)}});   // 5.6 days
+        v.push_back({"GRS 1915+105", "real data: GRS 1915+105, a K giant overflowing, in outburst since 1992", 0.98, 0.7, false,
+                     lmxb("GRS 1915+105", 12.4, "V1487 Aql", "K_OrangeGiant", "III", 0.52, 812.0)});
+        v.push_back({"GS 2023+338", "real data: V404 Cygni, in a moderate outburst", -1, kOutburst, true,
+                     lmxb("GS 2023+338", 9.0, "V404 Cyg", "K_OrangeGiant", "III", 0.54, 155.311)});
+        v.push_back({"SAX J1819.3-2525", "real data: V4641 Sagittarii, in a moderate outburst", -1, kOutburst, true,
+                     lmxb("SAX J1819.3-2525", 6.4, "V4641 Sgr", "B", "III", 4.26, 67.615)});
+        v.push_back({"N Mon 1975", "real data: A0620-00 (V616 Monocerotis), in a moderate outburst", 0.12, kOutburst, true,
+                     lmxb("N Mon 1975", 6.6, "V616 Mon", "K", "V", 0.49, 7.752)});
+        v.push_back({"GRO J1655-40", "real data: GRO J1655-40 (V1033 Scorpii), in a moderate outburst", 0.70, kOutburst, true,
+                     lmxb("GRO J1655-40", 6.0, "V1033 Sco", "F", "IV", 2.52, 62.92)});
+        v.push_back({"GRS 1124-684", "real data: GRS 1124-683 (GU Muscae), in a moderate outburst", -1, kOutburst, true,
+                     lmxb("GRS 1124-684", 5.7, "GU Mus", "K", "V", 0.74, 10.383)});
+        v.push_back({"XTE J1550-564", "real data: XTE J1550-564 (V381 Normae), in a moderate outburst", 0.34, kOutburst, true,
+                     lmxb("XTE J1550-564", 9.1, "V381 Nor", "K", "IV", 0.27, 37.009)});
+        v.push_back({"GRS 1009-45", "real data: GRS 1009-45 (MM Velorum; at least 4.4 suns), in a moderate outburst", -1, kOutburst, true,
+                     lmxb("GRS 1009-45", 4.4, "MM Vel", "K", "V", 0.62, 6.845)});
+        v.push_back({"GS 2000+25", "real data: GS 2000+25 (QZ Vulpeculae), in a moderate outburst", -1, kOutburst, true,
+                     lmxb("GS 2000+25", 7.2, "QZ Vul", "K", "V", 0.29, 8.258)});
+        v.push_back({"Swift J1753.5-0127", "real data: Swift J1753.5-0127, in a moderate outburst", -1, kOutburst, true,
+                     lmxb("Swift J1753.5-0127", 8.8, "Swift J1753.5-0127 donor", "M", "V", 0.20, 3.23)});
+        return v;
+    }();
+    return r;
+}
+
+// The journal's look, or the literature's when the hole is a real one (and
+// experimental.black_hole_real_data allows it).
+Derived withReal(const Derived& journal, bool enabled) {
+    if (!enabled || !journal.look.valid) return journal;
+    for (const Real& e : reals()) {
+        if (_stricmp(e.game, journal.hole.name.c_str()) != 0) continue;
+        std::vector<Body> stars = e.stars;
+        stars[0].rotation = journal.hole.rotation;   // an unmeasured spin stays the game's
+        std::string title = std::string(e.title) + (e.spin < 0 ? " (spin unmeasured: the game's)" : "") + "; the game had";
+        char game[96];
+        std::snprintf(game, sizeof(game), " %.4g suns", journal.hole.mass);
+        title += game;
+        return derive(stars[0], stars, e.spin, e.edd, title.c_str(), e.transient);
+    }
+    return journal;
 }
 
 // ---------------------------------------------------------------- journal
@@ -475,8 +568,10 @@ struct Tick {
     uint32_t keyGen = ~0u;
     int preset = -1;            // -1 the journal
     uint32_t taken = 0;         // the worker revision last taken
-    Derived journal;            // its newest
+    Derived journal;            // its newest, the real data put in where known
+    Derived journalRaw;         // as the worker gave it
     bool journalHave = false;
+    int real = -1;              // experimental.black_hole_real_data as last read (-1 not yet)
     BlackHoleLook look;
     uint32_t revision = 0;
     float fog = 1.0f;           // eased toward 0.2 in supercruise, 1 out of it
@@ -504,6 +599,17 @@ const BlackHoleLook& blackHoleLookTick() {
             Log::get().note("black hole: preset key %s%s (experimental.black_hole_preset_key): each press steps to the next "
                             "known hole, then back to the journal's.", text.empty() ? "(none)" : text.c_str(), tick.key.bound() ? "" : " binds nothing");
         }
+        const int real = cfg.getBool("experimental.black_hole_real_data", true) ? 1 : 0;
+        if (real != tick.real) {
+            const bool first = tick.real < 0;
+            tick.real = real;
+            Log::get().note("black hole: real data %s (experimental.black_hole_real_data): the game's real holes take %s values.",
+                            real ? "on" : "off", real ? "the literature's" : "the game's");
+            if (!first && tick.journalHave) {
+                tick.journal = withReal(tick.journalRaw, real != 0);
+                if (tick.preset < 0) apply(&tick.journal, "journal");
+            }
+        }
     }
     if (!tick.started) {
         tick.started = true;
@@ -527,7 +633,8 @@ const BlackHoleLook& blackHoleLookTick() {
         std::unique_lock<std::mutex> g(g_worker->lock, std::try_to_lock);
         if (g.owns_lock() && g_worker->out.revision != tick.taken) {
             tick.taken = g_worker->out.revision;
-            tick.journal = g_worker->out.look;
+            tick.journalRaw = g_worker->out.look;
+            tick.journal = withReal(tick.journalRaw, tick.real != 0);
             tick.journalHave = g_worker->out.have;
             g.unlock();
             if (tick.preset < 0) apply(tick.journalHave ? &tick.journal : nullptr, tick.journalHave ? "journal" : tick.journal.text.c_str());
