@@ -1475,32 +1475,43 @@ wd.Format=DXGI_FORMAT_R16G16B16A16_FLOAT;
         td.Width,td.Height);
     return true;
 }
-// Once per vertex shader replayed into the whole sky (up to 16): an occlusion
-// query round the replay says how many samples it wrote there, with the
-// game's targets, blend, rasterizer, depth state and pixel shader views at
-// the replay, so a draw that leaves the layer empty can be told apart from
-// one that writes black.
-struct WholeProbe { uint64_t vs=0; Ptr<ID3D11Query> q; bool pending=false; char text[640]{}; };
+// Per vertex shader replayed into the whole sky (up to 16), every 15 s (up to
+// 20 times): an occlusion query round the replay counts the samples it wrote
+// there, and a second round the same draw issued again into the eye with its
+// own depth view and no colour written counts what the game's draw covers
+// there. The first line also gives the game's targets, blend, rasterizer,
+// depth state and pixel shader views at the replay.
+struct WholeProbe { uint64_t vs=0; Ptr<ID3D11Query> q,qe; bool pending=false,said=false; ULONGLONG last=0; int lines=0; char text[640]{}; };
 WholeProbe wholeProbe[16];int wholeProbeN=0;
 void wholeProbePoll(ID3D11DeviceContext* ctx){
     for(int k=0;k<wholeProbeN;++k){
         WholeProbe& p=wholeProbe[k];
         if(!p.pending)continue;
-        UINT64 samples=0;
+        UINT64 samples=0,eye=~0ull;
         if(ctx->GetData(p.q.Get(),&samples,sizeof samples,D3D11_ASYNC_GETDATA_DONOTFLUSH)!=S_OK)continue;
-        p.pending=false;p.q.Reset();
-        Log::get().note("black hole: whole-sky replay of VS %016llX wrote %llu samples; %s.",(unsigned long long)p.vs,(unsigned long long)samples,p.text);
+        if(p.qe && ctx->GetData(p.qe.Get(),&eye,sizeof eye,D3D11_ASYNC_GETDATA_DONOTFLUSH)!=S_OK)continue;
+        p.pending=false;++p.lines;
+        Log::get().note("black hole: whole-sky replay of VS %016llX wrote %llu samples, the same draw in the eye %lld%s%s.",(unsigned long long)p.vs,(unsigned long long)samples,
+            eye==~0ull?-1ll:(long long)eye,p.said?"":"; ",p.said?"":p.text);
+        p.said=true;
     }
 }
 WholeProbe* wholeProbeBegin(ID3D11DeviceContext* ctx,ID3D11Resource* target,ID3D11RenderTargetView* const* grtv,ID3D11DepthStencilView* gdsv,ID3D11ShaderResourceView* const* gsrv){
     wholeProbePoll(ctx);
     const uint64_t vs=bindingShaderHash(BindSlot::Vs);
-    for(int k=0;k<wholeProbeN;++k)if(wholeProbe[k].vs==vs)return nullptr;
+    const ULONGLONG now=GetTickCount64();
+    for(int k=0;k<wholeProbeN;++k){
+        WholeProbe& p=wholeProbe[k];
+        if(p.vs!=vs)continue;
+        if(p.pending || !p.q || p.lines>=20 || now-p.last<15000)return nullptr;
+        p.last=now;p.pending=true;return &p;
+    }
     if(wholeProbeN>=16)return nullptr;
-    WholeProbe& p=wholeProbe[wholeProbeN++];p.vs=vs;
+    WholeProbe& p=wholeProbe[wholeProbeN++];p.vs=vs;p.last=now;
     Ptr<ID3D11Device> dev;ctx->GetDevice(&dev);
     D3D11_QUERY_DESC qd{D3D11_QUERY_OCCLUSION,0};
     if(!dev || FAILED(dev->CreateQuery(&qd,&p.q))){p.q.Reset();return nullptr;}
+    if(FAILED(dev->CreateQuery(&qd,&p.qe)))p.qe.Reset();
     int at=0;auto put=[&](const char* f,auto... a){if(at<int(sizeof p.text)-1){int w=snprintf(p.text+at,sizeof p.text-at,f,a...);if(w>0)at+=w;}};
     int rtvs=0,eyeAt=-1;
     for(int k=0;k<D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT;++k){
@@ -1566,6 +1577,20 @@ void drawWhole(ID3D11DeviceContext* ctx,Eye& e,uint64_t frame,BlackHoleReplay re
     if(swapped)ctx->PSSetShaderResources(0,kViews,gsrv);
     for(auto* s:gsrv)if(s)s->Release();
     ctx->OMSetRenderTargetsAndUnorderedAccessViews(D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT,grtv,gdsv,D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT,D3D11_KEEP_UNORDERED_ACCESS_VIEWS,nullptr,nullptr);
+    if(probe && probe->qe){
+        // The same draw in the eye, writing no colour: its depth state is the game's (none of the
+        // probed draws writes depth or stencil, and a write would put back the values just written).
+        Ptr<ID3D11BlendState> gb;FLOAT gf[4]{};UINT gm=0;ctx->OMGetBlendState(&gb,gf,&gm);
+        D3D11_BLEND_DESC bd{};if(gb)gb->GetDesc(&bd);else{bd.RenderTarget[0].SrcBlend=bd.RenderTarget[0].SrcBlendAlpha=D3D11_BLEND_ONE;
+            bd.RenderTarget[0].DestBlend=bd.RenderTarget[0].DestBlendAlpha=D3D11_BLEND_ZERO;bd.RenderTarget[0].BlendOp=bd.RenderTarget[0].BlendOpAlpha=D3D11_BLEND_OP_ADD;}
+        for(auto& t:bd.RenderTarget)t.RenderTargetWriteMask=0;
+        Ptr<ID3D11Device> dev;ctx->GetDevice(&dev);Ptr<ID3D11BlendState> none;
+        if(dev && SUCCEEDED(dev->CreateBlendState(&bd,&none))){
+            ctx->OMSetBlendState(none.Get(),gf,gm);
+            ctx->Begin(probe->qe.Get());replay(ctx);ctx->End(probe->qe.Get());
+            ctx->OMSetBlendState(gb.Get(),gf,gm);
+        }else probe->qe.Reset();
+    }
     for(auto* r:grtv)if(r)r->Release();
     if(gdsv)gdsv->Release();
 }
