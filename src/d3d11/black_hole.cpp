@@ -1475,6 +1475,60 @@ wd.Format=DXGI_FORMAT_R16G16B16A16_FLOAT;
         td.Width,td.Height);
     return true;
 }
+// Once per vertex shader replayed into the whole sky (up to 16): an occlusion
+// query round the replay says how many samples it wrote there, with the
+// game's targets, blend, rasterizer, depth state and pixel shader views at
+// the replay, so a draw that leaves the layer empty can be told apart from
+// one that writes black.
+struct WholeProbe { uint64_t vs=0; Ptr<ID3D11Query> q; bool pending=false; char text[640]{}; };
+WholeProbe wholeProbe[16];int wholeProbeN=0;
+void wholeProbePoll(ID3D11DeviceContext* ctx){
+    for(int k=0;k<wholeProbeN;++k){
+        WholeProbe& p=wholeProbe[k];
+        if(!p.pending)continue;
+        UINT64 samples=0;
+        if(ctx->GetData(p.q.Get(),&samples,sizeof samples,D3D11_ASYNC_GETDATA_DONOTFLUSH)!=S_OK)continue;
+        p.pending=false;p.q.Reset();
+        Log::get().note("black hole: whole-sky replay of VS %016llX wrote %llu samples; %s.",(unsigned long long)p.vs,(unsigned long long)samples,p.text);
+    }
+}
+WholeProbe* wholeProbeBegin(ID3D11DeviceContext* ctx,ID3D11Resource* target,ID3D11RenderTargetView* const* grtv,ID3D11DepthStencilView* gdsv,ID3D11ShaderResourceView* const* gsrv){
+    wholeProbePoll(ctx);
+    const uint64_t vs=bindingShaderHash(BindSlot::Vs);
+    for(int k=0;k<wholeProbeN;++k)if(wholeProbe[k].vs==vs)return nullptr;
+    if(wholeProbeN>=16)return nullptr;
+    WholeProbe& p=wholeProbe[wholeProbeN++];p.vs=vs;
+    Ptr<ID3D11Device> dev;ctx->GetDevice(&dev);
+    D3D11_QUERY_DESC qd{D3D11_QUERY_OCCLUSION,0};
+    if(!dev || FAILED(dev->CreateQuery(&qd,&p.q))){p.q.Reset();return nullptr;}
+    int at=0;auto put=[&](const char* f,auto... a){if(at<int(sizeof p.text)-1){int w=snprintf(p.text+at,sizeof p.text-at,f,a...);if(w>0)at+=w;}};
+    int rtvs=0,eyeAt=-1;
+    for(int k=0;k<D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT;++k){
+        if(!grtv[k])continue;++rtvs;
+        Ptr<ID3D11Resource> r;grtv[k]->GetResource(&r);if(r.Get()==target)eyeAt=k;
+    }
+    put("the game's targets %d (the eye at %d), depth view %s",rtvs,eyeAt,gdsv?"bound":"none");
+    Ptr<ID3D11BlendState> bs;FLOAT bf[4]{};UINT mask=0;ctx->OMGetBlendState(&bs,bf,&mask);
+    D3D11_BLEND_DESC bd{};if(bs)bs->GetDesc(&bd);const auto& t=bd.RenderTarget[0];
+    put(", blend %s %u,%u/%u,%u write 0x%X%s, sample mask 0x%X",bs&&t.BlendEnable?"on":"off",unsigned(t.SrcBlend),unsigned(t.DestBlend),unsigned(t.SrcBlendAlpha),unsigned(t.DestBlendAlpha),unsigned(t.RenderTargetWriteMask),bd.IndependentBlendEnable?" (independent)":"",mask);
+    Ptr<ID3D11RasterizerState> rs;ctx->RSGetState(&rs);D3D11_RASTERIZER_DESC rd{};
+    if(rs)rs->GetDesc(&rd);
+    put(", raster %s (cull %u, scissor %s, depth clip %s)",rs?"set":"default",unsigned(rs?rd.CullMode:D3D11_CULL_BACK),rs&&rd.ScissorEnable?"on":"off",!rs||rd.DepthClipEnable?"on":"off");
+    if(rs&&rd.ScissorEnable){D3D11_RECT sr[1]{};UINT n=1;ctx->RSGetScissorRects(&n,sr);put(" rect %ld,%ld-%ld,%ld",sr[0].left,sr[0].top,sr[0].right,sr[0].bottom);}
+    D3D11_VIEWPORT vp[1]{};UINT vn=1;ctx->RSGetViewports(&vn,vp);
+    put(", viewport %.0f,%.0f %.0fx%.0f depth %.2f-%.2f",vp[0].TopLeftX,vp[0].TopLeftY,vp[0].Width,vp[0].Height,vp[0].MinDepth,vp[0].MaxDepth);
+    Ptr<ID3D11DepthStencilState> dss;UINT ref=0;ctx->OMGetDepthStencilState(&dss,&ref);D3D11_DEPTH_STENCIL_DESC dd{};if(dss)dss->GetDesc(&dd);
+    put(", depth %s %u, stencil %s",dss&&dd.DepthEnable?"tested":"off",unsigned(dd.DepthFunc),dss&&dd.StencilEnable?"on":"off");
+    put(", PS reads");
+    for(UINT k=0;k<8;++k){
+        if(!gsrv[k])continue;
+        Ptr<ID3D11Resource> r;gsrv[k]->GetResource(&r);D3D11_SHADER_RESOURCE_VIEW_DESC sd{};gsrv[k]->GetDesc(&sd);
+        Ptr<ID3D11Texture2D> tx;D3D11_TEXTURE2D_DESC td{};if(r&&SUCCEEDED(r->QueryInterface(IID_PPV_ARGS(&tx))))tx->GetDesc(&td);
+        put(" t%u:%u %ux%u%s",k,unsigned(sd.Format),td.Width,td.Height,r.Get()==target?" (the eye)":"");
+    }
+    p.pending=true;
+    return &p;
+}
 // Right after a sky layer or a star pass, with its state still bound: the same
 // draw again into the eye's whole-sky layer, with no depth view and the star's
 // linear depth copy (wherever the pass reads it, and t0 for the surface pass)
@@ -1482,6 +1536,7 @@ wd.Format=DXGI_FORMAT_R16G16B16A16_FLOAT;
 // the eye's frame; the game's targets and views go back.
 void drawWhole(ID3D11DeviceContext* ctx,Eye& e,uint64_t frame,BlackHoleReplay replay,ID3D11Resource* target,bool farT0){
     if(!replay || mode!=kShadow || !target)return;
+    wholeProbePoll(ctx);
     Ptr<ID3D11Texture2D> tex;
     if(FAILED(target->QueryInterface(IID_PPV_ARGS(&tex))) || !ensureWhole(ctx,e,tex.Get()))return;
     {D3D11_TEXTURE2D_DESC td{};tex->GetDesc(&td);if(!ensureFar(ctx,td.Width,td.Height))return;}
@@ -1500,10 +1555,13 @@ void drawWhole(ID3D11DeviceContext* ctx,Eye& e,uint64_t frame,BlackHoleReplay re
         if(!depth && gsrv[k] && e.depthRes){Ptr<ID3D11Resource> r;gsrv[k]->GetResource(&r);depth=r.Get()==e.depthRes;}
         if(depth){use[k]=state.farSrv.Get();swapped=true;}
     }
+    WholeProbe* probe=wholeProbeBegin(ctx,target,grtv,gdsv,gsrv);
     ID3D11RenderTargetView* w=e.wholeRtv.Get();
     ctx->OMSetRenderTargetsAndUnorderedAccessViews(1,&w,nullptr,1,D3D11_KEEP_UNORDERED_ACCESS_VIEWS,nullptr,nullptr);
     if(swapped)ctx->PSSetShaderResources(0,kViews,use);
+    if(probe)ctx->Begin(probe->q.Get());
     replay(ctx);
+    if(probe)ctx->End(probe->q.Get());
     ++state.wholeDraws;
     if(swapped)ctx->PSSetShaderResources(0,kViews,gsrv);
     for(auto* s:gsrv)if(s)s->Release();
@@ -2099,5 +2157,5 @@ void blackHoleAfterDraw(ID3D11DeviceContext* ctx, BlackHoleDrawInstanced draw, u
         issue(ctx,draw,e,kRecover);++tally.recovers;
     }
 }
-void blackHoleShutdown(){blackHoleLookShutdown();for(auto*& r:redirect.rtv)if(r){r->Release();r=nullptr;}if(redirect.dsv){redirect.dsv->Release();redirect.dsv=nullptr;}redirect.on=false;redirect.e=nullptr;redirect.blend.Reset();for(auto& c:blendCache){c.to.Reset();c.from=nullptr;}state=State{};for(auto& e:eyes)e=Eye{};tally={};detail::g_blackHoleWaiting=false;}
+void blackHoleShutdown(){blackHoleLookShutdown();for(auto*& r:redirect.rtv)if(r){r->Release();r=nullptr;}if(redirect.dsv){redirect.dsv->Release();redirect.dsv=nullptr;}redirect.on=false;redirect.e=nullptr;redirect.blend.Reset();for(auto& c:blendCache){c.to.Reset();c.from=nullptr;}state=State{};for(auto& e:eyes)e=Eye{};tally={};for(auto& p:wholeProbe)p=WholeProbe{};wholeProbeN=0;detail::g_blackHoleWaiting=false;}
 }
