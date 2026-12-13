@@ -1,4 +1,5 @@
 #include "perf_monitor.h"
+#include "display_refresh.h"
 #include "config_refresh_line.h"
 #include "draw_reissue_line.h"
 #include "draw_mask_line.h"
@@ -2021,32 +2022,48 @@ void perfMonitorNoteSwapChain(IDXGISwapChain* swap) {
     static uint64_t lastMs = 0;
     if (!swap || !dueMs(lastMs, 3000)) return;
     lastMs = stampMs();
-    IDXGIOutput* output = nullptr;
-    const HRESULT outHr = swap->GetContainingOutput(&output);
-    if (FAILED(outHr) || !output) {
-        // Under the XeSS-FG bridge the swap chain handed here can be the proxy: the budget then stays at 11.1 ms. Said once a session.
+    HRESULT outHr = S_OK;
+    const DisplayMonitorResolution<HMONITOR> resolved = resolveDisplayMonitor<HMONITOR, HWND>(
+        [&]() -> HMONITOR {
+            IDXGIOutput* output = nullptr;
+            outHr = swap->GetContainingOutput(&output);
+            if (FAILED(outHr) || !output) return nullptr;
+            DXGI_OUTPUT_DESC desc{};
+            const HRESULT descHr = output->GetDesc(&desc);
+            output->Release();
+            if (FAILED(descHr)) {
+                outHr = descHr;
+                return nullptr;
+            }
+            return desc.Monitor;
+        },
+        []() -> HWND { return xessFgWindow(); },
+        [&]() -> HWND {
+            DXGI_SWAP_CHAIN_DESC swapDesc{};
+            return SUCCEEDED(swap->GetDesc(&swapDesc)) ? swapDesc.OutputWindow : nullptr;
+        },
+        [](HWND hwnd) -> HMONITOR { return MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST); });
+    if (!resolved.monitor) {
+        // Both GetContainingOutput and MonitorFromWindow failed: the budget stays at 11.1 ms. Said once a session.
         static bool noted = false;
         if (!noted) {
             noted = true;
-            Log::get().note("perf: display refresh not read: GetContainingOutput failed (hr=0x%08lX); the presented budget stays at the default",
-                            static_cast<unsigned long>(outHr));
+            Log::get().note(
+                "perf: display refresh not read: GetContainingOutput (hr=0x%08lX) and MonitorFromWindow fallback failed; the presented budget stays at the default",
+                static_cast<unsigned long>(outHr));
         }
         return;
     }
-    DXGI_OUTPUT_DESC desc{};
     uint32_t hz = 0;
     wchar_t device[32] = L"";
-    if (SUCCEEDED(output->GetDesc(&desc)) && desc.Monitor) {
-        MONITORINFOEXW info{};
-        info.cbSize = sizeof(info);
-        if (GetMonitorInfoW(desc.Monitor, &info)) {
-            wcsncpy_s(device, info.szDevice, _TRUNCATE);
-            DEVMODEW mode{};
-            mode.dmSize = sizeof(mode);
-            if (EnumDisplaySettingsW(info.szDevice, ENUM_CURRENT_SETTINGS, &mode) && mode.dmDisplayFrequency > 1) hz = mode.dmDisplayFrequency;
-        }
+    MONITORINFOEXW info{};
+    info.cbSize = sizeof(info);
+    if (GetMonitorInfoW(resolved.monitor, &info)) {
+        wcsncpy_s(device, info.szDevice, _TRUNCATE);
+        DEVMODEW mode{};
+        mode.dmSize = sizeof(mode);
+        if (EnumDisplaySettingsW(info.szDevice, ENUM_CURRENT_SETTINGS, &mode) && mode.dmDisplayFrequency > 1) hz = mode.dmDisplayFrequency;
     }
-    output->Release();
     if (!hz) return;   // 0 and 1 are "the hardware default": not a rate
     const uint32_t milli = hz * 1000u;
     if (g_refreshMilliHz.exchange(milli, std::memory_order_relaxed) != milli)
