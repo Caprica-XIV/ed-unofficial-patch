@@ -5305,7 +5305,10 @@ void STDMETHODCALLTYPE hookedDrawIndexedInstancedIndirect(
     }
     {
         ConcoursePaneScope pane(self, 0, 0, 0, 'Z', kConcoursePaneCalls);   // withheld like a direct draw; no mirror (the counts are on the GPU)
+        const bool bhWaits = self == g_state->ownerCtx && blackHoleWaiting();
+        if (bhWaits) blackHoleBeforeIndirect(self, g_state->frameNo);   // the black hole's hide cycle and far draws (black_hole.h)
         if (!pane.withheld()) g_state->realDrawIndexedInstancedIndirect(self, args, off);
+        if (bhWaits) blackHoleDrawIssued(self);
     }
     // Indirect: the GPU-side argument buffer means count/instances are not
     // knowable here, the same reason drawCensusDrawDirect above logs 0,0.
@@ -5348,7 +5351,10 @@ void STDMETHODCALLTYPE hookedDrawInstancedIndirect(ID3D11DeviceContext* self,
     }
     {
         ConcoursePaneScope pane(self, 0, 0, 0, 'Y', kConcoursePaneCalls);   // withheld like a direct draw; no mirror (the counts are on the GPU)
+        const bool bhWaits = self == g_state->ownerCtx && blackHoleWaiting();
+        if (bhWaits) blackHoleBeforeIndirect(self, g_state->frameNo);   // the black hole's hide cycle and far draws (black_hole.h)
         if (!pane.withheld()) g_state->realDrawInstancedIndirect(self, args, off);
+        if (bhWaits) blackHoleDrawIssued(self);
     }
     if (!foreignContext(self) && pixelProbeLive(g_state)) pixelProbeAfterEye(g_state, self, 0, 0, true);
 }

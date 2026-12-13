@@ -76,6 +76,8 @@ void blackHoleParticleDrawn(ID3D11DeviceContext* ctx);
 // the solar flares, and the eye's targets come back once it is issued.
 void blackHoleBeforeDraw(ID3D11DeviceContext* ctx, uint64_t frame);
 void blackHoleDrawIssued(ID3D11DeviceContext* ctx);
+// The same before an indirect draw (vscreen), which no other black hole path sees; blackHoleDrawIssued after it.
+void blackHoleBeforeIndirect(ID3D11DeviceContext* ctx, uint64_t frame);
 // The game's own lens switched off in its sky layers' draws (eye targets,
 // shadow mode), so the bent sky lenses an unbent sky. Asked per eye draw.
 bool blackHoleUnlensMatches();

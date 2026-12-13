@@ -1953,11 +1953,13 @@ void blackHoleNoteParticleVs(ID3D11DeviceContext* ctx,uint64_t vs,uint64_t frame
     redirectBegin(ctx,frame,listed);
 }
 struct { bool on=false; Ptr<ID3D11BlendState> game; FLOAT f[4]{}; UINT m=0; ID3D11BlendState* from=nullptr; Ptr<ID3D11BlendState> none; } hiding;
-void blackHoleBeforeDraw(ID3D11DeviceContext* ctx,uint64_t frame){
+// In the hide cycle, FFFFFFFFFFFFFFFF stands for every indirect draw.
+constexpr uint64_t kAllIndirect=~0ull;
+bool beforeDraw(ID3D11DeviceContext* ctx,uint64_t frame,bool indirect){
     if(hideCycle.n && ctx && !hiding.on && ctx->GetType()==D3D11_DEVICE_CONTEXT_IMMEDIATE){
         const uint64_t h=hiddenNow();
         const uint64_t vs=g_particleVs?g_particleVs:bindingShaderHash(BindSlot::Vs);
-        if(h && vs==h && eyeFor(boundTarget(ctx),false)){
+        if(h && (vs==h || (indirect && h==kAllIndirect)) && eyeFor(boundTarget(ctx),false)){
             ctx->OMGetBlendState(&hiding.game,hiding.f,&hiding.m);
             if(!hiding.none || hiding.from!=hiding.game.Get()){
                 D3D11_BLEND_DESC bd{};if(hiding.game)hiding.game->GetDesc(&bd);
@@ -1968,12 +1970,31 @@ void blackHoleBeforeDraw(ID3D11DeviceContext* ctx,uint64_t frame){
             }
             if(hiding.none){ctx->OMSetBlendState(hiding.none.Get(),hiding.f,hiding.m);hiding.on=true;}
             else hiding.game.Reset();
-            return;
+            return true;
         }
     }
-    if(!farDrawN || mode!=kShadow || !ctx || redirect.on || ctx->GetType()!=D3D11_DEVICE_CONTEXT_IMMEDIATE)return;
-    if(!farDraw(bindingShaderHash(BindSlot::Vs)))return;
+    if(!farDrawN || mode!=kShadow || !ctx || redirect.on || ctx->GetType()!=D3D11_DEVICE_CONTEXT_IMMEDIATE)return false;
+    if(!farDraw(bindingShaderHash(BindSlot::Vs)))return false;
     redirectBegin(ctx,frame,true);
+    return true;
+}
+void blackHoleBeforeDraw(ID3D11DeviceContext* ctx,uint64_t frame){beforeDraw(ctx,frame,false);}
+// Diagnostic: each vertex shader of an indirect draw into an eye while the hole
+// is up, said once (up to 24), since no other count sees these draws.
+struct { uint64_t vs[24]{}; int n=0; } indirectSeen;
+void blackHoleBeforeIndirect(ID3D11DeviceContext* ctx,uint64_t frame){
+    if(!ctx || mode!=kShadow || ctx->GetType()!=D3D11_DEVICE_CONTEXT_IMMEDIATE)return;
+    void* target=boundTarget(ctx);
+    if(!eyeFor(target,false))return;
+    const uint64_t vs=bindingShaderHash(BindSlot::Vs);
+    bool known=false;for(int k=0;k<indirectSeen.n;++k)known=known||indirectSeen.vs[k]==vs;
+    if(!known && indirectSeen.n<24){
+        indirectSeen.vs[indirectSeen.n++]=vs;
+        Ptr<ID3D11BlendState> bs;FLOAT bf[4]{};UINT m=0;ctx->OMGetBlendState(&bs,bf,&m);D3D11_BLEND_DESC bd{};if(bs)bs->GetDesc(&bd);
+        Log::get().note("black hole: an indirect draw into an eye: VS %016llX, PS %016llX, blend %s (%u,%u).",(unsigned long long)vs,
+            (unsigned long long)bindingShaderHash(BindSlot::Ps),bs&&bd.RenderTarget[0].BlendEnable?"on":"off",unsigned(bd.RenderTarget[0].SrcBlend),unsigned(bd.RenderTarget[0].DestBlend));
+    }
+    beforeDraw(ctx,frame,true);
 }
 // After it: the eye's own targets and blend back; the layer is added back at
 // the next draw seen this frame (the flares come in one run).
