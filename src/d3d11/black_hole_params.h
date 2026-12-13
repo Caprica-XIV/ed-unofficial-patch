@@ -5,7 +5,8 @@
 // rotation period and the stars around it. The companion's wind (by spectral
 // type and luminosity class, falling off as the square of the separation) or
 // its overflow of the Roche lobe (Eggleton) sets the feeding, and so the
-// disk's brightness, size and colour; the spin (from the rotation period, the
+// disk's brightness, size and colour (the outer disk, lit by that star and
+// fed by its gas, takes its colour); the spin (from the rotation period, the
 // horizon's angular velocity) sets the innermost stable orbit, where the disk
 // starts.
 //
@@ -28,6 +29,8 @@ struct BlackHoleLook {
     float tIn = 0;          // the inner edge's temperature, K: the disk's colour as a blackbody
     float jet = 0;          // the polar jets' brightness: the spin and the feeding (0 none)
     float corona = 0;       // the hot gas around the disk, its glow
+    float donorT = 0;       // the feeding star's surface temperature, K: the outer disk's colour (0: no feeding star)
+    float donorTint = 0;    // how much of the outer disk takes it (experimental.black_hole_donor_tint; read every frame, not in revision)
     float fog = 1;          // the corona's share in force: thin in supercruise, whole in normal flight (eased; not in revision)
     uint32_t revision = 0;  // changes whenever the values above do (fog excepted)
 };

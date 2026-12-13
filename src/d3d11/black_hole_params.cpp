@@ -32,6 +32,7 @@ struct Body {
     int parentId = -1;
     std::string name, type, lum;
     double mass = 0, radius = 0, rotation = 0, sma = 0, arrival = 0;
+    double temp = 0;         // surface temperature, K (the journal's; 0 when not given)
 };
 
 bool isHole(const Body& b) { return b.type == "H" || b.type == "SupermassiveBlackHole"; }
@@ -53,6 +54,31 @@ double windOf(const Body& s) {
     const std::string& l = s.lum;
     const bool bright = !l.empty() && l[0] == 'I' && l.rfind("IV", 0) != 0;   // I, Ia, Iab, Ib, II, III
     return giant || bright ? 3.0 * w : w;
+}
+
+// A star's surface temperature, K: the journal's, else a typical one for its
+// spectral type (the presets give none).
+double surfaceOf(const Body& s) {
+    if (s.temp > 0) return s.temp;
+    const std::string& t = s.type;
+    if (t.empty()) return 0.0;
+    if (t[0] == 'W') return 50000.0;   // Wolf-Rayet
+    switch (t[0]) {
+    case 'O': return 35000.0;
+    case 'B': return 18000.0;
+    case 'A': return t == "AeBe" ? 10000.0 : 8500.0;
+    case 'F': return 6800.0;
+    case 'G': return 5600.0;
+    case 'K': return 4500.0;
+    case 'M': return t.find("Super") != std::string::npos ? 3500.0 : 3200.0;
+    case 'L': return 2000.0;
+    case 'T': return 1200.0;
+    case 'Y': return 1000.0;
+    case 'C': return 3000.0;           // carbon stars
+    case 'S': return 3200.0;           // S and MS
+    case 'D': return 15000.0;          // white dwarfs
+    default: return 5000.0;            // T Tauri and the rest
+    }
 }
 
 // Eggleton (1983): the Roche lobe's radius over the separation, q = the
@@ -131,6 +157,9 @@ Derived derive(const Body& h, const std::vector<Body>& stars, double spinGiven, 
         edd = std::clamp(edd, 1e-9, super ? 1e-3 : 1.0);
     }
     k.tIn = float(4.4e7 * std::pow(std::max(h.mass, 0.1), -0.25) * std::pow(edd, 0.25));
+    // The outer disk, lit by the feeding star and made of its gas, takes that
+    // star's colour (the inner disk, millions of kelvin, stays blue-white).
+    k.donorT = feeder ? float(surfaceOf(*feeder)) : 0.0f;
     // The jets: the spin's energy drawn out by the disk's magnetic field
     // (Blandford-Znajek), so the spin squared, plus a floor for the disk's own
     // wind-driven outflow; and only while fed. A stellar hole launches them
@@ -142,15 +171,15 @@ Derived derive(const Body& h, const std::vector<Body>& stars, double spinGiven, 
     // The corona: hot, thin gas over the disk. A giant hole's quiet flow is
     // nearly all of it; a fed stellar one shows a glow over its disk.
     k.corona = float(super ? 0.5 : (level > 0.05 ? 0.15 + 0.25 * level : 0.03));
-    char buf[700];
+    char buf[760];
     std::snprintf(buf, sizeof(buf),
         "%s: %s, %.4g suns, spin a* %.3f (innermost orbit %.2f rs); feeding %s%s%s%s, separation %.0f light-seconds, "
-        "Roche lobe filled %.0f%%%s; accretion %.2g of Eddington, inner edge %.0f K; disk gain %.2f, %.2f to %.1f rs, halo %.3f, "
+        "Roche lobe filled %.0f%%%s, its surface %.0f K; accretion %.2g of Eddington, inner edge %.0f K; disk gain %.2f, %.2f to %.1f rs, halo %.3f, "
         "jets %.2f, corona %.2f",
         source, h.name.c_str(), h.mass, a, rin,
         feeder ? feeder->name.c_str() : "nothing (no star shares its orbit)",
         feeder ? " (" : "", feeder ? feeder->type.c_str() : "", feeder ? ")" : "",
-        bestSep / kLs, bestFill * 100.0, overflow ? ", overflowing" : (feeder ? ", wind-fed" : ""),
+        bestSep / kLs, bestFill * 100.0, overflow ? ", overflowing" : (feeder ? ", wind-fed" : ""), double(k.donorT),
         edd, double(k.tIn), k.gain, k.rin, k.rout, k.halo, k.jet, k.corona);
     d.text = buf;
     return d;
@@ -248,6 +277,7 @@ bool parseScan(const std::string& line, uint64_t* system, Body* b) {
     field(line, "RotationPeriod", nullptr, &b->rotation);
     field(line, "SemiMajorAxis", nullptr, &b->sma);
     field(line, "DistanceFromArrivalLS", nullptr, &b->arrival);
+    field(line, "SurfaceTemperature", nullptr, &b->temp);
     // Written "Parents":[ {"Null":1}, {"Null":0} ], with a space after the bracket.
     size_t p = line.find("\"Parents\":[");
     if (p != std::string::npos) {
@@ -508,6 +538,8 @@ const BlackHoleLook& blackHoleLookTick() {
     const float target = sc == 1 ? 0.2f : 1.0f;
     tick.fog += (target - tick.fog) * std::min(dt / 1.5f, 1.0f);
     tick.look.fog = tick.fog;
+    // How much of the outer disk takes the feeding star's colour (0 none, 1 all of it).
+    tick.look.donorTint = std::clamp(cfg.getFloat("experimental.black_hole_donor_tint", 0.6f), 0.0f, 1.0f);
     return tick.look;
 }
 

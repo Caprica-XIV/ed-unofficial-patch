@@ -116,7 +116,9 @@ cbuffer CB1 : register(b1) { float4 cb1[280]; };
 // the halo, look.y the inner edge's temperature (K; 0: the warm palette),
 // look.z the time (s), look.w 1 when set. Unset (all zero), the macros above apply.
 // bhJet: x the polar jets' brightness, y the corona's (already eased for supercruise).
-cbuffer BHP : register(b3) { float4 bhDisk; float4 bhLook; float4 bhJet; };
+// bhDonor: x the feeding star's surface temperature (K; 0: none), y how much
+// of the outer disk takes its colour (experimental.black_hole_donor_tint).
+cbuffer BHP : register(b3) { float4 bhDisk; float4 bhLook; float4 bhJet; float4 bhDonor; };
 #ifndef BH_JET
 #define BH_JET 0.5
 #endif
@@ -314,10 +316,10 @@ float diskPattern(float lr, float az, float r, float time) {
     float cyc = frac(time / 12.0);
     float a0 = az - w * cyc * 12.0, a1 = az - w * frac(cyc + 0.5) * 12.0 + 1.7;
     float p0 = 0.10 * sin(38.0 * lr + 2.0 * a0) + 0.08 * sin(97.0 * lr - 3.0 * a0);
-    float p1 = 0.10 * sin(38.0 * lr + 2.0 * a1) + 0.08 * sin(97.0 * lr - 3.0 * a1);
-    float w0 = 1.0 - abs(2.0 * cyc - 1.0);              // copy 0 restarts at cyc 0, copy 1 at 0.5: each unseen then
 )HLSL"
-R"HLSL(    return 0.82 + p0 * w0 + p1 * (1.0 - w0);
+R"HLSL(    float p1 = 0.10 * sin(38.0 * lr + 2.0 * a1) + 0.08 * sin(97.0 * lr - 3.0 * a1);
+    float w0 = 1.0 - abs(2.0 * cyc - 1.0);              // copy 0 restarts at cyc 0, copy 1 at 0.5: each unseen then
+    return 0.82 + p0 * w0 + p1 * (1.0 - w0);
 }
 float3 diskColour(float t) {
     // A rough blackbody: deep orange when cool, white, then blue-white when hot.
@@ -430,7 +432,12 @@ void traceRay(V i, float3 dir, float psi, inout float3 col, inout float trans, o
                 float g2 = g * g;
                 // Colour: the gas's temperature (T ~ F^1/4) seen through the shift g, as a blackbody.
                 float3 hueC = bhLook.y > 0.0 ? blackbody(bhLook.y * sqrt(sqrt(F)) * g) : diskColour(sqrt(sqrt(F)) * g * DISK_HUE);
-                col += trans * al * hueC * (DISK_GAIN * F * g2 * g2 * tex);
+                // The outer disk, lit by the feeding star and made of its gas, takes
+                // that star's colour (shifted alike), and sends some of its light back.
+                float wd = (BH_LIVE && bhDonor.x > 0.0) ? bhDonor.y * smoothstep(DISK_IN * 1.5, DISK_OUT * 0.75, r) : 0.0;
+                hueC = lerp(hueC, blackbody(bhDonor.x * g), wd);
+                float Fd = max(F, 0.12 * wd);
+                col += trans * al * hueC * (DISK_GAIN * Fd * g2 * g2 * tex);
                 trans *= 1.0 - al;
                 if (trans < 0.01) break;
             }
@@ -516,7 +523,8 @@ float4 ps_main(V i) : SV_Target {
     // depth copy (t0), red the star's stencil test. A dark cut-out with no
     // colour over it is one the bent sky reads as sky.
     // Three phases of BH_COPY_VIEW seconds: normal, the copy at the pixel, the
-    // copy BH_COPY_SHIFT pixels lower (what lies behind the top of the
+)HLSL"
+R"HLSL(    // copy BH_COPY_SHIFT pixels lower (what lies behind the top of the
     // dashboard, which the game draws after us, shown in the sky above it).
     // Cyan: the star's depth copy holds something nearer than BH_COPY_FAR yet
     // past BH_SCENE_NEAR; magenta: the eye's depth is above zero yet under
@@ -524,8 +532,7 @@ float4 ps_main(V i) : SV_Target {
     float phase = floor(frac(bhLook.z / (3.0 * BH_COPY_VIEW)) * 3.0);
     if (i.skyOk > 0.5 && BH_LIVE && phase > 0.5) {
         int2 p = int2(i.pos.xy) + (phase > 1.5 ? int2(0, BH_COPY_SHIFT) : int2(0, 0));
-)HLSL"
-R"HLSL(        float3 t = float3(0.0, 0.0, 0.0);
+        float3 t = float3(0.0, 0.0, 0.0);
         float ez = eyeDepth.Load(int3(p, 0));
         if (ez > BH_EYE_NEAR_Z) t += float3(0.0, 0.0, 1.0);
         else if (ez > 0.0) t += float3(1.0, 0.0, 1.0);
@@ -1310,8 +1317,8 @@ void updateLook(ID3D11DeviceContext* ctx){
     const BlackHoleLook& k=blackHoleLookTick();
     if(!state.look){
         Ptr<ID3D11Device> dev;ctx->GetDevice(&dev);if(!dev)return;
-        D3D11_BUFFER_DESC bd{};bd.ByteWidth=48;bd.Usage=D3D11_USAGE_DEFAULT;bd.BindFlags=D3D11_BIND_CONSTANT_BUFFER;
-        const float zero[12]{};D3D11_SUBRESOURCE_DATA init{zero,0,0};
+        D3D11_BUFFER_DESC bd{};bd.ByteWidth=64;bd.Usage=D3D11_USAGE_DEFAULT;bd.BindFlags=D3D11_BIND_CONSTANT_BUFFER;
+        const float zero[16]{};D3D11_SUBRESOURCE_DATA init{zero,0,0};
         if(FAILED(dev->CreateBuffer(&bd,&init,&state.look)))return;
         state.lookRevision=0;
     }
@@ -1319,7 +1326,8 @@ void updateLook(ID3D11DeviceContext* ctx){
     state.lookRevision=k.revision;
     static const ULONGLONG start=GetTickCount64();
     const float seconds=float((GetTickCount64()-start)%3600000ull)/1000.0f;
-    const float v[12]={k.gain,k.rin,k.rout,k.hue,k.halo,k.tIn,seconds,k.valid?1.0f:0.0f,k.jet,k.corona*k.fog,starStencil.packed,starStencil.enabled};
+    const float v[16]={k.gain,k.rin,k.rout,k.hue,k.halo,k.tIn,seconds,k.valid?1.0f:0.0f,k.jet,k.corona*k.fog,starStencil.packed,starStencil.enabled,
+                       k.valid?k.donorT:0.0f,k.donorTint,0.0f,0.0f};
     ctx->UpdateSubresource(state.look.Get(),0,nullptr,v,0,0);
 }
 // The sky cache: a cube of 1024 texels a face, half floats, alpha 1 where an
