@@ -1068,13 +1068,16 @@ int parseHashes(const std::string& list,uint64_t* got,int most){
 // Diagnostic (experimental.black_hole_hide_cycle): the listed vertex shaders'
 // draws into an eye are hidden one at a time (colour writes off), 5 s each,
 // then 5 s with none; each change is logged, so a capture's time says which
-// draw was missing from it.
-struct { uint64_t vs[32]{}; int n=0; int shown=-2; } hideCycle;
+// draw was missing from it. "auto": the list is the vertex shaders seen
+// drawing into a target other than an eye after the hole in the same frame
+// (each logged once when found), hidden on any target.
+struct { uint64_t vs[32]{}; int n=0; int shown=-2; uint64_t shownVs=0; bool autoOn=false; } hideCycle;
 uint64_t hiddenNow(){
     if(!hideCycle.n)return 0;
     const int k=int((GetTickCount64()/5000)%ULONGLONG(hideCycle.n+1));
-    if(k!=hideCycle.shown){
-        hideCycle.shown=k;
+    const uint64_t at=k<hideCycle.n?hideCycle.vs[k]:0;
+    if(k!=hideCycle.shown || at!=hideCycle.shownVs){
+        hideCycle.shown=k;hideCycle.shownVs=at;
         if(k<hideCycle.n)Log::get().note("black hole hide cycle: hiding %016llX (%d of %d).",(unsigned long long)hideCycle.vs[k],k+1,hideCycle.n);
         else Log::get().note("black hole hide cycle: hiding nothing.");
     }
@@ -1102,10 +1105,12 @@ void blackHoleConfigure(Config& cfg){
             Log::get().note("black hole: far draws bent like the solar flares (experimental.black_hole_far_draws): %d%s%s.",n,n?", ":"",n?list.c_str():"");
         }
         const std::string cycle=cfg.getString("experimental.black_hole_hide_cycle","");
-        uint64_t hc[32]{};const int hn=parseHashes(cycle,hc,32);
-        if(hn!=hideCycle.n || memcmp(hc,hideCycle.vs,sizeof hc)!=0){
-            memcpy(hideCycle.vs,hc,sizeof hc);hideCycle.n=hn;hideCycle.shown=-2;
-            Log::get().note("black hole hide cycle (experimental.black_hole_hide_cycle): %d draws, hidden one at a time for 5 s each in the eyes.",hn);
+        const bool autoCycle=cycle=="auto";
+        uint64_t hc[32]{};const int hn=autoCycle?0:parseHashes(cycle,hc,32);
+        if(autoCycle!=hideCycle.autoOn || (!autoCycle && (hn!=hideCycle.n || memcmp(hc,hideCycle.vs,sizeof hc)!=0))){
+            memcpy(hideCycle.vs,hc,sizeof hc);hideCycle.n=hn;hideCycle.shown=-2;hideCycle.shownVs=0;hideCycle.autoOn=autoCycle;
+            if(autoCycle)Log::get().note("black hole hide cycle (experimental.black_hole_hide_cycle): auto, the draws into other targets after the hole, hidden one at a time for 5 s each as they are found.");
+            else Log::get().note("black hole hide cycle (experimental.black_hole_hide_cycle): %d draws, hidden one at a time for 5 s each in the eyes.",hn);
         }
     }
     configured=true;mode=want;hlslPath=path;
@@ -1955,11 +1960,28 @@ void blackHoleNoteParticleVs(ID3D11DeviceContext* ctx,uint64_t vs,uint64_t frame
 struct { bool on=false; Ptr<ID3D11BlendState> game; FLOAT f[4]{}; UINT m=0; ID3D11BlendState* from=nullptr; Ptr<ID3D11BlendState> none; } hiding;
 // In the hide cycle, FFFFFFFFFFFFFFFF stands for every indirect draw.
 constexpr uint64_t kAllIndirect=~0ull;
+// Auto hide cycle: a draw into a target that is not an eye, after the hole
+// was drawn this frame, adds its vertex shader to the cycle (logged once).
+void autoCycleNote(ID3D11DeviceContext* ctx,uint64_t frame,bool indirect,uint64_t vs,void* target){
+    if(!target || eyeFor(target,false) || hideCycle.n>=32)return;
+    bool after=false;for(auto& ee:eyes)after=after||(ee.drawn && ee.frame==frame);
+    if(!after)return;
+    for(int k=0;k<hideCycle.n;++k)if(hideCycle.vs[k]==vs)return;
+    hideCycle.vs[hideCycle.n++]=vs;
+    D3D11_TEXTURE2D_DESC td{};Ptr<ID3D11Texture2D> tex;
+    if(SUCCEEDED(static_cast<ID3D11Resource*>(target)->QueryInterface(IID_PPV_ARGS(&tex))))tex->GetDesc(&td);
+    Ptr<ID3D11BlendState> bs;FLOAT bf[4]{};UINT m=0;ctx->OMGetBlendState(&bs,bf,&m);D3D11_BLEND_DESC bd{};if(bs)bs->GetDesc(&bd);
+    Log::get().note("black hole hide cycle: found %016llX (PS %016llX)%s into %ux%u format %u, blend %s (%u,%u); %d in the cycle.",(unsigned long long)vs,
+        (unsigned long long)bindingShaderHash(BindSlot::Ps),indirect?" indirect":"",td.Width,td.Height,unsigned(td.Format),
+        bs&&bd.RenderTarget[0].BlendEnable?"on":"off",unsigned(bd.RenderTarget[0].SrcBlend),unsigned(bd.RenderTarget[0].DestBlend),hideCycle.n);
+}
 bool beforeDraw(ID3D11DeviceContext* ctx,uint64_t frame,bool indirect){
-    if(hideCycle.n && ctx && !hiding.on && ctx->GetType()==D3D11_DEVICE_CONTEXT_IMMEDIATE){
-        const uint64_t h=hiddenNow();
+    if((hideCycle.n || hideCycle.autoOn) && ctx && !hiding.on && ctx->GetType()==D3D11_DEVICE_CONTEXT_IMMEDIATE){
         const uint64_t vs=g_particleVs?g_particleVs:bindingShaderHash(BindSlot::Vs);
-        if(h && (vs==h || (indirect && h==kAllIndirect)) && eyeFor(boundTarget(ctx),false)){
+        void* target=boundTarget(ctx);
+        if(hideCycle.autoOn)autoCycleNote(ctx,frame,indirect,vs,target);
+        const uint64_t h=hiddenNow();
+        if(h && (vs==h || (indirect && h==kAllIndirect)) && (hideCycle.autoOn || eyeFor(target,false))){
             ctx->OMGetBlendState(&hiding.game,hiding.f,&hiding.m);
             if(!hiding.none || hiding.from!=hiding.game.Get()){
                 D3D11_BLEND_DESC bd{};if(hiding.game)hiding.game->GetDesc(&bd);
@@ -1985,10 +2007,9 @@ struct { uint64_t vs[24]{}; int n=0; } indirectSeen;
 void blackHoleBeforeIndirect(ID3D11DeviceContext* ctx,uint64_t frame){
     if(!ctx || mode!=kShadow || ctx->GetType()!=D3D11_DEVICE_CONTEXT_IMMEDIATE)return;
     void* target=boundTarget(ctx);
-    if(!eyeFor(target,false))return;
     const uint64_t vs=bindingShaderHash(BindSlot::Vs);
     bool known=false;for(int k=0;k<indirectSeen.n;++k)known=known||indirectSeen.vs[k]==vs;
-    if(!known && indirectSeen.n<24){
+    if(!known && indirectSeen.n<24 && eyeFor(target,false)){
         indirectSeen.vs[indirectSeen.n++]=vs;
         Ptr<ID3D11BlendState> bs;FLOAT bf[4]{};UINT m=0;ctx->OMGetBlendState(&bs,bf,&m);D3D11_BLEND_DESC bd{};if(bs)bs->GetDesc(&bd);
         Log::get().note("black hole: an indirect draw into an eye: VS %016llX, PS %016llX, blend %s (%u,%u).",(unsigned long long)vs,
