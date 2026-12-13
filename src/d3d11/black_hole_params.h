@@ -15,7 +15,7 @@
 // companion and orbit instead of the game's placeholders, the transients in a
 // moderate outburst (experimental.black_hole_real_data, on by default).
 //
-// A hotkey (experimental.black_hole_preset_key) steps through test presets of
+// A hotkey (experimental.black_hole_preset_key, none by default) steps through test presets of
 // known holes, real ones and the game's own (EDSM's published values), then
 // back to the journal: a look can be tried without flying there. The hole's
 // size on the sky stays the game's.

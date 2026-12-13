@@ -592,7 +592,7 @@ const BlackHoleLook& blackHoleLookTick() {
     Config& cfg = Config::get();
     if (cfg.generation() != tick.keyGen) {
         tick.keyGen = cfg.generation();
-        const std::string text = cfg.getString("experimental.black_hole_preset_key", "CTRL+SHIFT+B");
+        const std::string text = cfg.getString("experimental.black_hole_preset_key", "");
         if (text != tick.keyText) {
             tick.keyText = text;
             tick.key.setBinding(text.c_str());

@@ -1038,12 +1038,14 @@ bool blackHoleUnlensMatches(){
 void blackHoleUnlensBegin(ID3D11DeviceContext* ctx){unlensBegin(ctx);}
 void blackHoleUnlensEnd(ID3D11DeviceContext* ctx){unlensEnd(ctx);}
 void blackHoleConfigure(Config& cfg){
-    std::string value=cfg.getString("experimental.black_hole_lens","off");
+    std::string value=cfg.getString("experimental.black_hole_lens","shadow");
     Mode want=value=="marker"?kMarker:value=="shadow"?kShadow:kOff;
+    const bool unknown=want==kOff && value!="off";
     std::string path=cfg.getString("experimental.black_hole_hlsl","");
     if(!configured || want!=mode || path!=hlslPath)
-        Log::get().note("black hole: %s%s%s.",want==kMarker?"test marker on the game's lens slots":want==kShadow?"shadow and photon ring on the game's lens slots":"off",
-            path.empty()?"":", hot-reload file ",path.c_str());
+        Log::get().note("black hole: %s%s%s%s%s.",want==kMarker?"test marker on the game's lens slots":want==kShadow?"shadow and photon ring on the game's lens slots":"off",
+            unknown?" (experimental.black_hole_lens = \"":"",unknown?value.c_str():"",unknown?"\" is none of shadow, off, marker)":"",
+            path.empty()?"":(std::string(", hot-reload file ")+path).c_str());
     if(path!=hlslPath){state.lastCheck=0;state.stamp=FILETIME{};state.source.clear();state.failed=false;}
     configured=true;mode=want;hlslPath=path;
     detail::g_blackHoleOn=mode!=kOff;
@@ -1727,13 +1729,13 @@ void blackHoleEnd(ID3D11DeviceContext* ctx, BlackHoleDrawInstanced draw, uint64_
     if(now){issue(ctx,draw,e,kPlain);++tally.atStars;if(e)e->drawn=true;}
     if(!state.noted){state.noted=true;Log::get().note("black hole: first draw on an eye target, after the game's starfield draw; game state restored after each.");}
     const ULONGLONG t=GetTickCount64();
-    if(t-tally.lastLog>=10000){
+    if(t-tally.lastLog>=60000){
         tally.lastLog=t;
         Log::get().note("black hole: draws at the starfield %llu, after the companion star %llu, waits that never ended %llu, re-covers after a late star pass %llu; eye waits for %d / %d passes, last frame's passes \"%s\" / \"%s\", depth copy %s / %s; solar flare draws %llu, on an eye target %llu, into the flare layer %llu (layer added back %llu, lost to a frame's end %llu), else covered again over the hole %llu, skipped without a depth buffer %llu; sky cache fills %llu.",
             tally.atStars,tally.afterStar,tally.missed,tally.recovers,eyes[0].last,eyes[1].last,eyes[0].lastSeq,eyes[1].lastSeq,
             eyes[0].depth?"held":"none",eyes[1].depth?"held":"none",tally.flares,tally.flaresOnEye,tally.flareLayered,tally.flareAdded,tally.flareMissed,tally.flareRecovers,tally.flareNoDepth,state.cacheFills);
     }
-    if(cb0 && cb1)probeConstants(ctx,cb0.Get(),cb1.Get(),target);
+    if(cb0 && cb1 && mode==kMarker)probeConstants(ctx,cb0.Get(),cb1.Get(),target);   // the camera registers: a marker check's, not every flight's
 }
 // The star's solar flare billboards (particle_fix.cpp kFlareVs): drawn after
 // the hole, far behind it, and tested only against what is nearer.
@@ -1895,7 +1897,7 @@ void blackHoleAfterDraw(ID3D11DeviceContext* ctx, BlackHoleDrawInstanced draw, u
     if(flare)++tally.flares;
     Eye* e=eyeFor(target,false);
     if(!e)return;
-    if(flare && !order.on && e->frame==frame && GetTickCount64()-order.last>=30000){
+    if(mode==kMarker && flare && !order.on && e->frame==frame && GetTickCount64()-order.last>=30000){
         order.last=GetTickCount64();order.on=true;order.target=target;order.frame=frame;order.n=0;order.flares=0;order.at=0;order.text[0]=0;
         orderNote(vsHash,true,true);
     }
