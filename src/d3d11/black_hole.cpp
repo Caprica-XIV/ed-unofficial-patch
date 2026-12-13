@@ -1981,7 +1981,9 @@ constexpr uint64_t kSolarFlareVs=0x06DFDD62A0DF8791ull;
 // reads, and once the run of beams is over the draw after the star is made
 // again (kRedraw): the shadow hides them, the lens bends them.
 constexpr uint64_t kNeutronBeamVs[2]={0x2943865EDBA6E60Dull,0xB83C108DD3EECC4Bull};
-bool neutronBeam(uint64_t vs){return vs==kNeutronBeamVs[0] || vs==kNeutronBeamVs[1];}
+// Off: the census and the occlusion counts show both shaders cover no sample in the game's own draw,
+// so they are not what paints the star's beams; the redraw after them only re-lensed the eye's picture.
+bool neutronBeam(uint64_t vs){(void)vs;return false;}
 // Once per beam shader: its blend, depth state and the views it reads, so a
 // replay into the whole sky can be checked against what the draw needs.
 void noteBeamState(ID3D11DeviceContext* ctx,uint64_t vs,const Eye& e){
