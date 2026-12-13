@@ -310,7 +310,7 @@ struct FlatUiMapAaTally {
 // (2026-11-20 observation, 30 s in the cockpit: 1800 draws a pair, every one the phase, none zero or other). Left in the scene it writes no depth and no motion slot, so its
 // pixels take deep space's camera motion and smear when the ship turns. The take also needs the screen-depth remap (ui_holo_remap.h, admitted by the shared layer's begin step
 // from the DXBC captured at creation); a draw it cannot admit is refused to stock there, never taken unremapped.
-// The radar's pairs (DF3503CD, 5453D19B, A2C2D551, 9B34C331, 9611A454, B932058F, the icon core F8D8A92E) stay in the game's frame: they carry no camera rows on any draw, so their
+// The radar's pairs (2A6B42C6, 5453D19B, A2C2D551, 9B34C331, 9611A454, B932058F, the icon core 855D6B41) stay in the game's frame: they carry no camera rows on any draw, so their
 // jitter cannot be read (2026-10-09 13:51 flight, the loading screen's ghost: one pair of a hologram taken and six left split one picture). The frosted base 72B92CF7CB0182D0
 // is no part of the hologram: it is drawn with the station menu's base VS (C4B4B334), never with the sphere's, and no family names it.
 inline bool flatUiLayerTakesFamily(UiLayerFamily f) {

@@ -88,9 +88,9 @@ inline FlatProjectionRecipes flatProjectionDrawRecipes(uint64_t vs, uint64_t ps)
     case 0x8289669D93A18C1Dull: if (ps == 0xC6E6E419DA9F6FADull) result.add(S::Vertex,2,L::ForwardDp4,10); break;
     case 0x963B52C73B4143ACull: if (ps == 0x50364C9D994141D5ull) result.add(S::Vertex,2,L::ForwardDp4,10); break;
     // b2[6..9] and [7..10]: clip is a scalar-weighted row sum.
-    case 0xDF3503CD07F9B10Cull:
-        if (ps == 0x8C08EB252B0F6095ull || ps == 0x76BF170A625F18E3ull ||
-            ps == 0x02CC981DF36257C3ull) result.add(S::Vertex,2,L::ForwardColumns,6); break;
+    case 0x2A6B42C61152A2B2ull:
+        if (ps == 0x109EC520C264F17Aull || ps == 0x476BFE0758D13373ull ||
+            ps == 0x76BF170A625F18E3ull || ps == 0x02CC981DF36257C3ull) result.add(S::Vertex,2,L::ForwardColumns,6); break;
     case 0xB932058F26B76691ull: if (ps == 0x65861AC394D51526ull) result.add(S::Vertex,2,L::ForwardColumns,6); break;
     case 0x9611A454527F7FEBull: if (ps == 0x1E1C49DC51C0E509ull) result.add(S::Vertex,2,L::ForwardColumns,7); break;
     default: break;
@@ -396,7 +396,7 @@ inline FlatProjectionRecipes flatProjectionDrawRecipes(uint64_t vs, uint64_t ps)
     case 0x1A6EE8FA9FE4F7B6ull: if (ps == 0x62FB9466E5F672F3ull) result.add(S::Vertex,0,L::ForwardDp4,4); break;
     case 0x5453D19B6D362364ull: if (ps == 0x289C3EA6EA3EFAF9ull) result.add(S::Vertex,2,L::ForwardColumns,6); break;
     case 0xB932058F26B76691ull: if (ps == 0x0FAE3495E01DE787ull) result.add(S::Vertex,2,L::ForwardColumns,6); break;
-    case 0xDF3503CD07F9B10Cull: if (ps == 0x76BF170A625F18E3ull) result.add(S::Vertex,2,L::ForwardColumns,6); break;
+    case 0x2A6B42C61152A2B2ull: if (ps == 0x76BF170A625F18E3ull) result.add(S::Vertex,2,L::ForwardColumns,6); break;
     case 0x9611A454527F7FEBull: if (ps == 0x5270C41523EAF95Aull) result.add(S::Vertex,2,L::ForwardColumns,7); break;
     case 0xA2C2D5510BF1926Dull: if (ps == 0x4F39912FEED610E2ull) result.add(S::Vertex,2,L::ForwardColumns,7); break;
     case 0x9B34C331902DC1EDull: if (ps == 0x9FDA9FAB05B654BDull) result.add(S::Vertex,2,L::ForwardColumns,8); break;

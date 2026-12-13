@@ -50,7 +50,7 @@
 // THE SHADERS, by signature (the first family's vertex shader names it):
 //   A  vs 1989E6D3B405FDE0 + ps EAB8A1C95A13FFBE    hologram panels        TEXCOORD0 xyzw, TEXCOORD6 xyz, SV_POSITION
 //   B  vs 0465548F9DE478A3 + ps 59A23EE4E4F29063    hologram panels        TEXCOORD0 xyzw, TEXCOORD7 xy, SV_POSITION
-//   C  vs DF3503CD07F9B10C + ps 8C08EB252B0F6095                           M_TEXCOORD xy, SV_POSITION
+//   C  vs 2A6B42C61152A2B2 + ps 109EC520C264F17A                           RADAR_LOCALKEY_COLOUR xyz, M_TEXCOORD xy, SV_POSITION
 //   D  vs 44DDCDEBAEA137D8 + ps 1DDFB30B70E72A50                           RADAR_LOCALKEY_COLOUR xyzw, RADAR_LOCALKEY_POSITIONOFFSET xyzw, M_TEXCOORD x, SV_POSITION
 //   E  vs 9B34C331902DC1ED + ps 3B3433E4FEBBC37B                           RADAR_LOCALKEY_COLOUR xyzw, RADAR_LOCALKEY_POSITIONOFFSET xyz, SV_POSITION
 //   F  vs 9611A454527F7FEB + ps 1E1C49DC51C0E509                           RADAR_LOCALKEY_COLOUR xyz, RADAR_LOCALKEY_POSITIONOFFSET xy, SV_POSITION
@@ -157,6 +157,7 @@ constexpr char kSrvTurretHudGsB[] = EDVR_SRV_TURRET_GS_HEAD
     EDVR_SRV_TURRET_GS_TAIL;
 
 constexpr char kSrvTurretHudGsC[] = EDVR_SRV_TURRET_GS_HEAD
+    "    float3 c : __USER_RADAR_LOCALKEY_COLOUR;\n"
     "    float2 m : __USER_VERTEX_M_TEXCOORD;\n"
     "    float4 pos : SV_Position;"
     EDVR_SRV_TURRET_GS_TAIL;
