@@ -1099,6 +1099,7 @@ bool farDraw(uint64_t vs){for(int k=0;k<farDrawN;++k)if(farDraws[k]==vs)return t
 // those are taken back out of the bent layer and drawn into the eye unbent.
 uint64_t farSplit[8]{};int farSplitN=0;float farSplitM=1.0e6f;
 unsigned long long splitClamps=0,splitUnbent=0,splitNoDepth=0;   // the tally's counts
+float sceneMaskM=0.0f;unsigned long long sceneMasks=0,sceneMaskNoDepth=0;   // black_hole_scene_mask_m; masks drawn, swaps left without a depth view
 void splitProbeLog(ID3D11DeviceContext* ctx);   // defined with the split, further down
 bool farSplitBound(){
     const uint64_t v=bindingShaderHash(BindSlot::Vs),p=bindingShaderHash(BindSlot::Ps);
@@ -1219,6 +1220,12 @@ void blackHoleConfigure(Config& cfg){
                 memcpy(farSplit,g,sizeof g);farSplitN=n;farSplitM=m>0.0f?m:1.0e6f;
                 Log::get().note("black hole: listed far draws split by distance (experimental.black_hole_far_split): %d%s%s; lights nearer than %g m drawn unbent.",n,n?", ":"",n?fs.c_str():"",double(farSplitM));
             }
+        }
+        {
+            const float m=cfg.getFloat("experimental.black_hole_scene_mask_m",0.0f);
+            if(m!=sceneMaskM){sceneMaskM=m;Log::get().note("black hole: glow_from_whole views %s (experimental.black_hole_scene_mask_m).",
+                m>0.0f?"keep the game's picture where the eye's linear depth is past the distance, the whole sky nearer":"read the whole sky everywhere");
+                if(m>0.0f)Log::get().note("black hole: scene mask distance %g.",double(m));}
         }
         const std::string sky=cfg.getString("experimental.black_hole_sky_draws","");
         uint64_t sg[8]{};const bool all=sky.find("auto")!=std::string::npos;const int sn=all?0:parseHashes(sky,sg,8);
@@ -2004,9 +2011,9 @@ void blackHoleEnd(ID3D11DeviceContext* ctx, BlackHoleDrawInstanced draw, uint64_
     if(t-tally.lastLog>=60000){
         tally.lastLog=t;
         splitProbeLog(ctx);
-        Log::get().note("black hole: draws at the starfield %llu, after the companion star %llu, waits that never ended %llu, re-covers after a late star pass %llu; eye waits for %d / %d passes, last frame's passes \"%s\" / \"%s\", depth copy %s / %s; solar flare draws %llu, on an eye target %llu, into the flare layer %llu (layer added back %llu, lost to a frame's end %llu), else covered again over the hole %llu, skipped without a depth buffer %llu; sky cache fills %llu; listed far draws %llu, into the flare layer %llu; other far draws before the hole into the whole sky %llu; draws before the starfield into it %llu; listed far draws reading far depth %llu; far-depth draws %llu; glow draws with no depth view %llu; glow draws from the whole sky %llu (left as they are %llu); hole draws without this frame's whole sky %llu; glare split by distance %llu, near lights drawn unbent %llu, split with no light depth %llu.",
+        Log::get().note("black hole: draws at the starfield %llu, after the companion star %llu, waits that never ended %llu, re-covers after a late star pass %llu; eye waits for %d / %d passes, last frame's passes \"%s\" / \"%s\", depth copy %s / %s; solar flare draws %llu, on an eye target %llu, into the flare layer %llu (layer added back %llu, lost to a frame's end %llu), else covered again over the hole %llu, skipped without a depth buffer %llu; sky cache fills %llu; listed far draws %llu, into the flare layer %llu; other far draws before the hole into the whole sky %llu; draws before the starfield into it %llu; listed far draws reading far depth %llu; far-depth draws %llu; glow draws with no depth view %llu; glow draws from the whole sky %llu (left as they are %llu); hole draws without this frame's whole sky %llu; glare split by distance %llu, near lights drawn unbent %llu, split with no light depth %llu; scene masks %llu, scene views with no depth to mask by %llu.",
             tally.atStars,tally.afterStar,tally.missed,tally.recovers,eyes[0].last,eyes[1].last,eyes[0].lastSeq,eyes[1].lastSeq,
-            eyes[0].depth?"held":"none",eyes[1].depth?"held":"none",tally.flares,tally.flaresOnEye,tally.flareLayered,tally.flareAdded,tally.flareMissed,tally.flareRecovers,tally.flareNoDepth,state.cacheFills,tally.farDraws,tally.farLayered,tally.beforeHole,tally.skyBefore,tally.farDepthSwaps,tally.farDepthUpstream,tally.glowNoDepth,tally.glowWhole,tally.glowWholeRefused,tally.noWhole,splitClamps,splitUnbent,splitNoDepth);
+            eyes[0].depth?"held":"none",eyes[1].depth?"held":"none",tally.flares,tally.flaresOnEye,tally.flareLayered,tally.flareAdded,tally.flareMissed,tally.flareRecovers,tally.flareNoDepth,state.cacheFills,tally.farDraws,tally.farLayered,tally.beforeHole,tally.skyBefore,tally.farDepthSwaps,tally.farDepthUpstream,tally.glowNoDepth,tally.glowWhole,tally.glowWholeRefused,tally.noWhole,splitClamps,splitUnbent,splitNoDepth,sceneMasks,sceneMaskNoDepth);
     }
     if(cb0 && cb1 && mode==kMarker)probeConstants(ctx,cb0.Get(),cb1.Get(),target);   // the camera registers: a marker check's, not every flight's
 }
@@ -2132,6 +2139,42 @@ void splitProbeLog(ID3D11DeviceContext* ctx){
     for(int k=0;k<9;++k)at+=snprintf(b+at,sizeof(b)-at,"%s%s%g m %.0f",k?", ":"",k?"":"all (game depth) ",double(kSplitProbeM[k]),split.draws[k]?double(split.samples[k])/double(split.draws[k]):-1.0);
     Log::get().note("black hole: glare samples a draw, lights nearer than: %s.",b);
 }
+// One full-screen triangle with our pixel shader into rt (w x h), reading
+// in[0..n) (n <= 4) at PS t0..; the game's state around it put back.
+void fullPass(ID3D11DeviceContext* ctx,ID3D11PixelShader* ps,ID3D11RenderTargetView* rt,UINT w,UINT h,ID3D11ShaderResourceView* const* in,UINT n){
+    // The game's state around one full-screen triangle.
+    Ptr<ID3D11VertexShader> gvs;Ptr<ID3D11PixelShader> gps;Ptr<ID3D11GeometryShader> ggs;Ptr<ID3D11HullShader> ghs;Ptr<ID3D11DomainShader> gds;
+    ID3D11ClassInstance* vci[256]{};ID3D11ClassInstance* pci[256]{};ID3D11ClassInstance* gci[256]{};UINT vcn=256,pcn=256,gcn=256;
+    ctx->VSGetShader(&gvs,vci,&vcn);ctx->PSGetShader(&gps,pci,&pcn);ctx->GSGetShader(&ggs,gci,&gcn);ctx->HSGetShader(&ghs,nullptr,nullptr);ctx->DSGetShader(&gds,nullptr,nullptr);
+    Ptr<ID3D11InputLayout> gil;ctx->IAGetInputLayout(&gil);D3D11_PRIMITIVE_TOPOLOGY gtp{};ctx->IAGetPrimitiveTopology(&gtp);
+    Ptr<ID3D11RasterizerState> grs;ctx->RSGetState(&grs);
+    D3D11_VIEWPORT gvp[D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE]{};UINT gvpn=D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE;ctx->RSGetViewports(&gvpn,gvp);
+    Ptr<ID3D11BlendState> gbs;FLOAT gbf[4]{};UINT gbm=0;ctx->OMGetBlendState(&gbs,gbf,&gbm);
+    Ptr<ID3D11DepthStencilState> gdss;UINT gref=0;ctx->OMGetDepthStencilState(&gdss,&gref);
+    ID3D11RenderTargetView* grtv[D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT]{};ID3D11DepthStencilView* gdsv=nullptr;
+    ctx->OMGetRenderTargets(D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT,grtv,&gdsv);
+    ID3D11ShaderResourceView* gsrv[4]{};ctx->PSGetShaderResources(0,n,gsrv);
+    ctx->VSSetShader(split.vs.Get(),nullptr,0);ctx->PSSetShader(ps,nullptr,0);ctx->GSSetShader(nullptr,nullptr,0);
+    ctx->HSSetShader(nullptr,nullptr,0);ctx->DSSetShader(nullptr,nullptr,0);
+    ctx->IASetInputLayout(nullptr);ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+    ctx->RSSetState(nullptr);D3D11_VIEWPORT vp{0,0,float(w),float(h),0,1};ctx->RSSetViewports(1,&vp);
+    ctx->OMSetBlendState(nullptr,nullptr,0xFFFFFFFFu);ctx->OMSetDepthStencilState(nullptr,0);
+    ctx->OMSetRenderTargetsAndUnorderedAccessViews(1,&rt,nullptr,1,D3D11_KEEP_UNORDERED_ACCESS_VIEWS,nullptr,nullptr);
+    ctx->PSSetShaderResources(0,n,in);
+    ctx->Draw(3,0);
+    ctx->PSSetShaderResources(0,n,gsrv);for(auto* v:gsrv)if(v)v->Release();
+    ctx->OMSetRenderTargetsAndUnorderedAccessViews(D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT,grtv,gdsv,D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT,D3D11_KEEP_UNORDERED_ACCESS_VIEWS,nullptr,nullptr);
+    for(auto* v:grtv)if(v)v->Release();
+    if(gdsv)gdsv->Release();
+    ctx->OMSetDepthStencilState(gdss.Get(),gref);ctx->OMSetBlendState(gbs.Get(),gbf,gbm);
+    if(gvpn)ctx->RSSetViewports(gvpn,gvp);
+    ctx->RSSetState(grs.Get());ctx->IASetPrimitiveTopology(gtp);ctx->IASetInputLayout(gil.Get());
+    ctx->HSSetShader(ghs.Get(),nullptr,0);ctx->DSSetShader(gds.Get(),nullptr,0);
+    ctx->GSSetShader(ggs.Get(),gci,gcn);ctx->PSSetShader(gps.Get(),pci,pcn);ctx->VSSetShader(gvs.Get(),vci,vcn);
+    for(UINT i=0;i<vcn;++i)if(vci[i])vci[i]->Release();
+    for(UINT i=0;i<pcn;++i)if(pci[i])pci[i]->Release();
+    for(UINT i=0;i<gcn;++i)if(gci[i])gci[i]->Release();
+}
 // min(the game's linear depth at VS t0, the split distance), the depth's size. Null when it cannot be made.
 ID3D11ShaderResourceView* splitClamp(ID3D11DeviceContext* ctx,ID3D11ShaderResourceView* game,float limitM){
     if(split.failed || !game)return nullptr;
@@ -2161,41 +2204,48 @@ ID3D11ShaderResourceView* splitClamp(ID3D11DeviceContext* ctx,ID3D11ShaderResour
         D3D11_SHADER_RESOURCE_VIEW_DESC vd{};game->GetDesc(&vd);
         Log::get().note("black hole: the glare's light depth (VS t0) is %ux%u format %u (view %u); read through min(depth, %g m), only nearer lights show.",
             gd.Width,gd.Height,unsigned(gd.Format),unsigned(vd.Format),double(farSplitM));}
-    // The game's state around one full-screen triangle.
-    Ptr<ID3D11VertexShader> gvs;Ptr<ID3D11PixelShader> gps;Ptr<ID3D11GeometryShader> ggs;Ptr<ID3D11HullShader> ghs;Ptr<ID3D11DomainShader> gds;
-    ID3D11ClassInstance* vci[256]{};ID3D11ClassInstance* pci[256]{};ID3D11ClassInstance* gci[256]{};UINT vcn=256,pcn=256,gcn=256;
-    ctx->VSGetShader(&gvs,vci,&vcn);ctx->PSGetShader(&gps,pci,&pcn);ctx->GSGetShader(&ggs,gci,&gcn);ctx->HSGetShader(&ghs,nullptr,nullptr);ctx->DSGetShader(&gds,nullptr,nullptr);
-    Ptr<ID3D11InputLayout> gil;ctx->IAGetInputLayout(&gil);D3D11_PRIMITIVE_TOPOLOGY gtp{};ctx->IAGetPrimitiveTopology(&gtp);
-    Ptr<ID3D11RasterizerState> grs;ctx->RSGetState(&grs);
-    D3D11_VIEWPORT gvp[D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE]{};UINT gvpn=D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE;ctx->RSGetViewports(&gvpn,gvp);
-    Ptr<ID3D11BlendState> gbs;FLOAT gbf[4]{};UINT gbm=0;ctx->OMGetBlendState(&gbs,gbf,&gbm);
-    Ptr<ID3D11DepthStencilState> gdss;UINT gref=0;ctx->OMGetDepthStencilState(&gdss,&gref);
-    ID3D11RenderTargetView* grtv[D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT]{};ID3D11DepthStencilView* gdsv=nullptr;
-    ctx->OMGetRenderTargets(D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT,grtv,&gdsv);
-    ID3D11ShaderResourceView* gsrv[2]{};ctx->PSGetShaderResources(0,2,gsrv);
-    ctx->VSSetShader(split.vs.Get(),nullptr,0);ctx->PSSetShader(split.ps.Get(),nullptr,0);ctx->GSSetShader(nullptr,nullptr,0);
-    ctx->HSSetShader(nullptr,nullptr,0);ctx->DSSetShader(nullptr,nullptr,0);
-    ctx->IASetInputLayout(nullptr);ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-    ctx->RSSetState(nullptr);D3D11_VIEWPORT vp{0,0,float(gd.Width),float(gd.Height),0,1};ctx->RSSetViewports(1,&vp);
-    ctx->OMSetBlendState(nullptr,nullptr,0xFFFFFFFFu);ctx->OMSetDepthStencilState(nullptr,0);
-    ID3D11RenderTargetView* rt=split.rtv.Get();
-    ctx->OMSetRenderTargetsAndUnorderedAccessViews(1,&rt,nullptr,1,D3D11_KEEP_UNORDERED_ACCESS_VIEWS,nullptr,nullptr);
-    ID3D11ShaderResourceView* in[2]={game,lim};ctx->PSSetShaderResources(0,2,in);
-    ctx->Draw(3,0);
-    ctx->PSSetShaderResources(0,2,gsrv);for(auto* v:gsrv)if(v)v->Release();
-    ctx->OMSetRenderTargetsAndUnorderedAccessViews(D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT,grtv,gdsv,D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT,D3D11_KEEP_UNORDERED_ACCESS_VIEWS,nullptr,nullptr);
-    for(auto* v:grtv)if(v)v->Release();
-    if(gdsv)gdsv->Release();
-    ctx->OMSetDepthStencilState(gdss.Get(),gref);ctx->OMSetBlendState(gbs.Get(),gbf,gbm);
-    if(gvpn)ctx->RSSetViewports(gvpn,gvp);
-    ctx->RSSetState(grs.Get());ctx->IASetPrimitiveTopology(gtp);ctx->IASetInputLayout(gil.Get());
-    ctx->HSSetShader(ghs.Get(),nullptr,0);ctx->DSSetShader(gds.Get(),nullptr,0);
-    ctx->GSSetShader(ggs.Get(),gci,gcn);ctx->PSSetShader(gps.Get(),pci,pcn);ctx->VSSetShader(gvs.Get(),vci,vcn);
-    for(UINT i=0;i<vcn;++i)if(vci[i])vci[i]->Release();
-    for(UINT i=0;i<pcn;++i)if(pci[i])pci[i]->Release();
-    for(UINT i=0;i<gcn;++i)if(gci[i])gci[i]->Release();
+    ID3D11ShaderResourceView* in[2]={game,lim};
+    fullPass(ctx,split.ps.Get(),split.rtv.Get(),gd.Width,gd.Height,in,2);
     ++splitClamps;
     return split.srv.Get();
+}
+// The scene the jets' passes read, with what is near taken out
+// (black_hole_scene_mask_m): where the eye's linear depth is nearer than that
+// distance (the cockpit, the ship), the whole sky instead; elsewhere the
+// game's own picture, the jets in it.
+constexpr char kMaskHlsl[]=
+    "Texture2D<float3> sceneIn:register(t0);Texture2D<float3> wholeIn:register(t1);Texture2D<float> depthIn:register(t2);Texture2D<float> maskLimit:register(t3);\n"
+    "float4 ps_mask(float4 p:SV_Position):SV_Target{int3 q=int3(p.xy,0);return float4(depthIn.Load(q)<maskLimit.Load(int3(0,0,0))?wholeIn.Load(q):sceneIn.Load(q),1);}\n";
+struct {
+    Ptr<ID3D11PixelShader> ps;bool failed=false;
+    Ptr<ID3D11Texture2D> tex;Ptr<ID3D11RenderTargetView> rtv;Ptr<ID3D11ShaderResourceView> srv;UINT w=0,h=0;
+    bool noted=false;
+} sceneMask;
+// The masked scene for one draw's view, or null (the caller keeps the game's).
+ID3D11ShaderResourceView* maskedScene(ID3D11DeviceContext* ctx,ID3D11ShaderResourceView* scene,ID3D11ShaderResourceView* whole,ID3D11ShaderResourceView* depth,UINT w,UINT h){
+    if(sceneMask.failed || !scene || !whole || !depth || sceneMaskM<=0.0f)return nullptr;
+    if(!split.vs)split.vs.Attach(shaderSwapCompileVs(ctx,kSplitHlsl,sizeof(kSplitHlsl)-1,"vs_tri","black_hole_split_vs",nullptr,"black hole"));
+    if(!sceneMask.ps)sceneMask.ps.Attach(shaderSwapCompilePs(ctx,kMaskHlsl,sizeof(kMaskHlsl)-1,"ps_mask","black_hole_mask_ps",nullptr,"black hole"));
+    if(!split.vs || !sceneMask.ps){sceneMask.failed=true;Log::get().note("black hole: the scene mask's shaders did not compile: the jets' scene is left as it is.");return nullptr;}
+    Ptr<ID3D11Device> dev;ctx->GetDevice(&dev);if(!dev)return nullptr;
+    if(!sceneMask.rtv || sceneMask.w!=w || sceneMask.h!=h){
+        sceneMask.tex.Reset();sceneMask.rtv.Reset();sceneMask.srv.Reset();
+        D3D11_TEXTURE2D_DESC td{};td.Width=w;td.Height=h;td.MipLevels=1;td.ArraySize=1;td.Format=DXGI_FORMAT_R16G16B16A16_FLOAT;
+        td.SampleDesc.Count=1;td.Usage=D3D11_USAGE_DEFAULT;td.BindFlags=D3D11_BIND_RENDER_TARGET|D3D11_BIND_SHADER_RESOURCE;
+        if(FAILED(dev->CreateTexture2D(&td,nullptr,&sceneMask.tex)) || FAILED(dev->CreateRenderTargetView(sceneMask.tex.Get(),nullptr,&sceneMask.rtv)) ||
+           FAILED(dev->CreateShaderResourceView(sceneMask.tex.Get(),nullptr,&sceneMask.srv))){
+            sceneMask.tex.Reset();sceneMask.rtv.Reset();sceneMask.srv.Reset();sceneMask.failed=true;
+            Log::get().note("black hole: no scene mask (%ux%u): the jets' scene is left as it is.",w,h);return nullptr;
+        }
+        sceneMask.w=w;sceneMask.h=h;
+    }
+    ID3D11ShaderResourceView* lim=farOfSize(ctx,1,1,sceneMaskM);
+    if(!lim)return nullptr;
+    // Our draw needs the game's vertex stage out of the way: split.vs.
+    ID3D11ShaderResourceView* in[4]={scene,whole,depth,lim};
+    fullPass(ctx,sceneMask.ps.Get(),sceneMask.rtv.Get(),w,h,in,4);
+    ++sceneMasks;
+    return sceneMask.srv.Get();
 }
 // The layer's blend, reverse-subtracting: what the near lights added taken back out.
 ID3D11BlendState* splitSubtract(ID3D11DeviceContext* ctx,ID3D11BlendState* from){
@@ -2452,9 +2502,19 @@ void glowWholeBegin(ID3D11DeviceContext* ctx,uint64_t frame){
     (void)frame;
     const char* why=!starEye?"no eye yet":!starEye->wholeSrv?"no whole sky":starEye->wholeFrame!=starEye->frame?"the whole sky is not its starfield's":nullptr;
     if(why){if(!glowWhole.refusedNoted){glowWhole.refusedNoted=true;Log::get().note("black hole: a glow draw from the whole sky (PS %016llX) left as it is: %s.",(unsigned long long)ps,why);}++tally.glowWholeRefused;return;}
-    Eye& e=*starEye;
-    D3D11_TEXTURE2D_DESC wd{};{Ptr<ID3D11Resource> r;e.wholeSrv->GetResource(&r);Ptr<ID3D11Texture2D> t;if(r && SUCCEEDED(r.As(&t)))t->GetDesc(&wd);}
     ID3D11ShaderResourceView* sv[8]{};ctx->PSGetShaderResources(0,8,sv);
+    // The eye: the one whose linear depth this draw reads (else the last starfield's).
+    ID3D11ShaderResourceView* depthView=nullptr;Eye* pe=starEye;
+    for(int k=0;k<8 && !depthView;++k){
+        if(!sv[k])continue;
+        D3D11_SHADER_RESOURCE_VIEW_DESC d{};sv[k]->GetDesc(&d);
+        if(d.Format!=DXGI_FORMAT_R32_FLOAT || d.ViewDimension!=D3D11_SRV_DIMENSION_TEXTURE2D)continue;
+        depthView=sv[k];
+        Ptr<ID3D11Resource> r;sv[k]->GetResource(&r);
+        for(auto& ee:eyes)if(ee.depth && ee.wholeSrv){Ptr<ID3D11Resource> er;ee.depth->GetResource(&er);if(er.Get()==r.Get())pe=&ee;}
+    }
+    Eye& e=*pe;
+    D3D11_TEXTURE2D_DESC wd{};{Ptr<ID3D11Resource> r;e.wholeSrv->GetResource(&r);Ptr<ID3D11Texture2D> t;if(r && SUCCEEDED(r.As(&t)))t->GetDesc(&wd);}
     ID3D11ShaderResourceView* use[8]{};bool any=false;char views[320]{};int at=0;
     for(int k=0;k<8;++k){
         use[k]=sv[k];if(!sv[k])continue;
@@ -2463,8 +2523,14 @@ void glowWholeBegin(ID3D11DeviceContext* ctx,uint64_t frame){
         if(r && SUCCEEDED(r.As(&t)))t->GetDesc(&td);
         const bool single=d.Format==DXGI_FORMAT_R32_FLOAT||d.Format==DXGI_FORMAT_R16_FLOAT||d.Format==DXGI_FORMAT_R24_UNORM_X8_TYPELESS||d.Format==DXGI_FORMAT_R32_FLOAT_X8X24_TYPELESS||d.Format==DXGI_FORMAT_R16_UNORM;
         const bool scene=(slots>>k&1u) && !single && d.ViewDimension==D3D11_SRV_DIMENSION_TEXTURE2D && td.Width==wd.Width && td.Height==wd.Height;
-        if(scene){use[k]=e.wholeSrv.Get();any=true;}
-        at+=snprintf(views+at,sizeof(views)-at,"%s t%d %u %ux%u%s",at?",":"",k,unsigned(d.Format),td.Width,td.Height,scene?" -> whole sky":"");
+        if(scene){
+            if(sceneMaskM>0.0f){
+                ID3D11ShaderResourceView* m=depthView?maskedScene(ctx,sv[k],e.wholeSrv.Get(),depthView,td.Width,td.Height):nullptr;
+                if(m){use[k]=m;any=true;}else if(!depthView)++sceneMaskNoDepth;
+            }
+            else{use[k]=e.wholeSrv.Get();any=true;}
+        }
+        at+=snprintf(views+at,sizeof(views)-at,"%s t%d %u %ux%u%s",at?",":"",k,unsigned(d.Format),td.Width,td.Height,scene?(sceneMaskM>0.0f?" -> masked by depth":" -> whole sky"):"");
     }
     if(!glowWhole.noted){glowWhole.noted=true;
         Log::get().note("black hole: a glow draw from the whole sky (VS %016llX, PS %016llX): views %s.",(unsigned long long)vs,(unsigned long long)ps,at?views:"none");}
@@ -2742,5 +2808,5 @@ void blackHoleAfterDraw(ID3D11DeviceContext* ctx, BlackHoleDrawInstanced draw, u
         issue(ctx,draw,e,kRecover);++tally.recovers;
     }
 }
-void blackHoleShutdown(){blackHoleLookShutdown();for(auto*& r:redirect.rtv)if(r){r->Release();r=nullptr;}if(redirect.dsv){redirect.dsv->Release();redirect.dsv=nullptr;}redirect.on=false;redirect.e=nullptr;redirect.blend.Reset();for(auto& c:blendCache){c.to.Reset();c.from=nullptr;}state=State{};for(auto& e:eyes)e=Eye{};tally={};holeEye=nullptr;starEye=nullptr;for(auto& f:farSizes)f=FarOfSize{};glowSourceN=0;chainSeen.n=0;for(auto& q:split.q)q.Reset();split=decltype(split){};detail::g_blackHoleWaiting=false;}
+void blackHoleShutdown(){blackHoleLookShutdown();for(auto*& r:redirect.rtv)if(r){r->Release();r=nullptr;}if(redirect.dsv){redirect.dsv->Release();redirect.dsv=nullptr;}redirect.on=false;redirect.e=nullptr;redirect.blend.Reset();for(auto& c:blendCache){c.to.Reset();c.from=nullptr;}state=State{};for(auto& e:eyes)e=Eye{};tally={};holeEye=nullptr;starEye=nullptr;for(auto& f:farSizes)f=FarOfSize{};glowSourceN=0;chainSeen.n=0;sceneMask=decltype(sceneMask){};for(auto& q:split.q)q.Reset();split=decltype(split){};detail::g_blackHoleWaiting=false;}
 }
