@@ -1092,7 +1092,12 @@ struct {
     Ptr<ID3D11DepthStencilState> farDss,nearDss;
     Ptr<ID3D11Query> q[2];bool busy[2]{};unsigned long long samples[2]{},draws=0,nearDraws=0;
     bool pending=false;   // set by redirectEnd: the near sprites still to draw into the eye
+    // The sprites' depths measured (diagnostic): the draw issued again with no
+    // target, counting the samples nearer than 0 (all), then farther than each
+    // threshold in turn, one threshold a draw.
+    Ptr<ID3D11DepthStencilState> allDss;Ptr<ID3D11Query> pq[10];bool pbusy[10]{};unsigned long long psamples[10]{},pdraws[10]{};int pnext=0;
 } split;
+constexpr float kProbeZ[10]={0.0f,1e-1f,1e-2f,1e-3f,1e-4f,1e-5f,1e-6f,1e-8f,1e-10f,1e-20f};   // slot 0: every sample (ALWAYS)
 bool ensureSplit(ID3D11DeviceContext* ctx,UINT w,UINT h){
     if(split.failed)return false;
     if(split.dsv && split.w==w && split.h==h)return true;
@@ -1108,6 +1113,9 @@ bool ensureSplit(ID3D11DeviceContext* ctx,UINT w,UINT h){
         ok=ok && SUCCEEDED(dev->CreateDepthStencilState(&d,&split.nearDss));
         D3D11_QUERY_DESC qd{D3D11_QUERY_OCCLUSION,0};
         for(auto& q:split.q)ok=ok && SUCCEEDED(dev->CreateQuery(&qd,&q));
+        for(auto& q:split.pq)ok=ok && SUCCEEDED(dev->CreateQuery(&qd,&q));
+        d.DepthFunc=D3D11_COMPARISON_ALWAYS;
+        ok=ok && SUCCEEDED(dev->CreateDepthStencilState(&d,&split.allDss));
     }
     if(!ok){split=decltype(split){};split.failed=true;
         Log::get().note("black hole: no depth split for the listed glare (%ux%u): it is bent whole.",w,h);return false;}
@@ -1121,6 +1129,11 @@ void splitPoll(ID3D11DeviceContext* ctx){
         if(!split.busy[k] || !split.q[k])continue;
         UINT64 n=0;
         if(ctx->GetData(split.q[k].Get(),&n,sizeof n,D3D11_ASYNC_GETDATA_DONOTFLUSH)==S_OK){split.samples[k]+=n;split.busy[k]=false;}
+    }
+    for(int k=0;k<10;++k){
+        if(!split.pbusy[k] || !split.pq[k])continue;
+        UINT64 n=0;
+        if(ctx->GetData(split.pq[k].Get(),&n,sizeof n,D3D11_ASYNC_GETDATA_DONOTFLUSH)==S_OK){split.psamples[k]+=n;++split.pdraws[k];split.pbusy[k]=false;}
     }
 }
 // A listed hash may name the vertex or the pixel shader (a full-screen pass is told by its pixel shader).
@@ -2020,6 +2033,16 @@ void blackHoleEnd(ID3D11DeviceContext* ctx, BlackHoleDrawInstanced draw, uint64_
     const ULONGLONG t=GetTickCount64();
     if(t-tally.lastLog>=60000){
         tally.lastLog=t;
+        if(split.pdraws[0]){
+            splitPoll(ctx);
+            char b[512]{};int at=0;
+            for(int k=1;k<10;++k){
+                const double all=double(split.psamples[0])/double(split.pdraws[0]);
+                const double part=split.pdraws[k]?double(split.psamples[k])/double(split.pdraws[k]):0.0;
+                at+=snprintf(b+at,sizeof(b)-at,"%s<%g %.1f%%",k>1?", ":"",double(kProbeZ[k]),all>0?100.0*part/all:0.0);
+            }
+            Log::get().note("black hole: glare sprites' depth (reversed), samples a draw %.0f, the share farther than: %s.",double(split.psamples[0])/double(split.pdraws[0]),b);
+        }
         Log::get().note("black hole: draws at the starfield %llu, after the companion star %llu, waits that never ended %llu, re-covers after a late star pass %llu; eye waits for %d / %d passes, last frame's passes \"%s\" / \"%s\", depth copy %s / %s; solar flare draws %llu, on an eye target %llu, into the flare layer %llu (layer added back %llu, lost to a frame's end %llu), else covered again over the hole %llu, skipped without a depth buffer %llu; sky cache fills %llu; listed far draws %llu, into the flare layer %llu; other far draws before the hole into the whole sky %llu; draws before the starfield into it %llu; listed far draws reading far depth %llu; far-depth draws %llu; glow draws with no depth view %llu; glow draws from the whole sky %llu (left as they are %llu); hole draws without this frame's whole sky %llu; glare split by depth %llu, nearer sprites drawn unbent %llu, samples far %llu / near %llu.",
             tally.atStars,tally.afterStar,tally.missed,tally.recovers,eyes[0].last,eyes[1].last,eyes[0].lastSeq,eyes[1].lastSeq,
             eyes[0].depth?"held":"none",eyes[1].depth?"held":"none",tally.flares,tally.flaresOnEye,tally.flareLayered,tally.flareAdded,tally.flareMissed,tally.flareRecovers,tally.flareNoDepth,state.cacheFills,tally.farDraws,tally.farLayered,tally.beforeHole,tally.skyBefore,tally.farDepthSwaps,tally.farDepthUpstream,tally.glowNoDepth,tally.glowWhole,tally.glowWholeRefused,tally.noWhole,split.draws,split.nearDraws,split.samples[0],split.samples[1]);
@@ -2480,6 +2503,18 @@ void blackHoleAfterDraw(ID3D11DeviceContext* ctx, BlackHoleDrawInstanced draw, u
             const bool q=!split.busy[1];if(q){ctx->Begin(split.q[1].Get());split.busy[1]=true;}
             replay(ctx);++split.nearDraws;
             if(q)ctx->End(split.q[1].Get());
+            // The depth probe: no target, nothing written; the samples counted.
+            const int k=split.pnext;split.pnext=(split.pnext+1)%10;
+            if(!split.pbusy[k] && split.pq[k] && split.allDss){
+                ctx->ClearDepthStencilView(split.dsv.Get(),D3D11_CLEAR_DEPTH,kProbeZ[k],0);
+                ID3D11RenderTargetView* none[D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT]{};
+                ctx->OMSetRenderTargetsAndUnorderedAccessViews(D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT,none,split.dsv.Get(),D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT,D3D11_KEEP_UNORDERED_ACCESS_VIEWS,nullptr,nullptr);
+                ctx->OMSetDepthStencilState(k==0?split.allDss.Get():split.farDss.Get(),0);
+                ctx->Begin(split.pq[k].Get());split.pbusy[k]=true;
+                replay(ctx);
+                ctx->End(split.pq[k].Get());
+                ctx->ClearDepthStencilView(split.dsv.Get(),D3D11_CLEAR_DEPTH,farSplitZ,0);
+            }
             ctx->OMSetDepthStencilState(gs.Get(),gr);
             ctx->OMSetRenderTargetsAndUnorderedAccessViews(D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT,rt,d0,D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT,D3D11_KEEP_UNORDERED_ACCESS_VIEWS,nullptr,nullptr);
             for(auto* v:rt)if(v)v->Release();
