@@ -2244,8 +2244,11 @@ void glowWholeBegin(ID3D11DeviceContext* ctx,uint64_t frame){
     const uint64_t vs=bindingShaderHash(BindSlot::Vs),ps=bindingShaderHash(BindSlot::Ps);
     bool listed=false;for(int k=0;k<glowWholeN;++k)listed=listed||glowWholeDraws[k]==vs||glowWholeDraws[k]==ps;
     if(!listed)return;
-    // The eye being drawn: the last starfield's, when its whole sky was filled this frame.
-    const char* why=!starEye?"no eye yet":starEye->frame!=frame?"its eye's starfield is from another frame":!starEye->wholeSrv?"no whole sky":starEye->wholeFrame!=frame?"the whole sky is not this frame's":nullptr;
+    // The last starfield's eye, its whole sky filled with that starfield: the
+    // frame counter does not follow the eyes' passes (flight 2026-12-14 12:57,
+    // every copy refused), and far sky is the same in both eyes.
+    (void)frame;
+    const char* why=!starEye?"no eye yet":!starEye->wholeSrv?"no whole sky":starEye->wholeFrame!=starEye->frame?"the whole sky is not its starfield's":nullptr;
     if(why){if(!glowWhole.refusedNoted){glowWhole.refusedNoted=true;Log::get().note("black hole: a glow draw from the whole sky (PS %016llX) left as it is: %s.",(unsigned long long)ps,why);}++tally.glowWholeRefused;return;}
     Eye& e=*starEye;
     D3D11_TEXTURE2D_DESC wd{};{Ptr<ID3D11Resource> r;e.wholeSrv->GetResource(&r);Ptr<ID3D11Texture2D> t;if(r && SUCCEEDED(r.As(&t)))t->GetDesc(&wd);}
