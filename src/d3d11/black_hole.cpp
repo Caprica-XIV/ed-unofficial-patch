@@ -1222,7 +1222,7 @@ unsigned eyeNext=0;
 Eye* holeEye=nullptr;   // the eye the hole was last drawn into
 bool redirectNoted=false;
 bool offEyeNoted=false;
-struct { unsigned long long atStars=0,afterStar=0,missed=0,recovers=0,flares=0,flaresOnEye=0,flareRecovers=0,flareNoDepth=0,flareLayered=0,flareAdded=0,flareMissed=0,farDraws=0,farLayered=0,beforeHole=0,skyBefore=0; ULONGLONG lastLog=0; bool earlyNoted=false,depthNoted=false,hideNoted=false,dssNoted=false; } tally;
+struct { unsigned long long atStars=0,afterStar=0,missed=0,recovers=0,flares=0,flaresOnEye=0,flareRecovers=0,flareNoDepth=0,flareLayered=0,flareAdded=0,flareMissed=0,farDraws=0,farLayered=0,beforeHole=0,skyBefore=0,farDepthSwaps=0; ULONGLONG lastLog=0; bool earlyNoted=false,depthNoted=false,hideNoted=false,dssNoted=false; } tally;
 
 Eye* eyeFor(void* target,bool create){
     if(!target)return nullptr;
@@ -1857,9 +1857,9 @@ void blackHoleEnd(ID3D11DeviceContext* ctx, BlackHoleDrawInstanced draw, uint64_
     const ULONGLONG t=GetTickCount64();
     if(t-tally.lastLog>=60000){
         tally.lastLog=t;
-        Log::get().note("black hole: draws at the starfield %llu, after the companion star %llu, waits that never ended %llu, re-covers after a late star pass %llu; eye waits for %d / %d passes, last frame's passes \"%s\" / \"%s\", depth copy %s / %s; solar flare draws %llu, on an eye target %llu, into the flare layer %llu (layer added back %llu, lost to a frame's end %llu), else covered again over the hole %llu, skipped without a depth buffer %llu; sky cache fills %llu; listed far draws %llu, into the flare layer %llu; other far draws before the hole into the whole sky %llu; draws before the starfield into it %llu.",
+        Log::get().note("black hole: draws at the starfield %llu, after the companion star %llu, waits that never ended %llu, re-covers after a late star pass %llu; eye waits for %d / %d passes, last frame's passes \"%s\" / \"%s\", depth copy %s / %s; solar flare draws %llu, on an eye target %llu, into the flare layer %llu (layer added back %llu, lost to a frame's end %llu), else covered again over the hole %llu, skipped without a depth buffer %llu; sky cache fills %llu; listed far draws %llu, into the flare layer %llu; other far draws before the hole into the whole sky %llu; draws before the starfield into it %llu; listed far draws reading far depth %llu.",
             tally.atStars,tally.afterStar,tally.missed,tally.recovers,eyes[0].last,eyes[1].last,eyes[0].lastSeq,eyes[1].lastSeq,
-            eyes[0].depth?"held":"none",eyes[1].depth?"held":"none",tally.flares,tally.flaresOnEye,tally.flareLayered,tally.flareAdded,tally.flareMissed,tally.flareRecovers,tally.flareNoDepth,state.cacheFills,tally.farDraws,tally.farLayered,tally.beforeHole,tally.skyBefore);
+            eyes[0].depth?"held":"none",eyes[1].depth?"held":"none",tally.flares,tally.flaresOnEye,tally.flareLayered,tally.flareAdded,tally.flareMissed,tally.flareRecovers,tally.flareNoDepth,state.cacheFills,tally.farDraws,tally.farLayered,tally.beforeHole,tally.skyBefore,tally.farDepthSwaps);
     }
     if(cb0 && cb1 && mode==kMarker)probeConstants(ctx,cb0.Get(),cb1.Get(),target);   // the camera registers: a marker check's, not every flight's
 }
@@ -1891,6 +1891,7 @@ struct {
     ID3D11RenderTargetView* rtv[D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT]{};ID3D11DepthStencilView* dsv=nullptr;
     Ptr<ID3D11BlendState> blend;FLOAT factors[4]{};UINT mask=0;
     bool listed=false;   // a listed far draw (black_hole_far_draws), not a solar flare
+    ID3D11ShaderResourceView* gameSrv[8]{};bool srvSwapped=false;   // its PS views, when its linear depth was swapped for the far one
 } redirect;
 // The layer's blend, from the flare's own: its colour blend kept; its alpha
 // made the coverage when the flare blends over (1 - source alpha), else kept
@@ -2008,6 +2009,25 @@ void redirectBegin(ID3D11DeviceContext* ctx,uint64_t frame,bool listed){
     redirect.dsv=dsv;redirect.blend=gb;memcpy(redirect.factors,f,sizeof(f));redirect.mask=m;
     ID3D11RenderTargetView* layer=e->flareRtv.Get();
     ctx->OMSetRenderTargetsAndUnorderedAccessViews(1,&layer,listed?nullptr:dsv,1,D3D11_KEEP_UNORDERED_ACCESS_VIEWS,nullptr,nullptr);
+    // Its linear depth (an eye-sized R32_FLOAT view, t0 for the jets' pass)
+    // read as far everywhere: the pass cuts near things out by reading it, not
+    // by a depth test.
+    if(listed){
+        ID3D11ShaderResourceView* sv[8]{};ctx->PSGetShaderResources(0,8,sv);
+        ID3D11ShaderResourceView* use[8]{};bool any=false;
+        for(int k=0;k<8;++k){
+            use[k]=sv[k];if(!sv[k])continue;
+            D3D11_SHADER_RESOURCE_VIEW_DESC d{};sv[k]->GetDesc(&d);
+            if(d.Format!=DXGI_FORMAT_R32_FLOAT || d.ViewDimension!=D3D11_SRV_DIMENSION_TEXTURE2D)continue;
+            Ptr<ID3D11Resource> r;sv[k]->GetResource(&r);Ptr<ID3D11Texture2D> t;
+            if(!r || FAILED(r.As(&t)))continue;
+            D3D11_TEXTURE2D_DESC td{};t->GetDesc(&td);
+            if(td.Width!=e->flareW || td.Height!=e->flareH || !ensureFar(ctx,td.Width,td.Height))continue;
+            use[k]=state.farSrv.Get();any=true;
+        }
+        if(any){ctx->PSSetShaderResources(0,8,use);memcpy(redirect.gameSrv,sv,sizeof sv);redirect.srvSwapped=true;++tally.farDepthSwaps;}
+        else for(auto* v:sv)if(v)v->Release();
+    }
     ctx->OMSetBlendState(lb,f,m);
 }
 void blackHoleNoteParticleVs(ID3D11DeviceContext* ctx,uint64_t vs,uint64_t frame){
@@ -2086,6 +2106,11 @@ bool redirectEnd(ID3D11DeviceContext* ctx){
     if(!redirect.on)return false;
     justLayered=true;
     redirect.on=false;
+    if(redirect.srvSwapped){
+        ctx->PSSetShaderResources(0,8,redirect.gameSrv);
+        for(auto*& v:redirect.gameSrv)if(v){v->Release();v=nullptr;}
+        redirect.srvSwapped=false;
+    }
     ctx->OMSetRenderTargetsAndUnorderedAccessViews(D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT,redirect.rtv,redirect.dsv,D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT,D3D11_KEEP_UNORDERED_ACCESS_VIEWS,nullptr,nullptr);
     ctx->OMSetBlendState(redirect.blend.Get(),redirect.factors,redirect.mask);
     for(auto*& r:redirect.rtv)if(r){r->Release();r=nullptr;}
