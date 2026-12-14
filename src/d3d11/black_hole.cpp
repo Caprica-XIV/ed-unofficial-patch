@@ -13,6 +13,7 @@
 #include "flat_star_glow_math.h"
 #include "shader_swap.h"
 #include "../common/config.h"
+#include "../common/hotkey.h"
 #include "../common/log.h"
 namespace edvr { namespace {
 template<class T> using Ptr=Microsoft::WRL::ComPtr<T>;
@@ -1093,6 +1094,37 @@ int parseHashes(const std::string& list,uint64_t* got,int most){
 // pixel shaders that VS is drawn with after the hole, on any target.
 // "auto:eye": the pixel shaders drawn into an eye after the hole.
 struct { uint64_t vs[32]{}; int n=0; int shown=-2; uint64_t shownVs=0; bool autoOn=false; uint64_t byPs=0; bool eyePs=false; } hideCycle;   // byPs: auto:<VS>, the list is that VS's pixel shaders; eyePs: auto:eye, the pixel shaders drawn into an eye
+// Diagnostic (experimental.black_hole_step): every pair of vertex and pixel
+// shader drawn while the hole is up, on any target, is a step, numbered as it
+// is first seen (up to 256, each logged once). The next and previous keys
+// (black_hole_step_next / _prev) move along them; the step reached is hidden
+// (colour writes off) wherever it draws, and left out of the hole's own
+// layers, until the next press. Step 0 hides nothing. Each move is logged, so
+// a capture's time says which draw was missing from it.
+struct StepPair{uint64_t vs=0,ps=0;};
+struct {
+    bool on=false;StepPair seen[256];int n=0;int at=0;   // at: 0 = nothing hidden, k = seen[k-1]
+    Hotkey next,prev;std::string nextText,prevText;uint64_t polled=~0ull;
+} step;
+bool stepHides(uint64_t vs,uint64_t ps){return step.on && step.at>0 && step.at<=step.n && step.seen[step.at-1].vs==vs && step.seen[step.at-1].ps==ps;}
+void stepTarget(void* target,char* out,size_t size){
+    D3D11_TEXTURE2D_DESC td{};Ptr<ID3D11Texture2D> tex;
+    if(target && SUCCEEDED(static_cast<ID3D11Resource*>(target)->QueryInterface(IID_PPV_ARGS(&tex))))tex->GetDesc(&td);
+    snprintf(out,size,"%ux%u format %u",td.Width,td.Height,unsigned(td.Format));
+}
+void stepSay(){
+    if(step.at==0)Log::get().note("black hole step 0 of %d: hiding nothing.",step.n);
+    else Log::get().note("black hole step %d of %d: hiding VS %016llX PS %016llX.",step.at,step.n,
+        (unsigned long long)step.seen[step.at-1].vs,(unsigned long long)step.seen[step.at-1].ps);
+}
+void stepPoll(uint64_t frame){
+    if(!step.on || frame==step.polled)return;
+    step.polled=frame;
+    const bool n=step.next.pressed(),p=step.prev.pressed();
+    if(n==p)return;
+    step.at=n?(step.at>=step.n?0:step.at+1):(step.at<=0?step.n:step.at-1);
+    stepSay();
+}
 uint64_t hiddenNow(){
     if(!hideCycle.n)return 0;
     const int k=int((GetTickCount64()/5000)%ULONGLONG(hideCycle.n+1));
@@ -1141,6 +1173,15 @@ void blackHoleConfigure(Config& cfg){
             memcpy(skyDraws,sg,sizeof sg);skyDrawN=sn;skyDrawsAll=all;
             Log::get().note("black hole: draws into an eye before its starfield drawn again into the whole sky (experimental.black_hole_sky_draws): %s%s.",
                 all?"all":sn?"":"none",(!all && sn)?sky.c_str():"");
+        }
+        {
+            const bool on=cfg.getBool("experimental.black_hole_step",false);
+            const std::string nt=cfg.getString("experimental.black_hole_step_next","CTRL+SHIFT+N"),pt=cfg.getString("experimental.black_hole_step_prev","CTRL+SHIFT+P");
+            if(nt!=step.nextText){step.nextText=nt;step.next.setBinding(nt.c_str());}
+            if(pt!=step.prevText){step.prevText=pt;step.prev.setBinding(pt.c_str());}
+            if(on!=step.on){step.on=on;step.at=0;
+                Log::get().note("black hole step (experimental.black_hole_step): %s; next %s%s, previous %s%s.",on?"on, each pair of shaders drawn while the hole is up is a step, hidden while it is reached":"off",
+                    nt.c_str(),step.next.bound()?"":" (binds nothing)",pt.c_str(),step.prev.bound()?"":" (binds nothing)");}
         }
         const std::string cycle=cfg.getString("experimental.black_hole_hide_cycle","");
         const bool autoCycle=cycle.rfind("auto",0)==0;
@@ -1589,6 +1630,7 @@ bool skyDepthNoted=false;
 // float view 3e38 (far, linear).
 void drawWhole(ID3D11DeviceContext* ctx,Eye& e,uint64_t frame,BlackHoleReplay replay,ID3D11Resource* target,bool farT0,bool skyDraw=false){
     if(!replay || mode!=kShadow || !target)return;
+    if(stepHides(bindingShaderHash(BindSlot::Vs),bindingShaderHash(BindSlot::Ps)))return;   // the step reached is left out of the hole's layers too
     Ptr<ID3D11Texture2D> tex;
     if(FAILED(target->QueryInterface(IID_PPV_ARGS(&tex))) || !ensureWhole(ctx,e,tex.Get()))return;
     {D3D11_TEXTURE2D_DESC td{};tex->GetDesc(&td);if(!ensureFar(ctx,td.Width,td.Height))return;}
@@ -2188,6 +2230,31 @@ void farDepthEnd(ID3D11DeviceContext* ctx){
     farDepthSwap.on=false;
 }
 bool beforeDraw(ID3D11DeviceContext* ctx,uint64_t frame,bool indirect){
+    if(step.on && ctx && !hiding.on && ctx->GetType()==D3D11_DEVICE_CONTEXT_IMMEDIATE && holeEye){
+        stepPoll(frame);
+        const uint64_t vs=g_particleVs?g_particleVs:bindingShaderHash(BindSlot::Vs),ps=bindingShaderHash(BindSlot::Ps);
+        bool known=false;for(int k=0;k<step.n && !known;++k)known=step.seen[k].vs==vs && step.seen[k].ps==ps;
+        void* target=boundTarget(ctx);
+        if(!known && step.n<256){
+            step.seen[step.n].vs=vs;step.seen[step.n].ps=ps;++step.n;
+            char t[64];stepTarget(target,t,sizeof t);
+            Ptr<ID3D11BlendState> bs;FLOAT bf[4]{};UINT m=0;ctx->OMGetBlendState(&bs,bf,&m);D3D11_BLEND_DESC bd{};if(bs)bs->GetDesc(&bd);
+            Log::get().note("black hole step %d found: VS %016llX PS %016llX%s into %s%s, blend %s (%u,%u).",step.n,(unsigned long long)vs,(unsigned long long)ps,
+                indirect?" indirect":"",t,eyeFor(target,false)?" (an eye)":"",bs&&bd.RenderTarget[0].BlendEnable?"on":"off",unsigned(bd.RenderTarget[0].SrcBlend),unsigned(bd.RenderTarget[0].DestBlend));
+        }
+        if(stepHides(vs,ps) && target){
+            ctx->OMGetBlendState(&hiding.game,hiding.f,&hiding.m);
+            if(!hiding.none || hiding.from!=hiding.game.Get()){
+                D3D11_BLEND_DESC bd{};if(hiding.game)hiding.game->GetDesc(&bd);
+                for(auto& t:bd.RenderTarget)t.RenderTargetWriteMask=0;
+                Ptr<ID3D11Device> dev;ctx->GetDevice(&dev);hiding.none.Reset();
+                if(dev)dev->CreateBlendState(&bd,&hiding.none);
+                hiding.from=hiding.game.Get();
+            }
+            if(hiding.none){ctx->OMSetBlendState(hiding.none.Get(),hiding.f,hiding.m);hiding.on=true;return true;}
+            hiding.game.Reset();
+        }
+    }
     if(ctx && mode==kShadow && ctx->GetType()==D3D11_DEVICE_CONTEXT_IMMEDIATE){farDepthBegin(ctx,frame);glowBegin(ctx,frame);}
     if((hideCycle.n || hideCycle.autoOn) && ctx && !hiding.on && ctx->GetType()==D3D11_DEVICE_CONTEXT_IMMEDIATE){
         const uint64_t vs=g_particleVs?g_particleVs:bindingShaderHash(BindSlot::Vs);
