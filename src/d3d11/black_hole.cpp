@@ -2123,6 +2123,7 @@ struct {
     // The lights' distances measured (diagnostic): the draw issued again with no
     // target through min(depth, each distance in turn), samples counted.
     Ptr<ID3D11Query> q[9];bool busy[9]{};unsigned long long samples[9]{},draws[9]{};int next=0;
+    Ptr<ID3D11Texture2D> junk;Ptr<ID3D11RenderTargetView> junkRtv;UINT junkW=0,junkH=0;   // the probe's target: with none bound the counts were not to be trusted (flight 21:42)
 } split;
 constexpr float kSplitProbeM[9]={0.0f,10.0f,100.0f,1.0e3f,1.0e4f,1.0e5f,1.0e6f,1.0e7f,1.0e9f};   // slot 0: the game's own depth
 void splitPoll(ID3D11DeviceContext* ctx){
@@ -2283,7 +2284,7 @@ void splitNear(ID3D11DeviceContext* ctx,BlackHoleReplay replay){
         if(gdsv)gdsv->Release();
         replay(ctx);   // into the eye, unbent
         ++splitUnbent;
-        // The probe: one distance a draw, no target.
+        // The probe: one distance a draw, into a target of ours nothing reads.
         splitPoll(ctx);
         const int k=split.next;split.next=(split.next+1)%9;
         Ptr<ID3D11Device> dev;ctx->GetDevice(&dev);
@@ -2294,6 +2295,16 @@ void splitNear(ID3D11DeviceContext* ctx,BlackHoleReplay replay){
             ID3D11RenderTargetView* grtv[D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT]{};ID3D11DepthStencilView* gdsv=nullptr;
             ctx->OMGetRenderTargets(D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT,grtv,&gdsv);
             ID3D11RenderTargetView* none[D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT]{};
+            D3D11_TEXTURE2D_DESC ed{};
+            if(grtv[0]){Ptr<ID3D11Resource> r;grtv[0]->GetResource(&r);Ptr<ID3D11Texture2D> t;if(r && SUCCEEDED(r.As(&t)))t->GetDesc(&ed);}
+            if(ed.Width && (!split.junkRtv || split.junkW!=ed.Width || split.junkH!=ed.Height) && dev){
+                split.junk.Reset();split.junkRtv.Reset();
+                D3D11_TEXTURE2D_DESC td{};td.Width=ed.Width;td.Height=ed.Height;td.MipLevels=1;td.ArraySize=1;td.Format=DXGI_FORMAT_R8G8B8A8_UNORM;
+                td.SampleDesc.Count=1;td.Usage=D3D11_USAGE_DEFAULT;td.BindFlags=D3D11_BIND_RENDER_TARGET;
+                if(SUCCEEDED(dev->CreateTexture2D(&td,nullptr,&split.junk)) && SUCCEEDED(dev->CreateRenderTargetView(split.junk.Get(),nullptr,&split.junkRtv))){split.junkW=ed.Width;split.junkH=ed.Height;}
+                else{split.junk.Reset();split.junkRtv.Reset();}
+            }
+            none[0]=split.junkRtv.Get();
             ctx->OMSetRenderTargetsAndUnorderedAccessViews(D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT,none,nullptr,D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT,D3D11_KEEP_UNORDERED_ACCESS_VIEWS,nullptr,nullptr);
             ctx->Begin(split.q[k].Get());split.busy[k]=true;
             replay(ctx);
@@ -2808,5 +2819,5 @@ void blackHoleAfterDraw(ID3D11DeviceContext* ctx, BlackHoleDrawInstanced draw, u
         issue(ctx,draw,e,kRecover);++tally.recovers;
     }
 }
-void blackHoleShutdown(){blackHoleLookShutdown();for(auto*& r:redirect.rtv)if(r){r->Release();r=nullptr;}if(redirect.dsv){redirect.dsv->Release();redirect.dsv=nullptr;}redirect.on=false;redirect.e=nullptr;redirect.blend.Reset();for(auto& c:blendCache){c.to.Reset();c.from=nullptr;}state=State{};for(auto& e:eyes)e=Eye{};tally={};holeEye=nullptr;starEye=nullptr;for(auto& f:farSizes)f=FarOfSize{};glowSourceN=0;chainSeen.n=0;sceneMask=decltype(sceneMask){};for(auto& q:split.q)q.Reset();split=decltype(split){};detail::g_blackHoleWaiting=false;}
+void blackHoleShutdown(){blackHoleLookShutdown();for(auto*& r:redirect.rtv)if(r){r->Release();r=nullptr;}if(redirect.dsv){redirect.dsv->Release();redirect.dsv=nullptr;}redirect.on=false;redirect.e=nullptr;redirect.blend.Reset();for(auto& c:blendCache){c.to.Reset();c.from=nullptr;}state=State{};for(auto& e:eyes)e=Eye{};tally={};holeEye=nullptr;starEye=nullptr;for(auto& f:farSizes)f=FarOfSize{};glowSourceN=0;chainSeen.n=0;split.junkRtv.Reset();split.junk.Reset();sceneMask=decltype(sceneMask){};for(auto& q:split.q)q.Reset();split=decltype(split){};detail::g_blackHoleWaiting=false;}
 }
