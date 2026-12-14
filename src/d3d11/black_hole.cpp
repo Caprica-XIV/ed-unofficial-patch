@@ -1579,7 +1579,15 @@ wd.Format=DXGI_FORMAT_R16G16B16A16_FLOAT;
 // linear depth copy (wherever the pass reads it, and t0 for the surface pass)
 // the far depth, so nothing nearer cuts it. Cleared at the first such draw of
 // the eye's frame; the game's targets and views go back.
-void drawWhole(ID3D11DeviceContext* ctx,Eye& e,uint64_t frame,BlackHoleReplay replay,ID3D11Resource* target,bool farT0){
+}
+ID3D11ShaderResourceView* farOfSize(ID3D11DeviceContext* ctx,UINT w,UINT h,float value=3.0e38f);   // defined further down, outside the anonymous namespace
+namespace{
+bool skyDepthNoted=false;
+// skyDraw: a draw from before the starfield (black_hole_sky_draws, the galaxy's
+// glow): it leaves near things out by reading the depth, so there the eye's
+// depth buffer reads 0 (far, reversed) and any other eye-sized single-channel
+// float view 3e38 (far, linear).
+void drawWhole(ID3D11DeviceContext* ctx,Eye& e,uint64_t frame,BlackHoleReplay replay,ID3D11Resource* target,bool farT0,bool skyDraw=false){
     if(!replay || mode!=kShadow || !target)return;
     Ptr<ID3D11Texture2D> tex;
     if(FAILED(target->QueryInterface(IID_PPV_ARGS(&tex))) || !ensureWhole(ctx,e,tex.Get()))return;
@@ -1593,12 +1601,28 @@ void drawWhole(ID3D11DeviceContext* ctx,Eye& e,uint64_t frame,BlackHoleReplay re
     constexpr UINT kViews=8;
     ID3D11ShaderResourceView* gsrv[kViews]{};ctx->PSGetShaderResources(0,kViews,gsrv);
     ID3D11ShaderResourceView* use[kViews]{};bool swapped=false;
+    void* eyeDepthRes=nullptr;Ptr<ID3D11Resource> eyeDepthKeep;
+    if(skyDraw && e.starDsv){e.starDsv->GetResource(&eyeDepthKeep);eyeDepthRes=eyeDepthKeep.Get();}
+    char views[256]{};int at=0;
     for(UINT k=0;k<kViews;++k){
         use[k]=gsrv[k];
         bool depth=k==0 && farT0;
         if(!depth && gsrv[k] && e.depthRes){Ptr<ID3D11Resource> r;gsrv[k]->GetResource(&r);depth=r.Get()==e.depthRes;}
-        if(depth){use[k]=state.farSrv.Get();swapped=true;}
+        if(depth){use[k]=state.farSrv.Get();swapped=true;continue;}
+        if(!skyDraw || !gsrv[k])continue;
+        D3D11_SHADER_RESOURCE_VIEW_DESC d{};gsrv[k]->GetDesc(&d);
+        Ptr<ID3D11Resource> r;gsrv[k]->GetResource(&r);Ptr<ID3D11Texture2D> t;D3D11_TEXTURE2D_DESC td{};
+        if(r && SUCCEEDED(r.As(&t)))t->GetDesc(&td);
+        const char* how="kept";
+        if(eyeDepthRes && r.Get()==eyeDepthRes){if(auto* f=farOfSize(ctx,td.Width,td.Height,0.0f)){use[k]=f;swapped=true;how="eye depth, far 0";}}
+        else if((d.Format==DXGI_FORMAT_R32_FLOAT||d.Format==DXGI_FORMAT_R16_FLOAT) && d.ViewDimension==D3D11_SRV_DIMENSION_TEXTURE2D && td.Width==e.flareW && td.Height==e.flareH && e.flareW){
+            if(auto* f=farOfSize(ctx,td.Width,td.Height)){use[k]=f;swapped=true;how="linear, far 3e38";}
+        }
+        at+=snprintf(views+at,sizeof(views)-at,"%s t%u %u %ux%u %s",at?",":"",k,unsigned(d.Format),td.Width,td.Height,how);
     }
+    if(skyDraw && !skyDepthNoted){skyDepthNoted=true;
+        Log::get().note("black hole: a draw from before the starfield into the whole sky (VS %016llX, PS %016llX): views%s%s.",(unsigned long long)bindingShaderHash(BindSlot::Vs),
+            (unsigned long long)bindingShaderHash(BindSlot::Ps),at?" ":" none",views);}
     ID3D11RenderTargetView* w=e.wholeRtv.Get();
     ctx->OMSetRenderTargetsAndUnorderedAccessViews(1,&w,nullptr,1,D3D11_KEEP_UNORDERED_ACCESS_VIEWS,nullptr,nullptr);
     if(swapped)ctx->PSSetShaderResources(0,kViews,use);
@@ -2078,18 +2102,18 @@ void autoCycleNote(ID3D11DeviceContext* ctx,uint64_t frame,bool indirect,uint64_
         bs&&bd.RenderTarget[0].BlendEnable?"on":"off",unsigned(bd.RenderTarget[0].SrcBlend),unsigned(bd.RenderTarget[0].DestBlend),hideCycle.n);
 }
 // Far depth of any size (the eye's comes from ensureFar): a few kept.
-struct FarOfSize{UINT w=0,h=0;Ptr<ID3D11ShaderResourceView> srv;};
-FarOfSize farSizes[4];
-ID3D11ShaderResourceView* farOfSize(ID3D11DeviceContext* ctx,UINT w,UINT h){
-    for(auto& f:farSizes)if(f.srv && f.w==w && f.h==h)return f.srv.Get();
+struct FarOfSize{UINT w=0,h=0;float v=0;Ptr<ID3D11ShaderResourceView> srv;};
+FarOfSize farSizes[6];
+ID3D11ShaderResourceView* farOfSize(ID3D11DeviceContext* ctx,UINT w,UINT h,float value){
+    for(auto& f:farSizes)if(f.srv && f.w==w && f.h==h && f.v==value)return f.srv.Get();
     FarOfSize* slot=&farSizes[0];for(auto& f:farSizes)if(!f.srv){slot=&f;break;}
     Ptr<ID3D11Device> dev;ctx->GetDevice(&dev);if(!dev)return nullptr;
-    std::vector<float> v(size_t(w)*h,3.0e38f);D3D11_SUBRESOURCE_DATA init{v.data(),w*4,0};
+    std::vector<float> v(size_t(w)*h,value);D3D11_SUBRESOURCE_DATA init{v.data(),w*4,0};
     D3D11_TEXTURE2D_DESC td{};td.Width=w;td.Height=h;td.MipLevels=1;td.ArraySize=1;td.Format=DXGI_FORMAT_R32_FLOAT;
     td.SampleDesc.Count=1;td.Usage=D3D11_USAGE_IMMUTABLE;td.BindFlags=D3D11_BIND_SHADER_RESOURCE;
     Ptr<ID3D11Texture2D> tex;slot->srv.Reset();
     if(FAILED(dev->CreateTexture2D(&td,&init,&tex)) || FAILED(dev->CreateShaderResourceView(tex.Get(),nullptr,&slot->srv))){slot->srv.Reset();return nullptr;}
-    slot->w=w;slot->h=h;return slot->srv.Get();
+    slot->w=w;slot->h=h;slot->v=value;return slot->srv.Get();
 }
 struct { bool on=false; ID3D11ShaderResourceView* game[8]{}; uint64_t noted[8]{}; int notedN=0; } farDepthSwap;
 void farDepthBegin(ID3D11DeviceContext* ctx,uint64_t frame){
@@ -2286,7 +2310,7 @@ void blackHoleAfterDraw(ID3D11DeviceContext* ctx, BlackHoleDrawInstanced draw, u
                     unsigned(bd.RenderTarget[0].SrcBlend),unsigned(bd.RenderTarget[0].DestBlend),withDsv?"bound":"none");
             }
             bool listed=skyDrawsAll;for(int k=0;k<skyDrawN;++k)listed=listed||skyDraws[k]==vsHash||skyDraws[k]==ps;
-            if(listed){drawWhole(ctx,*pe,frame,replay,res.Get(),false);++tally.skyBefore;}
+            if(listed){drawWhole(ctx,*pe,frame,replay,res.Get(),false,true);++tally.skyBefore;}
             return;
         }
     }
