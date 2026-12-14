@@ -566,6 +566,12 @@ R"HLSL(    float px = max(fwidth(ang), 1e-6);                  // one pixel, in 
     // test; else anything within BH_SCENE_NEAR. Capped short of the sky.
     float nearLimit = (BH_LIVE && bhDonor.z > 0.0) ? min(bhDonor.z / max(i.theta, 1e-12), 1.0e12) : BH_SCENE_NEAR;
     if (sceneDepth.Load(int3(i.pos.xy, 0)) < nearLimit) discard;
+#else
+    // No copy of the linear depth (the star's surface pass did not run this
+    // frame, flight 2026-12-14 22:52): the eye's own depth, copied just before
+    // the draw, keeps what is near in front. The game's depth test alone let
+    // the hole cover all of a ship but its nearest parts in the external view.
+    if (i.skyOk > 0.5 && eyeDepth.Load(int3(i.pos.xy, 0)) > BH_EYE_NEAR_Z) discard;
 #endif
     float shadow = 1.0 - smoothstep(a - px, a + px, ang);
     float x = (ang - a * 1.012) / (a * 0.012 + px);     // the photon ring
