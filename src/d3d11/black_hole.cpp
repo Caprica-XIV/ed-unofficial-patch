@@ -1083,6 +1083,7 @@ bool farDraw(uint64_t vs){for(int k=0;k<farDrawN;++k)if(farDraws[k]==vs)return t
 // min(depth, black_hole_far_split_m), only the lights nearer than that show:
 // those are taken back out of the bent layer and drawn into the eye unbent.
 uint64_t farSplit[8]{};int farSplitN=0;float farSplitM=1.0e6f;
+unsigned long long splitClamps=0,splitUnbent=0,splitNoDepth=0;   // the tally's counts
 bool farSplitBound(){
     const uint64_t v=bindingShaderHash(BindSlot::Vs),p=bindingShaderHash(BindSlot::Ps);
     for(int k=0;k<farSplitN;++k)if(farSplit[k]==v||farSplit[k]==p)return true;
@@ -1987,7 +1988,7 @@ void blackHoleEnd(ID3D11DeviceContext* ctx, BlackHoleDrawInstanced draw, uint64_
         tally.lastLog=t;
         Log::get().note("black hole: draws at the starfield %llu, after the companion star %llu, waits that never ended %llu, re-covers after a late star pass %llu; eye waits for %d / %d passes, last frame's passes \"%s\" / \"%s\", depth copy %s / %s; solar flare draws %llu, on an eye target %llu, into the flare layer %llu (layer added back %llu, lost to a frame's end %llu), else covered again over the hole %llu, skipped without a depth buffer %llu; sky cache fills %llu; listed far draws %llu, into the flare layer %llu; other far draws before the hole into the whole sky %llu; draws before the starfield into it %llu; listed far draws reading far depth %llu; far-depth draws %llu; glow draws with no depth view %llu; glow draws from the whole sky %llu (left as they are %llu); hole draws without this frame's whole sky %llu; glare split by distance %llu, near lights drawn unbent %llu, split with no light depth %llu.",
             tally.atStars,tally.afterStar,tally.missed,tally.recovers,eyes[0].last,eyes[1].last,eyes[0].lastSeq,eyes[1].lastSeq,
-            eyes[0].depth?"held":"none",eyes[1].depth?"held":"none",tally.flares,tally.flaresOnEye,tally.flareLayered,tally.flareAdded,tally.flareMissed,tally.flareRecovers,tally.flareNoDepth,state.cacheFills,tally.farDraws,tally.farLayered,tally.beforeHole,tally.skyBefore,tally.farDepthSwaps,tally.farDepthUpstream,tally.glowNoDepth,tally.glowWhole,tally.glowWholeRefused,tally.noWhole,split.clamps,split.unbent,split.noDepth);
+            eyes[0].depth?"held":"none",eyes[1].depth?"held":"none",tally.flares,tally.flaresOnEye,tally.flareLayered,tally.flareAdded,tally.flareMissed,tally.flareRecovers,tally.flareNoDepth,state.cacheFills,tally.farDraws,tally.farLayered,tally.beforeHole,tally.skyBefore,tally.farDepthSwaps,tally.farDepthUpstream,tally.glowNoDepth,tally.glowWhole,tally.glowWholeRefused,tally.noWhole,splitClamps,splitUnbent,splitNoDepth);
     }
     if(cb0 && cb1 && mode==kMarker)probeConstants(ctx,cb0.Get(),cb1.Get(),target);   // the camera registers: a marker check's, not every flight's
 }
@@ -2093,7 +2094,7 @@ struct {
     Ptr<ID3D11Texture2D> tex;Ptr<ID3D11RenderTargetView> rtv;Ptr<ID3D11ShaderResourceView> srv;UINT w=0,h=0;
     Ptr<ID3D11BlendState> sub;ID3D11BlendState* subFrom=nullptr;   // the layer's blend, reverse-subtracting
     bool pending=false;Eye* e=nullptr;Ptr<ID3D11BlendState> layerBlend;   // set at redirectEnd for the next blackHoleAfterDraw
-    unsigned long long clamps=0,unbent=0,noDepth=0;bool noted=false;
+    bool noted=false;
 } split;
 // min(the game's linear depth at VS t0, the split distance), the depth's size. Null when it cannot be made.
 ID3D11ShaderResourceView* splitClamp(ID3D11DeviceContext* ctx,ID3D11ShaderResourceView* game){
@@ -2157,7 +2158,7 @@ ID3D11ShaderResourceView* splitClamp(ID3D11DeviceContext* ctx,ID3D11ShaderResour
     for(UINT i=0;i<vcn;++i)if(vci[i])vci[i]->Release();
     for(UINT i=0;i<pcn;++i)if(pci[i])pci[i]->Release();
     for(UINT i=0;i<gcn;++i)if(gci[i])gci[i]->Release();
-    ++split.clamps;
+    ++splitClamps;
     return split.srv.Get();
 }
 // The layer's blend, reverse-subtracting: what the near lights added taken back out.
@@ -2178,7 +2179,7 @@ void splitNear(ID3D11DeviceContext* ctx,BlackHoleReplay replay){
     Ptr<ID3D11BlendState> lb=std::move(split.layerBlend);
     if(!replay || !e || !e->flareRtv)return;
     ID3D11ShaderResourceView* g0=nullptr;ctx->VSGetShaderResources(0,1,&g0);
-    if(!g0){++split.noDepth;return;}
+    if(!g0){++splitNoDepth;return;}
     ID3D11ShaderResourceView* c=splitClamp(ctx,g0);
     if(!c){g0->Release();return;}
     ctx->VSSetShaderResources(0,1,&c);
@@ -2195,7 +2196,7 @@ void splitNear(ID3D11DeviceContext* ctx,BlackHoleReplay replay){
         for(auto* v:grtv)if(v)v->Release();
         if(gdsv)gdsv->Release();
         replay(ctx);   // into the eye, unbent
-        ++split.unbent;
+        ++splitUnbent;
     }
     ctx->VSSetShaderResources(0,1,&g0);g0->Release();
 }
