@@ -2358,7 +2358,10 @@ ID3D11ShaderResourceView* farOfSize(ID3D11DeviceContext* ctx,UINT w,UINT h,float
 }
 struct { bool on=false; ID3D11ShaderResourceView* game[8]{}; uint64_t noted[8]{}; int notedN=0; } farDepthSwap;
 void farDepthBegin(ID3D11DeviceContext* ctx,uint64_t frame){
-    if(!farDepthN || farDepthSwap.on || !holeEye || holeEye->frame!=frame || !holeEye->drawn)return;
+    // Once a hole was drawn, whatever the frame counter says: it does not follow
+    // the eyes' passes, and these passes come before the hole in their eye's frame.
+    (void)frame;
+    if(!farDepthN || farDepthSwap.on || !holeEye || !holeEye->drawn)return;
     const uint64_t vs=bindingShaderHash(BindSlot::Vs),ps=bindingShaderHash(BindSlot::Ps);
     bool listed=false;for(int k=0;k<farDepthN;++k)listed=listed||farDepthDraws[k]==vs||farDepthDraws[k]==ps;
     if(!listed)return;
