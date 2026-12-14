@@ -1060,6 +1060,13 @@ uint64_t skyDraws[8]{};int skyDrawN=0;bool skyDrawsAll=false;
 // (the jets drawn small first; experimental.black_hole_far_depth_draws): in a
 // frame the hole is drawn, their single-channel float views read far.
 uint64_t farDepthDraws[8]{};int farDepthN=0;
+// What those draws read (identity only): the glow the jets are drawn into
+// first. Each draw into it is logged once; with experimental.black_hole_glow_no_depth
+// it goes in with no depth view in a frame with the hole, so near things cut
+// no shape out of it (the layer goes back tested against the starfield's depth).
+void* glowSources[4]{};int glowSourceN=0;bool glowNoDepth=false;
+struct { uint64_t vs[24]{},ps[24]{}; int n=0; } glowSeen;
+struct { bool on=false; ID3D11RenderTargetView* rtv[D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT]{}; ID3D11DepthStencilView* dsv=nullptr; } glowSwap;
 struct { uint64_t vs[24]{},ps[24]{}; int n=0; } skySeen;
 bool farDraw(uint64_t vs){for(int k=0;k<farDrawN;++k)if(farDraws[k]==vs)return true;return false;}
 // A listed hash may name the vertex or the pixel shader (a full-screen pass is told by its pixel shader).
@@ -1121,6 +1128,8 @@ void blackHoleConfigure(Config& cfg){
         {
             const std::string fd=cfg.getString("experimental.black_hole_far_depth_draws","");
             uint64_t g[8]{};const int n=parseHashes(fd,g,8);
+            const bool nd=cfg.getBool("experimental.black_hole_glow_no_depth",false);
+            if(nd!=glowNoDepth){glowNoDepth=nd;Log::get().note("black hole: draws into the jets' glow %s (experimental.black_hole_glow_no_depth).",nd?"go in with no depth view in a frame with the hole":"keep their depth view");}
             if(n!=farDepthN || memcmp(g,farDepthDraws,sizeof g)!=0){
                 memcpy(farDepthDraws,g,sizeof g);farDepthN=n;
                 Log::get().note("black hole: draws that read far depth in a frame with the hole (experimental.black_hole_far_depth_draws): %d%s%s.",n,n?", ":"",n?fd.c_str():"");
@@ -1234,7 +1243,7 @@ unsigned eyeNext=0;
 Eye* holeEye=nullptr;   // the eye the hole was last drawn into
 bool redirectNoted=false;
 bool offEyeNoted=false;
-struct { unsigned long long atStars=0,afterStar=0,missed=0,recovers=0,flares=0,flaresOnEye=0,flareRecovers=0,flareNoDepth=0,flareLayered=0,flareAdded=0,flareMissed=0,farDraws=0,farLayered=0,beforeHole=0,skyBefore=0,farDepthSwaps=0,farDepthUpstream=0; ULONGLONG lastLog=0; bool earlyNoted=false,depthNoted=false,hideNoted=false,dssNoted=false; } tally;
+struct { unsigned long long atStars=0,afterStar=0,missed=0,recovers=0,flares=0,flaresOnEye=0,flareRecovers=0,flareNoDepth=0,flareLayered=0,flareAdded=0,flareMissed=0,farDraws=0,farLayered=0,beforeHole=0,skyBefore=0,farDepthSwaps=0,farDepthUpstream=0,glowNoDepth=0; ULONGLONG lastLog=0; bool earlyNoted=false,depthNoted=false,hideNoted=false,dssNoted=false; } tally;
 
 Eye* eyeFor(void* target,bool create){
     if(!target)return nullptr;
@@ -1869,9 +1878,9 @@ void blackHoleEnd(ID3D11DeviceContext* ctx, BlackHoleDrawInstanced draw, uint64_
     const ULONGLONG t=GetTickCount64();
     if(t-tally.lastLog>=60000){
         tally.lastLog=t;
-        Log::get().note("black hole: draws at the starfield %llu, after the companion star %llu, waits that never ended %llu, re-covers after a late star pass %llu; eye waits for %d / %d passes, last frame's passes \"%s\" / \"%s\", depth copy %s / %s; solar flare draws %llu, on an eye target %llu, into the flare layer %llu (layer added back %llu, lost to a frame's end %llu), else covered again over the hole %llu, skipped without a depth buffer %llu; sky cache fills %llu; listed far draws %llu, into the flare layer %llu; other far draws before the hole into the whole sky %llu; draws before the starfield into it %llu; listed far draws reading far depth %llu; far-depth draws %llu.",
+        Log::get().note("black hole: draws at the starfield %llu, after the companion star %llu, waits that never ended %llu, re-covers after a late star pass %llu; eye waits for %d / %d passes, last frame's passes \"%s\" / \"%s\", depth copy %s / %s; solar flare draws %llu, on an eye target %llu, into the flare layer %llu (layer added back %llu, lost to a frame's end %llu), else covered again over the hole %llu, skipped without a depth buffer %llu; sky cache fills %llu; listed far draws %llu, into the flare layer %llu; other far draws before the hole into the whole sky %llu; draws before the starfield into it %llu; listed far draws reading far depth %llu; far-depth draws %llu; glow draws with no depth view %llu.",
             tally.atStars,tally.afterStar,tally.missed,tally.recovers,eyes[0].last,eyes[1].last,eyes[0].lastSeq,eyes[1].lastSeq,
-            eyes[0].depth?"held":"none",eyes[1].depth?"held":"none",tally.flares,tally.flaresOnEye,tally.flareLayered,tally.flareAdded,tally.flareMissed,tally.flareRecovers,tally.flareNoDepth,state.cacheFills,tally.farDraws,tally.farLayered,tally.beforeHole,tally.skyBefore,tally.farDepthSwaps,tally.farDepthUpstream);
+            eyes[0].depth?"held":"none",eyes[1].depth?"held":"none",tally.flares,tally.flaresOnEye,tally.flareLayered,tally.flareAdded,tally.flareMissed,tally.flareRecovers,tally.flareNoDepth,state.cacheFills,tally.farDraws,tally.farLayered,tally.beforeHole,tally.skyBefore,tally.farDepthSwaps,tally.farDepthUpstream,tally.glowNoDepth);
     }
     if(cb0 && cb1 && mode==kMarker)probeConstants(ctx,cb0.Get(),cb1.Get(),target);   // the camera registers: a marker check's, not every flight's
 }
@@ -2103,6 +2112,14 @@ void farDepthBegin(ID3D11DeviceContext* ctx,uint64_t frame){
         }
         at+=snprintf(views+at,sizeof(views)-at,"%s t%d %u %ux%u",k?",":"",k,fmt,w,h);
     }
+    for(int k=0;k<8;++k){
+        if(!sv[k])continue;
+        Ptr<ID3D11Resource> r;sv[k]->GetResource(&r);void* id=r.Get();
+        if(!id || eyeFor(id,false))continue;
+        bool have=false;for(int j=0;j<glowSourceN;++j)have=have||glowSources[j]==id;
+        if(!have && glowSourceN<4){glowSources[glowSourceN++]=id;
+            Log::get().note("black hole: the far-depth draw (PS %016llX) reads t%d, a target that is not an eye: its draws are logged as the jets' glow.",(unsigned long long)ps,k);}
+    }
     bool noted=false;for(int k=0;k<farDepthSwap.notedN;++k)noted=noted||farDepthSwap.noted[k]==ps;
     if(!noted && farDepthSwap.notedN<8){
         farDepthSwap.noted[farDepthSwap.notedN++]=ps;
@@ -2111,6 +2128,35 @@ void farDepthBegin(ID3D11DeviceContext* ctx,uint64_t frame){
     if(any){ctx->PSSetShaderResources(0,8,use);memcpy(farDepthSwap.game,sv,sizeof sv);farDepthSwap.on=true;++tally.farDepthUpstream;}
     else for(auto* v:sv)if(v)v->Release();
 }
+void glowBegin(ID3D11DeviceContext* ctx,uint64_t frame){
+    if(!glowSourceN || glowSwap.on)return;
+    ID3D11RenderTargetView* rtv[D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT]{};ID3D11DepthStencilView* dsv=nullptr;
+    ctx->OMGetRenderTargets(D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT,rtv,&dsv);
+    auto drop=[&]{for(auto*& r:rtv)if(r){r->Release();r=nullptr;}if(dsv){dsv->Release();dsv=nullptr;}};
+    void* id=nullptr;if(rtv[0]){Ptr<ID3D11Resource> r;rtv[0]->GetResource(&r);id=r.Get();}
+    bool glow=false;for(int j=0;j<glowSourceN;++j)glow=glow||(id && glowSources[j]==id);
+    if(!glow){drop();return;}
+    const uint64_t vs=bindingShaderHash(BindSlot::Vs),ps=bindingShaderHash(BindSlot::Ps);
+    bool known=false;for(int k=0;k<glowSeen.n;++k)known=known||(glowSeen.vs[k]==vs && glowSeen.ps[k]==ps);
+    if(!known && glowSeen.n<24){
+        glowSeen.vs[glowSeen.n]=vs;glowSeen.ps[glowSeen.n]=ps;++glowSeen.n;
+        Ptr<ID3D11DepthStencilState> ds;UINT dr=0;ctx->OMGetDepthStencilState(&ds,&dr);D3D11_DEPTH_STENCIL_DESC dd{};if(ds)ds->GetDesc(&dd);
+        Ptr<ID3D11BlendState> bs;FLOAT bf[4]{};UINT m=0;ctx->OMGetBlendState(&bs,bf,&m);D3D11_BLEND_DESC bd{};if(bs)bs->GetDesc(&bd);
+        Log::get().note("black hole: a draw into the jets' glow: VS %016llX, PS %016llX, blend %s (%u,%u), depth view %s, depth test %s (function %u, writes %s), stencil %s.",
+            (unsigned long long)vs,(unsigned long long)ps,bs&&bd.RenderTarget[0].BlendEnable?"on":"off",unsigned(bd.RenderTarget[0].SrcBlend),unsigned(bd.RenderTarget[0].DestBlend),
+            dsv?"bound":"none",dd.DepthEnable?"on":"off",unsigned(dd.DepthFunc),dd.DepthWriteMask?"on":"off",dd.StencilEnable?"on":"off");
+    }
+    if(!glowNoDepth || !dsv || !holeEye || holeEye->frame!=frame || !holeEye->drawn){drop();return;}
+    memcpy(glowSwap.rtv,rtv,sizeof rtv);glowSwap.dsv=dsv;glowSwap.on=true;++tally.glowNoDepth;
+    ctx->OMSetRenderTargetsAndUnorderedAccessViews(D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT,rtv,nullptr,D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT,D3D11_KEEP_UNORDERED_ACCESS_VIEWS,nullptr,nullptr);
+}
+void glowEnd(ID3D11DeviceContext* ctx){
+    if(!glowSwap.on)return;
+    ctx->OMSetRenderTargetsAndUnorderedAccessViews(D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT,glowSwap.rtv,glowSwap.dsv,D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT,D3D11_KEEP_UNORDERED_ACCESS_VIEWS,nullptr,nullptr);
+    for(auto*& r:glowSwap.rtv)if(r){r->Release();r=nullptr;}
+    if(glowSwap.dsv){glowSwap.dsv->Release();glowSwap.dsv=nullptr;}
+    glowSwap.on=false;
+}
 void farDepthEnd(ID3D11DeviceContext* ctx){
     if(!farDepthSwap.on)return;
     ctx->PSSetShaderResources(0,8,farDepthSwap.game);
@@ -2118,7 +2164,7 @@ void farDepthEnd(ID3D11DeviceContext* ctx){
     farDepthSwap.on=false;
 }
 bool beforeDraw(ID3D11DeviceContext* ctx,uint64_t frame,bool indirect){
-    if(ctx && mode==kShadow && ctx->GetType()==D3D11_DEVICE_CONTEXT_IMMEDIATE)farDepthBegin(ctx,frame);
+    if(ctx && mode==kShadow && ctx->GetType()==D3D11_DEVICE_CONTEXT_IMMEDIATE){farDepthBegin(ctx,frame);glowBegin(ctx,frame);}
     if((hideCycle.n || hideCycle.autoOn) && ctx && !hiding.on && ctx->GetType()==D3D11_DEVICE_CONTEXT_IMMEDIATE){
         const uint64_t vs=g_particleVs?g_particleVs:bindingShaderHash(BindSlot::Vs);
         void* target=boundTarget(ctx);
@@ -2190,6 +2236,7 @@ void blackHoleDrawIssued(ID3D11DeviceContext* ctx){
     if(!ctx)return;
     if(hiding.on){ctx->OMSetBlendState(hiding.game.Get(),hiding.f,hiding.m);hiding.game.Reset();hiding.on=false;}
     farDepthEnd(ctx);
+    glowEnd(ctx);
     redirectEnd(ctx);
 }
 void blackHoleAfterDraw(ID3D11DeviceContext* ctx, BlackHoleDrawInstanced draw, uint64_t frame, BlackHoleReplay replay){
@@ -2313,5 +2360,5 @@ void blackHoleAfterDraw(ID3D11DeviceContext* ctx, BlackHoleDrawInstanced draw, u
         issue(ctx,draw,e,kRecover);++tally.recovers;
     }
 }
-void blackHoleShutdown(){blackHoleLookShutdown();for(auto*& r:redirect.rtv)if(r){r->Release();r=nullptr;}if(redirect.dsv){redirect.dsv->Release();redirect.dsv=nullptr;}redirect.on=false;redirect.e=nullptr;redirect.blend.Reset();for(auto& c:blendCache){c.to.Reset();c.from=nullptr;}state=State{};for(auto& e:eyes)e=Eye{};tally={};holeEye=nullptr;for(auto& f:farSizes)f=FarOfSize{};detail::g_blackHoleWaiting=false;}
+void blackHoleShutdown(){blackHoleLookShutdown();for(auto*& r:redirect.rtv)if(r){r->Release();r=nullptr;}if(redirect.dsv){redirect.dsv->Release();redirect.dsv=nullptr;}redirect.on=false;redirect.e=nullptr;redirect.blend.Reset();for(auto& c:blendCache){c.to.Reset();c.from=nullptr;}state=State{};for(auto& e:eyes)e=Eye{};tally={};holeEye=nullptr;for(auto& f:farSizes)f=FarOfSize{};glowSourceN=0;detail::g_blackHoleWaiting=false;}
 }
