@@ -1066,6 +1066,21 @@ uint64_t farDepthDraws[8]{};int farDepthN=0;
 // eye-sized colour views read the whole-sky layer instead, so the glow holds
 // no shape of the cockpit or a ship for the lens to bend. Views logged once.
 uint64_t glowWholeDraws[8]{};int glowWholeN=0;
+unsigned glowWholeSlots[8]{};   // per listed hash, the PS view slots swapped (a "HASH:2:3" entry), 0xFF when none named
+// The slots after each hash in a list ("HASH:t" pairs, t a view slot 0..7).
+void parseSlots(const std::string& list,unsigned* slots,int most){
+    int n=0;
+    for(size_t at=0;at<list.size() && n<most;){
+        const size_t start=list.find_first_of("0123456789abcdefABCDEF",at);
+        if(start==std::string::npos)break;
+        size_t end=list.find_first_not_of("0123456789abcdefABCDEF",start);
+        if(end==std::string::npos)end=list.size();
+        if(end-start!=16){at=end;continue;}
+        unsigned m=0;
+        while(end+1<list.size() && list[end]==':' && list[end+1]>='0' && list[end+1]<='7'){m|=1u<<(list[end+1]-'0');end+=2;}
+        slots[n++]=m?m:0xFFu;at=end;
+    }
+}
 struct { bool on=false; ID3D11ShaderResourceView* game[8]{}; bool noted=false,refusedNoted=false; } glowWhole;
 // What those draws read (identity only): the glow the jets are drawn into
 // first. Each draw into it is logged once; with experimental.black_hole_glow_no_depth
@@ -1190,8 +1205,9 @@ void blackHoleConfigure(Config& cfg){
         {
             const std::string gw=cfg.getString("experimental.black_hole_glow_from_whole","");
             uint64_t g[8]{};const int n=parseHashes(gw,g,8);
-            if(n!=glowWholeN || memcmp(g,glowWholeDraws,sizeof g)!=0){
-                memcpy(glowWholeDraws,g,sizeof g);glowWholeN=n;
+            unsigned sl[8]{};parseSlots(gw,sl,8);
+            if(n!=glowWholeN || memcmp(g,glowWholeDraws,sizeof g)!=0 || memcmp(sl,glowWholeSlots,sizeof sl)!=0){
+                memcpy(glowWholeDraws,g,sizeof g);glowWholeN=n;memcpy(glowWholeSlots,sl,sizeof sl);glowWhole.noted=false;
                 Log::get().note("black hole: draws whose scene views read the whole sky in a frame with the hole (experimental.black_hole_glow_from_whole): %d%s%s.",n,n?", ":"",n?gw.c_str():"");
             }
         }
@@ -2428,7 +2444,7 @@ void glowEnd(ID3D11DeviceContext* ctx){
 void glowWholeBegin(ID3D11DeviceContext* ctx,uint64_t frame){
     if(!glowWholeN || glowWhole.on)return;
     const uint64_t vs=bindingShaderHash(BindSlot::Vs),ps=bindingShaderHash(BindSlot::Ps);
-    bool listed=false;for(int k=0;k<glowWholeN;++k)listed=listed||glowWholeDraws[k]==vs||glowWholeDraws[k]==ps;
+    bool listed=false;unsigned slots=0;for(int k=0;k<glowWholeN;++k)if(glowWholeDraws[k]==vs||glowWholeDraws[k]==ps){listed=true;slots|=glowWholeSlots[k];}
     if(!listed)return;
     // The last starfield's eye, its whole sky filled with that starfield: the
     // frame counter does not follow the eyes' passes (flight 2026-12-14 12:57,
@@ -2446,7 +2462,7 @@ void glowWholeBegin(ID3D11DeviceContext* ctx,uint64_t frame){
         Ptr<ID3D11Resource> r;sv[k]->GetResource(&r);Ptr<ID3D11Texture2D> t;D3D11_TEXTURE2D_DESC td{};
         if(r && SUCCEEDED(r.As(&t)))t->GetDesc(&td);
         const bool single=d.Format==DXGI_FORMAT_R32_FLOAT||d.Format==DXGI_FORMAT_R16_FLOAT||d.Format==DXGI_FORMAT_R24_UNORM_X8_TYPELESS||d.Format==DXGI_FORMAT_R32_FLOAT_X8X24_TYPELESS||d.Format==DXGI_FORMAT_R16_UNORM;
-        const bool scene=!single && d.ViewDimension==D3D11_SRV_DIMENSION_TEXTURE2D && td.Width==wd.Width && td.Height==wd.Height;
+        const bool scene=(slots>>k&1u) && !single && d.ViewDimension==D3D11_SRV_DIMENSION_TEXTURE2D && td.Width==wd.Width && td.Height==wd.Height;
         if(scene){use[k]=e.wholeSrv.Get();any=true;}
         at+=snprintf(views+at,sizeof(views)-at,"%s t%d %u %ux%u%s",at?",":"",k,unsigned(d.Format),td.Width,td.Height,scene?" -> whole sky":"");
     }
@@ -2597,10 +2613,12 @@ void blackHoleParticleDrawn(ID3D11DeviceContext* ctx){if(ctx)redirectEnd(ctx);}
 void blackHoleDrawIssued(ID3D11DeviceContext* ctx){
     if(!ctx)return;
     if(hiding.on){ctx->OMSetBlendState(hiding.game.Get(),hiding.f,hiding.m);hiding.game.Reset();hiding.on=false;}
-    farDepthEnd(ctx);
-    glowEnd(ctx);
-    glowWholeEnd(ctx);
+    // In the reverse of their begins: the redirect's own view swap saved the
+    // views the begins above it had put in.
     redirectEnd(ctx);
+    glowWholeEnd(ctx);
+    glowEnd(ctx);
+    farDepthEnd(ctx);
 }
 void blackHoleAfterDraw(ID3D11DeviceContext* ctx, BlackHoleDrawInstanced draw, uint64_t frame, BlackHoleReplay replay){
     if(mode!=kShadow || !ctx || !draw){if(ctx)redirectEnd(ctx);justLayered=false;return;}
