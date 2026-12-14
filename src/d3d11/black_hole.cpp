@@ -2467,7 +2467,40 @@ void farDepthEnd(ID3D11DeviceContext* ctx){
     for(auto*& v:farDepthSwap.game)if(v){v->Release();v=nullptr;}
     farDepthSwap.on=false;
 }
+// Diagnostic: the jets' chain, by resource identity (40 lines once a hole was
+// drawn): each watched pass's target and pixel-shader views, the eyes marked.
+struct { int n=0; } chainSeen;
+void chainRes(ID3D11Resource* r,char* out,size_t cap){
+    if(!r){snprintf(out,cap,"-");return;}
+    D3D11_TEXTURE2D_DESC td{};Ptr<ID3D11Texture2D> t;
+    if(SUCCEEDED(r->QueryInterface(IID_PPV_ARGS(&t))))t->GetDesc(&td);
+    const char* mark="";
+    for(auto& e:eyes){if(e.target==r)mark=" EYE";else if(e.sky && e.sky.Get()==t.Get())mark=" our-sky-copy";else if(e.whole && e.whole.Get()==t.Get())mark=" our-whole";else if(e.flare && e.flare.Get()==t.Get())mark=" our-layer";}
+    snprintf(out,cap,"%p %ux%u f%u%s",(void*)r,td.Width,td.Height,unsigned(td.Format),mark);
+}
+void chainNote(ID3D11DeviceContext* ctx){
+    if(chainSeen.n>=40 || !holeEye)return;
+    static const uint64_t kWatch[]={0x9824338EB04110B5ull,0x30F73C5E4A94DB52ull,0xDE3602618E7E7F7Eull,0x0E0C65DA118310E0ull,0x1344A274D89F3F0Eull,0x912477AEF6958379ull};
+    const uint64_t ps=bindingShaderHash(BindSlot::Ps);
+    bool w=false;for(auto h:kWatch)w=w||h==ps;
+    if(!w)return;
+    ++chainSeen.n;
+    char line[1400]{};int at=0;char b[96];
+    ID3D11RenderTargetView* rtv=nullptr;ctx->OMGetRenderTargets(1,&rtv,nullptr);
+    Ptr<ID3D11Resource> rr;if(rtv){rtv->GetResource(&rr);rtv->Release();}
+    chainRes(rr.Get(),b,sizeof b);
+    at+=snprintf(line+at,sizeof(line)-at,"PS %016llX into %s; reads",(unsigned long long)ps,b);
+    ID3D11ShaderResourceView* sv[8]{};ctx->PSGetShaderResources(0,8,sv);
+    for(int k=0;k<8;++k){
+        if(!sv[k])continue;
+        Ptr<ID3D11Resource> r;sv[k]->GetResource(&r);sv[k]->Release();
+        chainRes(r.Get(),b,sizeof b);
+        at+=snprintf(line+at,sizeof(line)-at," t%d %s;",k,b);
+    }
+    Log::get().note("black hole chain %d: %s",chainSeen.n,line);
+}
 bool beforeDraw(ID3D11DeviceContext* ctx,uint64_t frame,bool indirect){
+    if(ctx && ctx->GetType()==D3D11_DEVICE_CONTEXT_IMMEDIATE)chainNote(ctx);
     if(step.on && ctx && !hiding.on && ctx->GetType()==D3D11_DEVICE_CONTEXT_IMMEDIATE && holeEye){
         stepPoll(frame);
         const uint64_t vs=g_particleVs?g_particleVs:bindingShaderHash(BindSlot::Vs),ps=bindingShaderHash(BindSlot::Ps);
@@ -2691,5 +2724,5 @@ void blackHoleAfterDraw(ID3D11DeviceContext* ctx, BlackHoleDrawInstanced draw, u
         issue(ctx,draw,e,kRecover);++tally.recovers;
     }
 }
-void blackHoleShutdown(){blackHoleLookShutdown();for(auto*& r:redirect.rtv)if(r){r->Release();r=nullptr;}if(redirect.dsv){redirect.dsv->Release();redirect.dsv=nullptr;}redirect.on=false;redirect.e=nullptr;redirect.blend.Reset();for(auto& c:blendCache){c.to.Reset();c.from=nullptr;}state=State{};for(auto& e:eyes)e=Eye{};tally={};holeEye=nullptr;starEye=nullptr;for(auto& f:farSizes)f=FarOfSize{};glowSourceN=0;for(auto& q:split.q)q.Reset();split=decltype(split){};detail::g_blackHoleWaiting=false;}
+void blackHoleShutdown(){blackHoleLookShutdown();for(auto*& r:redirect.rtv)if(r){r->Release();r=nullptr;}if(redirect.dsv){redirect.dsv->Release();redirect.dsv=nullptr;}redirect.on=false;redirect.e=nullptr;redirect.blend.Reset();for(auto& c:blendCache){c.to.Reset();c.from=nullptr;}state=State{};for(auto& e:eyes)e=Eye{};tally={};holeEye=nullptr;starEye=nullptr;for(auto& f:farSizes)f=FarOfSize{};glowSourceN=0;chainSeen.n=0;for(auto& q:split.q)q.Reset();split=decltype(split){};detail::g_blackHoleWaiting=false;}
 }
