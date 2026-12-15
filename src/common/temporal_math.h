@@ -53,6 +53,14 @@ inline int temporalCameraFollowScore(int score, uint32_t sceneDraws, bool boundR
     return score < -30 ? -30 : score > 30 ? 30 : score;
 }
 
+// The eye treat upscales only when the game rendered under 98% of the
+// recommendation on both axes (native_temporal.cpp); nearer than that the
+// pass runs input = output. The loading-screen warm-up asks the same question
+// so its feature matches the first frame's.
+inline bool temporalUpscalesFrom(uint32_t inW, uint32_t inH, uint32_t recW, uint32_t recH) {
+    return uint64_t(inW) * 50u < uint64_t(recW) * 49u && uint64_t(inH) * 50u < uint64_t(recH) * 49u;
+}
+
 // Elite's scene depth is reversed Z with an infinite far plane. OpenVR's
 // finite clip planes describe the submitted projection, not this depth
 // buffer (14:53 capture: finite fallback displaced station pixels by km).

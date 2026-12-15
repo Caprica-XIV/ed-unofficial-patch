@@ -22,6 +22,7 @@
 #include <cstdint>
 
 #include "../openxr/game_render_size.h"  // gameFacingDimension: what the game is told
+#include "../common/temporal_math.h"     // temporalUpscalesFrom: the eye treat's upscale gate
 
 namespace edvr {
 
@@ -48,6 +49,19 @@ inline void uiQualityRecommendedFromEyes(const uint32_t w[2], const uint32_t h[2
     const uint32_t mh = h[0] > h[1] ? h[0] : h[1];
     if (outW) *outW = openxr::gameFacingDimension(mw);
     if (outH) *outH = openxr::gameFacingDimension(mh);
+}
+
+// The input size the first upscaled frame will have, for the loading-screen
+// warm-up: the recommendation scaled by the saved HMD Quality when the eye
+// treat would upscale from it (temporalUpscalesFrom), else the recommendation
+// itself (DLAA, input = output). hmd <= 0 means the quality is not known.
+inline void uiQualityWarmInput(uint32_t recW, uint32_t recH, float hmd,
+                               uint32_t* inW, uint32_t* inH) {
+    uint32_t w = recW, h = recH;
+    const uint32_t rw = uiQualityInternalDim(recW, hmd), rh = uiQualityInternalDim(recH, hmd);
+    if (rw && rh && temporalUpscalesFrom(rw, rh, recW, recH)) { w = rw; h = rh; }
+    if (inW) *inW = w;
+    if (inH) *inH = h;
 }
 
 // --------------------------------------------------------------- the rule --
