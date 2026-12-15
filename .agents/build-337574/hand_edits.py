@@ -45,7 +45,7 @@ def fingerprints(s):
 
 # outer builder body: FNV-1a-64 over [base+5, base+0xCB6) at 0x4341F00 (337337: 0x4341C20 = 0xD6C5AA0A02207727)
 edit('tools/elite_oculus.py', fingerprints)
-edit('src/d3d11/kinematic_eval_hook.cpp', lambda s: once(s, 'outerHash!=0xD6C5AA0A02207727ull', 'outerHash!=0xE9BAC905F020A321ull'))
+edit('src/d3d11/kinematic_eval_hook.cpp', lambda s: s if 'outerHash!=0xE9BAC905F020A321ull' in s else once(s, 'outerHash!=0xD6C5AA0A02207727ull', 'outerHash!=0xE9BAC905F020A321ull'))   # pins.py applies it when its spec covers [5, 0xCB6)
 
 conf, _, _, _ = confirmed.build()
 

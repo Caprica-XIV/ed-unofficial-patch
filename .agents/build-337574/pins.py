@@ -611,7 +611,7 @@ B("kin-pool-layout", KIN_CPP, 1140, "layout", 0x4C847DC, 1043, "pool copier layo
 B("kin-merge-prologue", KIN_CPP, 1183, "prologue", 0x4351440, 1063, "list merge prologue")
 B("kin-clear-prologue", KIN_CPP, 1217, "prologue", 0x36846D0, 1089, "typed clear prologue")
 F("kin-primary-hash", KIN_CPP, 1105, 0x42B6DF0, 1004, 5, 0x2DA, "primary body FNV")
-F("kin-outer-hash", KIN_CPP, 1106, 0x42B70E0, 1005, 5, 0xC96, "outer builder body FNV")
+F("kin-outer-hash", KIN_CPP, 1106, 0x42B70E0, 1005, 5, 0xCB6, "outer builder body FNV")
 F("kin-pool-hash", KIN_CPP, 1160, 0x4C847C0, 1045, 5, 0x283, "pool copier body FNV")
 F("kin-merge-hash", KIN_CPP, 1196, 0x4351440, 1073, 8, 0x2A0, "list merge body FNV")
 F("kin-clear-hash", KIN_CPP, 1227, 0x36846D0, 1096, 5, 0x152, "typed clear body FNV")

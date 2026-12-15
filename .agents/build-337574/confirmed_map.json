@@ -5700,6 +5700,11 @@
   "by": "map RELOC-ONLY"
  },
  {
+  "old": "0xF00000",
+  "new": "0xF00300",
+  "by": "map RELOC-ONLY"
+ },
+ {
   "old": "0xF80870",
   "new": "0xF80BD0",
   "by": "map RELOC-ONLY"
@@ -7865,6 +7870,36 @@
   "by": "map RELOC-ONLY"
  },
  {
+  "old": "0x20000C0",
+  "new": "0x20009E0",
+  "by": "map RELOC-ONLY"
+ },
+ {
+  "old": "0x20001C0",
+  "new": "0x2000AE0",
+  "by": "map RELOC-ONLY"
+ },
+ {
+  "old": "0x2000200",
+  "new": "0x2000B20",
+  "by": "map RELOC-ONLY"
+ },
+ {
+  "old": "0x2001000",
+  "new": "0x2001920",
+  "by": "map RELOC-ONLY"
+ },
+ {
+  "old": "0x2001003",
+  "new": "0x2001923",
+  "by": "map RELOC-ONLY"
+ },
+ {
+  "old": "0x2001004",
+  "new": "0x2001924",
+  "by": "map RELOC-ONLY"
+ },
+ {
   "old": "0x200231D",
   "new": "0x2002C3D",
   "by": "map RELOC-ONLY"
@@ -8595,8 +8630,28 @@
   "by": "map RELOC-ONLY"
  },
  {
+  "old": "0x285F000",
+  "new": "0x285FA60",
+  "by": "map RELOC-ONLY"
+ },
+ {
+  "old": "0x285FD00",
+  "new": "0x2860760",
+  "by": "map RELOC-ONLY"
+ },
+ {
   "old": "0x2861FEB",
   "new": "0x2862A4B",
+  "by": "map RELOC-ONLY"
+ },
+ {
+  "old": "0x28621B0",
+  "new": "0x2862C10",
+  "by": "map RELOC-ONLY"
+ },
+ {
+  "old": "0x2862297",
+  "new": "0x2862CF7",
   "by": "map RELOC-ONLY"
  },
  {
@@ -8845,8 +8900,23 @@
   "by": "map IDENTICAL"
  },
  {
+  "old": "0x288A000",
+  "new": "0x288AA60",
+  "by": "map RELOC-ONLY"
+ },
+ {
   "old": "0x288A350",
   "new": "0x288ADB0",
+  "by": "map RELOC-ONLY"
+ },
+ {
+  "old": "0x288A770",
+  "new": "0x288B1D0",
+  "by": "map RELOC-ONLY"
+ },
+ {
+  "old": "0x288A778",
+  "new": "0x288B1D8",
   "by": "map RELOC-ONLY"
  },
  {
@@ -8990,6 +9060,26 @@
   "by": "rederived"
  },
  {
+  "old": "0x28D1000",
+  "new": "0x28D1A60",
+  "by": "map RELOC-ONLY"
+ },
+ {
+  "old": "0x28D1E40",
+  "new": "0x28D28A0",
+  "by": "map RELOC-ONLY"
+ },
+ {
+  "old": "0x28D1FA1",
+  "new": "0x28D2A01",
+  "by": "map RELOC-ONLY"
+ },
+ {
+  "old": "0x28D1FA6",
+  "new": "0x28D2A06",
+  "by": "map RELOC-ONLY"
+ },
+ {
   "old": "0x28D2000",
   "new": "0x28D2A60",
   "by": "map RELOC-ONLY"
@@ -9000,8 +9090,28 @@
   "by": "map RELOC-ONLY"
  },
  {
+  "old": "0x28D23CC",
+  "new": "0x28D2E2C",
+  "by": "map RELOC-ONLY"
+ },
+ {
+  "old": "0x28D23D1",
+  "new": "0x28D2E31",
+  "by": "map RELOC-ONLY"
+ },
+ {
   "old": "0x28D28A0",
   "new": "0x28D3300",
+  "by": "map RELOC-ONLY"
+ },
+ {
+  "old": "0x28D2A5B",
+  "new": "0x28D34BB",
+  "by": "map RELOC-ONLY"
+ },
+ {
+  "old": "0x28D2A60",
+  "new": "0x28D34C0",
   "by": "map RELOC-ONLY"
  },
  {
@@ -9012,6 +9122,21 @@
  {
   "old": "0x28D62C0",
   "new": "0x28D6D20",
+  "by": "map RELOC-ONLY"
+ },
+ {
+  "old": "0x28D9000",
+  "new": "0x28D9A60",
+  "by": "map RELOC-ONLY"
+ },
+ {
+  "old": "0x28D9AD0",
+  "new": "0x28DA530",
+  "by": "map RELOC-ONLY"
+ },
+ {
+  "old": "0x28D9E80",
+  "new": "0x28DA8E0",
   "by": "map RELOC-ONLY"
  },
  {
@@ -9212,6 +9337,86 @@
  {
   "old": "0x34C9322",
   "new": "0x34CAA82",
+  "by": "map RELOC-ONLY"
+ },
+ {
+  "old": "0x3619000",
+  "new": "0x361A7A0",
+  "by": "map RELOC-ONLY"
+ },
+ {
+  "old": "0x361958E",
+  "new": "0x361AD2E",
+  "by": "map RELOC-ONLY"
+ },
+ {
+  "old": "0x3640000",
+  "new": "0x36417A0",
+  "by": "map RELOC-ONLY"
+ },
+ {
+  "old": "0x3640A30",
+  "new": "0x36421D0",
+  "by": "map RELOC-ONLY"
+ },
+ {
+  "old": "0x3640A53",
+  "new": "0x36421F3",
+  "by": "map RELOC-ONLY"
+ },
+ {
+  "old": "0x3640A7A",
+  "new": "0x364221A",
+  "by": "map RELOC-ONLY"
+ },
+ {
+  "old": "0x3640A84",
+  "new": "0x3642224",
+  "by": "map RELOC-ONLY"
+ },
+ {
+  "old": "0x3640A85",
+  "new": "0x3642225",
+  "by": "map RELOC-ONLY"
+ },
+ {
+  "old": "0x3640A94",
+  "new": "0x3642234",
+  "by": "map RELOC-ONLY"
+ },
+ {
+  "old": "0x3648000",
+  "new": "0x36497A0",
+  "by": "map RELOC-ONLY"
+ },
+ {
+  "old": "0x3648240",
+  "new": "0x36499E0",
+  "by": "map RELOC-ONLY"
+ },
+ {
+  "old": "0x3648257",
+  "new": "0x36499F7",
+  "by": "map RELOC-ONLY"
+ },
+ {
+  "old": "0x3648290",
+  "new": "0x3649A30",
+  "by": "map RELOC-ONLY"
+ },
+ {
+  "old": "0x3648297",
+  "new": "0x3649A37",
+  "by": "map RELOC-ONLY"
+ },
+ {
+  "old": "0x3648298",
+  "new": "0x3649A38",
+  "by": "map RELOC-ONLY"
+ },
+ {
+  "old": "0x36482A2",
+  "new": "0x3649A42",
   "by": "map RELOC-ONLY"
  },
  {

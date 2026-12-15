@@ -103,6 +103,8 @@ SCAN_FILES = {
     'src/d3d11/transition_flash_eye_base.cpp', 'src/d3d11/ui_panel_scale.h', 'src/d3d11/ui_sizing_math.h',
     'src/d3d11/vehicle_rig_core.h', 'src/d3d11/vr_camera_census_core.h', 'src/d3d11/vr_window_trampolines.cpp',
     'src/openxr/native_runtime_host.h',
+    # Added to development after 337337's last retarget (PR 356): its addresses are in dev_new_rvas.txt.
+    'src/d3d11/vr_occlusion_eye_core.h', 'tools/vr_occlusion_eye_test/vr_occlusion_eye_test.cpp',
 }
 SCAN_DENY = {0xC00000, 0x62B1388}   # WS_CAPTION; an UNCONFIRMED section-shift guess
 # Values that sit in the code range numerically but are not build addresses in the
@@ -151,6 +153,8 @@ TIER1 |= {int(_l.split()[0], 16) for _l in open(os.path.join(os.path.dirname(AGE
          if _l.strip() and not _l.startswith('#')}
 TIER2 = {n for o, n in _oconf.items() if _owhy[o].startswith('map_extra_raw')}
 TIER3 = {n for o, (n, _w) in _old.scan_entries().items() if o not in _oseen and o != n}
+# Addresses (as 337337 values) of files development gained since that arc (scan of its tree, mapped by build_diff): only the files in SCAN_FILES use them.
+TIER3 |= {int(_l.split()[0], 16) for _l in open(os.path.join(AGENT, 'dev_new_rvas.txt')) if _l.strip() and not _l.startswith('#')}
 RVA = dict(_CONF)
 RVA_EXTRA = {}
 RVA_SCAN = {}
@@ -458,8 +462,9 @@ def main():
         for ln in sc.arrayline:
             lines.append('  ARRAY-LIKE-CHANGED L%d (check: a byte array must not be rewritten)' % ln)
 
-    with open(LOG, 'w', encoding='utf-8') as fh:
-        fh.write('\n'.join(lines) + '\n')
+    if args.apply:   # a preview must not replace the log of the run that was applied
+        with open(LOG, 'w', encoding='utf-8') as fh:
+            fh.write('\n'.join(lines) + '\n')
 
     total = sum(cats.values())
     print('replacements: %d in %d files' % (total, len(changed)))
@@ -469,7 +474,7 @@ def main():
         sum(len(s.review) for s in results.values()),
         sum(len(s.hashskip) for s in results.values()),
         sum(len(s.arrayline) for s in results.values())))
-    print('log: %s' % LOG)
+    print('log: %s' % (LOG if args.apply else '(dry run: not written)'))
 
     if args.apply:
         for f, new_text in changed.items():
