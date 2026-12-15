@@ -69,14 +69,16 @@ edit('tools/build_diff.py', build_diff)
 
 
 def lines(path, edits):
-    """edits: (1-based line, old, new); each must apply on that line exactly once."""
+    """edits: (line, old, new); the line is a hint (development moves lines): the nearest line within 600 that holds `old` once is edited."""
     def fn(s):
         ls = s.split('\n')
         for n, a, b in edits:
-            if ls[n - 1].count(a) == 0 and ls[n - 1].count(b) >= 1:
-                continue   # retarget.py already placed it
-            assert ls[n - 1].count(a) == 1, (path, n, a)
-            ls[n - 1] = ls[n - 1].replace(a, b)
+            cands = sorted((abs(i + 1 - n), i) for i, l in enumerate(ls) if l.count(a) == 1 and abs(i + 1 - n) <= 600)
+            if not cands:
+                assert any(b in l for l in ls[max(0, n - 601):n + 600]), (path, n, a)   # retarget.py already placed it
+                continue
+            i = cands[0][1]
+            ls[i] = ls[i].replace(a, b)
         return '\n'.join(ls)
     edit(path, fn)
 
