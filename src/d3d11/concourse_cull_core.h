@@ -681,7 +681,7 @@ inline bool lightTestLeavesOut(uint64_t test, uint64_t ps) noexcept {
 // The directions are the room's own axes (the anchor's: 0 is axes[2], 2 is axes[0], 4 is axes[1], up), so the same ones serve every visit to this room: 0 +a2, 1 -a2, 2 +a0, 3 -a0, 4 up.
 // Straight down is not one of them: Flight 24's look that way was stars through the floor, and no window faces it.
 constexpr uint32_t kBakeDirs = 5, kBakeTailTicks = 8, kBakeDirsAll = 0x1Fu;
-constexpr float kBakeFovRad = 1.5707963f;      // camera+0x260, the vertical field of view in radians (READ, 0x4F42B0): 90 degrees, so about 121 across at 16:9, of which the capture keeps the middle 90
+constexpr float kBakeFovRad = 1.5707963f;      // camera+0x260, the vertical field of view in radians (READ, 0x4F4350): 90 degrees, so about 121 across at 16:9, of which the capture keeps the middle 90
 // The bake frames' near plane (diag.concourse_bake_near) and the room's cut are two values (2026-11-08). The near plane was 50 m and was both: it kept the room out of the frames, and it
 // clipped what Elite draws close to the camera on purpose. H57, confirmed: a 50 m bake at a CraterPort had a navy sky, no stars, unlit walls and no ground, and a 5 m one had all of them
 // (Flight 48). So the frames are drawn at 5 m, and the room is kept out by identity (the look's judgement, and bakePeopleVs for the people the store never judges); what is left of it

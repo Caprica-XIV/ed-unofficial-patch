@@ -18,7 +18,7 @@
 #include <vector>
 #endif
 
-// VR right-eye occlusion slot routing (vr_occlusion_eye_core.h explains the build-337337 defect and byte pins).
+// VR right-eye occlusion slot routing (vr_occlusion_eye_core.h explains the build-337574 defect and byte pins).
 // Allocates a single two-page near-module block (Page 0: PAGE_EXECUTE_READ for the CodeHook relays/entry stub, the
 // mapViewMaskToOccSlot stub, the 3 Proj8 dispatch stubs, and the 2 per-view TestSphere stubs; Page 1: PAGE_READWRITE
 // for the 5 slot-1-seen telemetry flags so RIP-relative stores stay within 4 KiB and W^X holds strictly).

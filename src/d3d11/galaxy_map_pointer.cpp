@@ -32,10 +32,10 @@ using namespace mappointer;
 // elsewhere. kCursorRva is the mouse cursor's per-frame update, rcx = the cursor object. kSystemPointerReturnRva is the same call in the System Map's per-frame step (docs/build-334925.md):
 // the same K and the same pointer block's +0x30, and its answer goes to the map's hover and select, which compare it in viewport x, y with each body projected through K. Optional: a build
 // where it is not found keeps the Galaxy Map's pointer, and the System Map stays as the game made it.
-constexpr uint32_t kProjectRva = 0x28DA290;
-constexpr uint32_t kPointerReturnRva = 0x3C1AFE9;
-constexpr uint32_t kSystemPointerReturnRva = 0x3B7E507;
-constexpr uint32_t kCursorRva = 0x47E8B20;
+constexpr uint32_t kProjectRva = 0x28DACF0;
+constexpr uint32_t kPointerReturnRva = 0x3C1B2C9;
+constexpr uint32_t kSystemPointerReturnRva = 0x3B7E807;
+constexpr uint32_t kCursorRva = 0x47E8F20;
 constexpr uint32_t kRvas[] = {kProjectRva, kPointerReturnRva, kCursorRva};
 constexpr uint32_t kSystemRvas[] = {kSystemPointerReturnRva};
 constexpr uint8_t kProjectPrologue[10] = {0x48, 0x89, 0x5C, 0x24, 0x08, 0x57, 0x48, 0x83, 0xEC, 0x40};
