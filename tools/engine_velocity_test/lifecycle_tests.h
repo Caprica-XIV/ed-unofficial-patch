@@ -1626,13 +1626,38 @@ inline void run(const Harness& h) {
                 "route reads: a present frame in which nothing named the source answers neither (the naming is per frame)");
         g.endFrame();
     }
+    // Wrapper counter drain across clearLocked(): zeroing familyDraws must fold
+    // into g_substitutedBase first so draining after shutdown/configure never
+    // underflows uint64_t or drops undrained substituted draws.
+    {
+        (void)edvr::engineVelocityTakeWrapperCounts();
+        edvr::engine_velocity_detail::familyDraws[0] += 7;
+        edvr::engine_velocity_detail::familyDraws[1] += 5;
+        const edvr::EngineVelocityWrapperCounts beforeClear = edvr::engineVelocityTakeWrapperCounts();
+        h.check(beforeClear.substitutedDraws == 12,
+                "wrapper counts: drain reports substituted draws before shutdown");
+        edvr::engine_velocity_detail::familyDraws[0] += 3;
+    }
     const unsigned detachesBefore = lifecycle_fake::g_emitDetaches;
     edvr::engineVelocityShutdown();
     h.check(lifecycle_fake::g_emitDetaches == detachesBefore + 1, "P1: shutdown detaches the emit's want on the hook set");
+    {
+        const edvr::EngineVelocityWrapperCounts afterShutdown = edvr::engineVelocityTakeWrapperCounts();
+        h.check(afterShutdown.substitutedDraws == 3,
+                "wrapper counts: shutdown clearLocked folds familyDraws into base without underflow or loss");
+        const edvr::EngineVelocityWrapperCounts afterQuiet = edvr::engineVelocityTakeWrapperCounts();
+        h.check(afterQuiet.substitutedDraws == 0,
+                "wrapper counts: subsequent drain after shutdown stays zero");
+    }
     mark = g_log.size();
     lifecycle_fake::g_hookLive = false;
     edvr::engineVelocityConfigure(true);
     h.check(logged("engine motion: STOOD DOWN -- the emit hook is not installed", mark), "R6: configure logs the stand-down");
+    {
+        const edvr::EngineVelocityWrapperCounts afterConfigure = edvr::engineVelocityTakeWrapperCounts();
+        h.check(afterConfigure.substitutedDraws == 0,
+                "wrapper counts: configure clearLocked does not underflow");
+    }
     edvr::engineVelocityShutdown();
     lifecycle_fake::g_hookLive = true;
 
