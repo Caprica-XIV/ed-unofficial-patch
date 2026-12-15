@@ -222,7 +222,7 @@ void corpus(ID3D11Device* device, ID3D11DeviceContext* context, const std::wstri
         // station's close-range stock pixel shaders -- the hull's pixel path
         // while the keyed pairs of the same families draw nothing. Dumped by
         // the 2026-09-27 shader-dump flight, harnessed, keyed.
-        {L"vs_6879A569958A0AB7", L"ps_51EE1F922FD220B0", false},
+        {L"vs_6879A569958A0AB7", L"ps_598174B6C0A54038", false},
         {L"vs_E2DA11C67C3A1DE1", L"ps_D058BF44A4CAFD22", false},
         // Epic 20260929, the Krait's main-menu F10 capture: the hull plating's stock
         // pixel shader, drawn unkeyed until now (a flat-only companion, flatPs). Its
@@ -425,7 +425,7 @@ int wmain(int argc, wchar_t** argv) {
         check(edvr::engineVelocityPoolFamilyPair(0xB2652AC486875E77ull, 0x19F93A94D2792964ull),
               "EDHM's CAD1F585 is keyed in every profile");
         check(!edvr::engineVelocityPoolFamilyPair(0x4B621C3D293A069Cull, 0x7311054AB3AAE1DCull) &&
-              !edvr::engineVelocityPoolFamilyPair(hullVs, 0x818212B5F404C002ull),
+              !edvr::engineVelocityPoolFamilyPair(hullVs, 0x56DFF5FD25277EA9ull),
               "the pixel shaders left for later stay unkeyed in every profile");
     }
     edvr::g_runtimeProfile = edvr::RuntimeProfile::Flat;

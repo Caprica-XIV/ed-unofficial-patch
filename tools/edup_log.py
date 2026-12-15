@@ -5737,7 +5737,7 @@ def self_test_gpu_work_span():
 # --ui-composites: the interface composites the UI layer left in the scene (docs/ui-layer-2026-09-23.md, "2026-10-01: Disable GUI effects").
 # The layer names an interface draw by its vertex shader; a draw into the lit HDR eye that samples an interface surface and has a vertex shader
 # no family names gets no decision and no refusal line, so it stays in the scene, upscaled with it, and the log said nothing: user 5's cockpit
-# panels (Elite's Disable GUI effects switches the holo panels to vs 1989E6D3B405FDE0 / ps EAB8A1C95A13FFBE) for a month. Every 30 s the layer
+# panels (Elite's Disable GUI effects switches the holo panels to vs 85CA0AD783DA26B9 / ps 4BFF67D4B566EE0C) for a month. Every 30 s the layer
 # prints ONE line, zeros included (src/d3d11/ui_scene_composites.h uiSceneCompositeText; tools\ui_composite_census_test holds the formatter and
 # tools\ui_composites_fixture.log to each other byte for byte):
 #   ui quality: composites left in the scene: <left> of <seen> composite draws (<rate> a frame) in <frames> frames (<live> live) -- <detail>.
@@ -28202,10 +28202,10 @@ def self_test_ui_composites():
         return False
     d = ws[3]
     if (d["ts"], d["left"], d["seen"], d["rate"], d["frames"], d["live"]) != ("16:02:00.001", 56320, 61440, 22.0, 2560, 2560) or d["pairs"] != [
-            {"vs": "1989E6D3B405FDE0", "ps": "EAB8A1C95A13FFBE", "family": "no family", "rate": 22.0}] or d["past"] is not None:
+            {"vs": "85CA0AD783DA26B9", "ps": "4BFF67D4B566EE0C", "family": "no family", "rate": 22.0}] or d["past"] is not None:
         fail("the defect window reads as %r" % d)
     n = ws[5]
-    if n["pairs"] != [{"vs": "9A80F437CC6C9D3C", "ps": "A2965EC2931A39C8", "family": "cockpit holo panels", "rate": 0.01}]:
+    if n["pairs"] != [{"vs": "9A80F437CC6C9D3C", "ps": "2A24AB58F7A95816", "family": "cockpit holo panels", "rate": 0.01}]:
         fail("the named-family window reads as %r" % n["pairs"])
     o = ws[6]
     if len(o["pairs"]) != 8 or o["past"] != {"n": 4000, "cap": 8, "rate": 1.56} or o["left"] != 4160 or o["pairs"][0]["vs"] != "0000000000005000":
@@ -28219,7 +28219,7 @@ def self_test_ui_composites():
         fail("the kept-only window reads as %r" % k)
     b = ws[10]
     if (b["left"], b["seen"], b["state"], b["past"]) != (56320, 66560, "left", None) or b["pairs"] != [
-            {"vs": "1989E6D3B405FDE0", "ps": "EAB8A1C95A13FFBE", "family": "no family", "rate": 22.0}] or b["kept"] != [
+            {"vs": "85CA0AD783DA26B9", "ps": "4BFF67D4B566EE0C", "family": "no family", "rate": 22.0}] or b["kept"] != [
             {"vs": "96E5335E27592314", "ps": "258B95AC99520C1F", "name": "null-output quad", "n": 5120, "rate": 2.0}]:
         fail("the window with a pair left and the kept pair beside it reads as %r / %r" % (b["pairs"], b["kept"]))
     # The table of kept pairs here is the DLL's (src/d3d11/ui_scene_composites.h kUiSceneKeptPairs): the same pairs, the same names.
@@ -28263,7 +28263,7 @@ def self_test_ui_composites():
             "PASS (TAKEN) every interface composite drawn into an eye went into the layer: 66840 composite draws in 3 window(s)", "0 of 61440 composite draws (0.00 a frame)")
     # The defect: the Disable-GUI-effects panels left in the scene, nothing names them (the field's 22 draws a frame) -- twice a window apart.
     out = verdict("the defect", healthy + pick(defect1, defect2).split("\n", 1)[1], 1, "STOP",
-                  "STOP (UNCLAIMED) vs 1989E6D3B405FDE0 ps EAB8A1C95A13FFBE: left in the scene in 2 of 5 counted window(s), up to 22.00 draws a frame (mean 22.00), first at 16:02:00.001",
+                  "STOP (UNCLAIMED) vs 85CA0AD783DA26B9 ps 4BFF67D4B566EE0C: left in the scene in 2 of 5 counted window(s), up to 22.00 draws a frame (mean 22.00), first at 16:02:00.001",
                   "no family names it")
     if "(TAKEN)" in out:
         fail("a flight with composites left says every composite went into the layer:\n%s" % out)
@@ -28271,7 +28271,7 @@ def self_test_ui_composites():
     stray = pick(layer1, cockpit, defect1).replace("22.00 a frame", "0.40 a frame").replace("(22.00 a frame)", "(0.40 a frame)")
     verdict("a stray", stray, 0, "WARN", "WARN (UNCLAIMED)", "up to 0.40 draws a frame")
     # A named family left: a WARN that says where the reason is, never a STOP.
-    verdict("a named family left", pick(layer2, cockpit, named), 0, "WARN", "WARN (NAMED) vs 9A80F437CC6C9D3C ps A2965EC2931A39C8 (cockpit holo panels): named and not taken in 1 window(s)",
+    verdict("a named family left", pick(layer2, cockpit, named), 0, "WARN", "WARN (NAMED) vs 9A80F437CC6C9D3C ps 2A24AB58F7A95816 (cockpit holo panels): named and not taken in 1 window(s)",
             "left in the game's frame")
     # More pairs than the table names: the overflow is a STOP at a sustained rate, and the eight named pairs are strays.
     verdict("overflow", pick(layer2, overflow), 1, "STOP", "STOP (OVERFLOW)", "WARN (UNCLAIMED) vs 0000000000005000 ps 0000000000006000", "up to 1.56 draws a frame unnamed")
@@ -28292,7 +28292,7 @@ def self_test_ui_composites():
     if "UNCLAIMED" in out or "NAMED" in out:
         fail("the kept pair is read as a finding:\n%s" % out)
     # ...and a real defect beside it is still a STOP: the kept pair hides nothing.
-    verdict("the defect with the kept pair beside it", pick(layer1, mixed), 1, "STOP", "STOP (UNCLAIMED) vs 1989E6D3B405FDE0 ps EAB8A1C95A13FFBE: left in the scene in 1 of 1 counted window(s), up to 22.00 draws a frame",
+    verdict("the defect with the kept pair beside it", pick(layer1, mixed), 1, "STOP", "STOP (UNCLAIMED) vs 85CA0AD783DA26B9 ps 4BFF67D4B566EE0C: left in the scene in 1 of 1 counted window(s), up to 22.00 draws a frame",
             "PASS (KEPT) vs 96E5335E27592314 ps 258B95AC99520C1F (null-output quad)")
     # Nothing but the kept pair drawn: the zero does not show a composite taken (a WARN, as an idle window is).
     only_kept_text = pick(layer1, loading).replace("0 of 16182 composite draws", "0 of 5394 composite draws")
@@ -28310,8 +28310,8 @@ def self_test_ui_composites():
     verdict("an older line, a family named", version + "\n" + legacy_line.replace("(no family)", "(interface composite, not taken)") + "\n", 0, "WARN", "WARN (NAMED) vs 96E5335E27592314 ps 258B95AC99520C1F (interface composite)")
     # Beside another pair an older line's kept draws are the rate over the frames, and the other pair is still said.
     mixed_legacy = version + "\n" + ("[15:10:50.165] ui quality: composites left in the scene: 61440 of 66560 composite draws (24.00 a frame) in 2560 frames (2560 live) -- "
-                                     "vs 1989E6D3B405FDE0 ps EAB8A1C95A13FFBE (no family) 22.00 a frame; vs 96E5335E27592314 ps 258B95AC99520C1F (no family) 2.00 a frame.") + "\n"
-    verdict("an older line beside a defect", mixed_legacy, 1, "STOP", "STOP (UNCLAIMED) vs 1989E6D3B405FDE0 ps EAB8A1C95A13FFBE", "PASS (KEPT) vs 96E5335E27592314 ps 258B95AC99520C1F (null-output quad)", "(5120 draws in all)")
+                                     "vs 85CA0AD783DA26B9 ps 4BFF67D4B566EE0C (no family) 22.00 a frame; vs 96E5335E27592314 ps 258B95AC99520C1F (no family) 2.00 a frame.") + "\n"
+    verdict("an older line beside a defect", mixed_legacy, 1, "STOP", "STOP (UNCLAIMED) vs 85CA0AD783DA26B9 ps 4BFF67D4B566EE0C", "PASS (KEPT) vs 96E5335E27592314 ps 258B95AC99520C1F (null-output quad)", "(5120 draws in all)")
     # The layer's own 30 s lines and no census line: a build before it, or a census that never ran. Exit 3 and a STOP line that says so.
     verdict("no census line", pick(layer1, layer2), 3, "STOP", "STOP (INSTRUMENT) the layer printed 2 30 s line(s) and not one `composites left in the scene` line")
     # No ui quality line at all: the key was off.
@@ -28322,7 +28322,7 @@ def self_test_ui_composites():
     if parse_ui_composites(drift)["windows"]:
         fail("a drifted line made a window")
     # The reader's own shapes: the pair regex wants sixteen upper-case hex digits, and a hash that is not is not a pair.
-    short = pick(layer1, defect1).replace("vs 1989E6D3B405FDE0", "vs 1989E6D3B405FDE")
+    short = pick(layer1, defect1).replace("vs 85CA0AD783DA26B9", "vs 85CA0AD783DA26B")
     if parse_ui_composites(short)["windows"]:
         fail("a pair with a fifteen-digit hash made a window")
     return ok

@@ -169,12 +169,12 @@ constexpr size_t kPaneListCap = 16;
 // The glass family seen at the bay window (flight 1): one vertex shader and one pixel shader, any index count. The bay window is 36 indices; the other
 // counts of the family (192, 864) are unidentified.
 constexpr uint64_t kPaneFamilyVs = 0xB38FE3C0DB06E947ull;
-constexpr uint64_t kPaneFamilyPs = 0x66B08F89E4926C01ull;
+constexpr uint64_t kPaneFamilyPs = 0xD815573FC36B1A8Bull;
 constexpr uint32_t kBayIndexCount = 36;
 // The draws that come after the panes and paint over them: the plume and its 1024x1024 twin, named by their pixel shaders (EDVR swaps the plume's vertex
 // shader at draw time, so the vertex shader is not a stable name).
 constexpr uint64_t kPlumePs = 0xA51D9F0C69EEEBCFull;
-constexpr uint64_t kTwinPs = 0x34A1475B2C790DFAull;
+constexpr uint64_t kTwinPs = 0xFBC4C231191EBE17ull;
 
 // ---- The draws withheld while the cull is on: what is outside the room (smoke, volumetrics, ship lasers, engine trails, the planet) --------------------
 // Named by pixel shader hash or vertex shader hash (a draw with either is not issued). A terrain patch has no pixel shader, so it is named by its vertex
@@ -196,7 +196,7 @@ struct WithheldFamily {
 };
 constexpr WithheldFamily kWithheldPs[] = {
     {0xA51D9F0C69EEEBCFull, "plume", true},
-    {0x34A1475B2C790DFAull, "plume twin", true},
+    {0xFBC4C231191EBE17ull, "plume twin", true},
     {0xD3DFF7ED9AD76FB3ull, "trail ribbon", true},
     {0x8E88218C7D01FB3Aull, "trail volume", true},
     {0x73DCE520EC5A6DDFull, "trail haze", true},
@@ -661,8 +661,8 @@ constexpr uint64_t kLightTestLights[] = {0x7CECABDE34FFBE9Eull, 0xC6E6E419DA9F6F
                                          0x70E6FCA6CF692D2Aull, 0x2DB678B6B558B604ull, 0xB98B140FC83B4448ull, 0x1F64463B15189104ull, 0x37649F54AD53319Cull};
 constexpr uint64_t kLightTestShaders[] = {0xAB7D6E15743E6F8Cull, 0x92FF8499ED345759ull, 0x095030F27D2C362Aull, 0xC5A5C7E8216CB9AFull, 0x8DEF46452FA459F5ull, 0x95FB5584E10F396Bull,
                                           0x098C0764D28FC42Cull, 0x84965D3C050FB01Bull, 0x06332CA168B6DA63ull, 0x447F4426B84FDA59ull, 0xFCFAD73924BF45B9ull, 0xBDA252C98F57C13Cull,
-                                          0x98B178C1002F5CBCull, 0x4757660E153ACDE9ull, 0x66B08F89E4926C01ull, 0xAFED1D4B087E18A9ull, 0xB2DE0A41A4C2B4F5ull, 0xB71DF948F4B82D89ull,
-                                          0xEC45FFADDCCA40E1ull, 0x0A80DFD89B15A05Bull, 0xCC4E0188DB8E7300ull, 0x8F2036A036B24867ull, 0x4699FD1D4843BE5Cull, 0x5F46DE35B4E97DD1ull,
+                                          0x98B178C1002F5CBCull, 0x4757660E153ACDE9ull, 0xD815573FC36B1A8Bull, 0x5D76F1D90E099318ull, 0xB2DE0A41A4C2B4F5ull, 0xB71DF948F4B82D89ull,
+                                          0xEC45FFADDCCA40E1ull, 0x0A80DFD89B15A05Bull, 0x443D5EDF13279AA7ull, 0x8F2036A036B24867ull, 0x4699FD1D4843BE5Cull, 0x5F46DE35B4E97DD1ull,
                                           0xDB899F4BD577F2E5ull, 0x72B92CF7CB0182D0ull, 0x25D5F73A4616093Bull, kLightTestAllLights};
 constexpr uint32_t kLightTestSteps = static_cast<uint32_t>(sizeof(kLightTestShaders) / sizeof(kLightTestShaders[0])) + 1;
 inline uint32_t lightTestNext(uint32_t step) noexcept { return (step + 1) % kLightTestSteps; }

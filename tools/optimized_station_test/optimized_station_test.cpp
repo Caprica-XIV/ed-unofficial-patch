@@ -4182,21 +4182,21 @@ int main(int argc, char** argv) {
                   "concourse pane: an entry with a count still matches only that count");
             check(cc::paneTripleIndex(fam, 2, cc::kPaneFamilyVs, cc::kPaneFamilyPs, 192) == 0 && cc::paneTripleIndex(fam, 2, cc::kPaneFamilyVs, 0x2222222222222222ull, 36) == -1,
                   "concourse pane: the family's slot is its place in the list, and a vertex shader with another pixel shader is not it");
-            check(cc::kPaneFamilyVs == 0xB38FE3C0DB06E947ull && cc::kPaneFamilyPs == 0x66B08F89E4926C01ull && cc::kBayIndexCount == 36 && cc::kPlumePs == 0xA51D9F0C69EEEBCFull &&
-                      cc::kTwinPs == 0x34A1475B2C790DFAull,
+            check(cc::kPaneFamilyVs == 0xB38FE3C0DB06E947ull && cc::kPaneFamilyPs == 0xD815573FC36B1A8Bull && cc::kBayIndexCount == 36 && cc::kPlumePs == 0xA51D9F0C69EEEBCFull &&
+                      cc::kTwinPs == 0xFBC4C231191EBE17ull,
                   "concourse pane: the family, the bay count and the withheld pixel shaders are flight 1's");
             cc::PaneTriple pe;
-            check(cc::parsePaneEntry("B38FE3C0DB06E947/66B08F89E4926C01", 33, &pe) && pe.vs == cc::kPaneFamilyVs && pe.ps == cc::kPaneFamilyPs && pe.n == 0,
+            check(cc::parsePaneEntry("B38FE3C0DB06E947/D815573FC36B1A8B", 33, &pe) && pe.vs == cc::kPaneFamilyVs && pe.ps == cc::kPaneFamilyPs && pe.n == 0,
                   "concourse pane list: VS/PS is accepted and means any index count");
-            const char* withCount = "B38FE3C0DB06E947/66B08F89E4926C01/36";
+            const char* withCount = "B38FE3C0DB06E947/D815573FC36B1A8B/36";
             check(cc::parsePaneEntry(withCount, std::strlen(withCount), &pe) && pe.n == 36, "concourse pane list: VS/PS/N still reads its count");
-            const char* trailing = "B38FE3C0DB06E947/66B08F89E4926C01/";
-            check(!cc::parsePaneEntry(trailing, std::strlen(trailing), &pe) && !cc::parsePaneEntry("B38FE3C0DB06E947/66B08F89E4926C0", 32, &pe) &&
-                      !cc::parsePaneEntry("B38FE3C0DB06E947/66B08F89E4926C01x", 34, &pe),
+            const char* trailing = "B38FE3C0DB06E947/D815573FC36B1A8B/";
+            check(!cc::parsePaneEntry(trailing, std::strlen(trailing), &pe) && !cc::parsePaneEntry("B38FE3C0DB06E947/D815573FC36B1A8", 32, &pe) &&
+                      !cc::parsePaneEntry("B38FE3C0DB06E947/D815573FC36B1A8Bx", 34, &pe),
                   "concourse pane list: a trailing slash, a short hash or a trailing letter after VS/PS is refused");
             cc::PaneTriple two[cc::kPaneListCap];
             size_t bad2 = 9;
-            const size_t n2 = cc::parsePaneList("B38FE3C0DB06E947/66B08F89E4926C01,B38FE3C0DB06E947/66B08F89E4926C01/36,B38FE3C0DB06E947/66B08F89E4926C01", two, cc::kPaneListCap, &bad2);
+            const size_t n2 = cc::parsePaneList("B38FE3C0DB06E947/D815573FC36B1A8B,B38FE3C0DB06E947/D815573FC36B1A8B/36,B38FE3C0DB06E947/D815573FC36B1A8B", two, cc::kPaneListCap, &bad2);
             check(n2 == 2 && bad2 == 0 && two[0].n == 0 && two[1].n == 36, "concourse pane list: VS/PS and VS/PS/36 are different entries, a repeat of one is dropped");
         }
 

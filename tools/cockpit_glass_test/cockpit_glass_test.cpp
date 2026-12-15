@@ -96,9 +96,9 @@ static void testCore() {
     check(cg::dirtLevelOf(-5) == 0.0f && cg::dirtLevelOf(1000) == 3.0f, "a percent outside 0 to 300 is held to the key's range");
     check(cg::kDirtPercentDefault == 100 && cg::kLevelSlot == 13, "the key ships at 100 and the level lives at b13");
     check(cg::dirtRowDim(cg::Look::Odyssey) && !cg::dirtRowDim(cg::Look::Legacy), "the Legacy glass dirt row is dimmed with odyssey and live with legacy");
-    check(cg::overlayFor(0x7F770D61DEA7CD30ull) == cg::Overlay::Ice && cg::overlayFor(0x42747CC92CF844C4ull) == cg::Overlay::Condensation, "the quality-3 ice and condensation shaders are overlaid");
-    check(cg::overlayFor(0xF90EA0D834A8B44Eull) == cg::Overlay::None && cg::overlayFor(0x4BF640EED290C885ull) == cg::Overlay::None &&
-              cg::overlayFor(0x3B4EDBBAF1BA87BFull) == cg::Overlay::None && cg::overlayFor(0x2A4B54153FBF97EEull) == cg::Overlay::None &&
+    check(cg::overlayFor(0x54C6487721F96748ull) == cg::Overlay::Ice && cg::overlayFor(0x8BF3105E514BC612ull) == cg::Overlay::Condensation, "the quality-3 ice and condensation shaders are overlaid");
+    check(cg::overlayFor(0xD05331492B9D936Eull) == cg::Overlay::None && cg::overlayFor(0x909BA27B6AED88F2ull) == cg::Overlay::None &&
+              cg::overlayFor(0x07F627073915726Full) == cg::Overlay::None && cg::overlayFor(0x2C7B8241A33972D4ull) == cg::Overlay::None &&
               cg::overlayFor(cg::kReplacedPsHash) == cg::Overlay::None && cg::overlayFor(0) == cg::Overlay::None,
           "the quality 0-2 ice and condensation shaders (other slot layouts), the intact one and an unhashed bind are not overlaid");
     // The UI layer names the canopy pair it takes into the weapons layer (flat, under the legacy look): the same pair this port swaps, hash for hash.

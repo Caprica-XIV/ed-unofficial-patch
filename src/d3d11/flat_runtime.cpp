@@ -5189,11 +5189,11 @@ void flatRuntimePresent(IDXGISwapChain* swap, uint64_t frame, HRESULT hr, UINT f
             // creation-cache probes run once per manual F10 arm, never per draw.
             constexpr uint64_t unknownVs[]={0xA1B7CFCD0BE7493Eull,0xCE24A73943632F55ull,
                 0x41E245D488BFE83Eull,0x2943865EDBA6E60Dull,0xB83C108DD3EECC4Bull,
-                0xB38FE3C0DB06E947ull,0xB75A6FF2CA9FA5D6ull,0xCCA13AFCA326AE80ull,
+                0xB38FE3C0DB06E947ull,0xDBF16A9F9B1E37C7ull,0xCCA13AFCA326AE80ull,
                 0xADDFAD4A6ABE2A97ull,0xBA25E5C3C5001497ull};
             constexpr uint64_t unknownPs[]={0x2DB678B6B558B604ull,0x1F64463B15189104ull,
                 0x6EF82262EB12A037ull,0xD3DFF7ED9AD76FB3ull,0x8E88218C7D01FB3Aull,
-                0xCAB49794BB439D03ull,0xCFABD28247E7DA9Eull,0x8085AE8DD1906CDCull,
+                0x7AB21760DAE294ABull,0xCFABD28247E7DA9Eull,0x8085AE8DD1906CDCull,
                 0xC49F999F7D3C801Dull,0x6EAA86EFE135B2D4ull};
             for(uint32_t i=0;i<10;++i){captureFlatProbeShader('v',unknownVs[i]);captureFlatProbeShader('p',unknownPs[i]);}
         } else {finishLightAudit(s,"arm-refused-projection-unavailable");s.projection.reset();s.projectionContext.Reset();s.projectionFrames=0;

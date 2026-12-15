@@ -223,7 +223,7 @@ int wmain(int argc, wchar_t** argv) {
     for (uint32_t i = 0; i < 3; ++i) {
         float values[48]; for (float& v : values) v = static_cast<float>(12 + i*3);
         ctx->UpdateSubresource(cb.Get(), 0, nullptr, values, 0, 0);
-        snap.capture(ctx.Get(), 100+i, i*2, edvr::EyeDrawSnapshot::kHolo, 0xA2965EC2931A39C8ull, 'X', 6, 1, 0);
+        snap.capture(ctx.Get(), 100+i, i*2, edvr::EyeDrawSnapshot::kHolo, 0x2A24AB58F7A95816ull, 'X', 6, 1, 0);
         // Mutating the same resources after a draw must not change its copy.
         for (float& v : values) v = 99;
         ctx->UpdateSubresource(cb.Get(), 0, nullptr, values, 0, 0);
@@ -241,7 +241,7 @@ int wmain(int argc, wchar_t** argv) {
     unlitSnap.capture(ctx.Get(),102,0,edvr::EyeDrawSnapshot::kHolo,edvr::kHoloUnlitPs,'X',6,1,0);
     check(unlitSnap.draws.size()==1 && unlitSnap.surfaces.size()==1 && unlitSnap.draws[0].texture==0,"unlit hologram captures t1 with no t2 surface");
     ctx->PSSetShaderResources(2,1,&s);
-    // The same panels with Elite's Disable GUI effects on (vs 1989E6D3B405FDE0 / ps EAB8A1C95A13FFBE, holo_material.h) are watched and their
+    // The same panels with Elite's Disable GUI effects on (vs 85CA0AD783DA26B9 / ps 4BFF67D4B566EE0C, holo_material.h) are watched and their
     // interface surface captured from t2 (holoSurfaceSlot's lit slot), exactly as the stock pair's is: an eye run on such a rig otherwise
     // misses the panels and the vertex shader's bytes. t1 is cleared so only t2 can be the source.
     check(edvr::EyeDrawSnapshot::watches(edvr::kHoloGuiFxOffVs) && edvr::EyeDrawSnapshot::watches(edvr::EyeDrawSnapshot::kHolo) &&

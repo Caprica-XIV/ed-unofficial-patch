@@ -1453,7 +1453,7 @@ void testFlatLayerRules() {
               "flat layer: both target-sphere pairs (EA02FAC2, E95634B0 with VS 5559BD94) are named and taken");
         check(flatUiFamilyOf(kSphereVs, 0x72B92CF7CB0182D0ull) == UiLayerFamily::kNone && flatUiFamilyOf(kSphereVs, 0x1ull) == UiLayerFamily::kNone,
               "flat layer: the sphere VS with the frosted base or any other pixel shader is not named (the remap's two exact programs only)");
-        static const uint64_t kHoloVs[] = {0x65A104DD004F56B8ull, 0xDF3503CD07F9B10Cull, 0x9B34C331902DC1EDull, 0x9611A454527F7FEBull};
+        static const uint64_t kHoloVs[] = {0x65A104DD004F56B8ull, 0xDF3503CD07F9B10Cull, 0x8D82BA2B60F10B95ull, 0x9611A454527F7FEBull};
         static const uint64_t kHoloPs[] = {0x912477AEF6958379ull, 0x76BF170A625F18E3ull, 0x9FDA9FAB05B654BDull, 0x5270C41523EAF95Aull};
         bool anyTaken = false, anyNamed = false;
         for (int i = 0; i < 4; ++i) {
@@ -2341,19 +2341,19 @@ void testFamilyRule() {
     f.vs = kUiVsHolo;
     check(uiLayerFamilyFor(f) == UiLayerFamily::kHolo, "...where the holo panels are named");
     // The same panels with Elite's Disable GUI effects on are drawn with another vertex shader
-    // (vs 1989E6D3B405FDE0 ps EAB8A1C95A13FFBE, holo_material.h; docs/ui-layer-2026-09-23.md, 2026-10-01):
+    // (vs 85CA0AD783DA26B9 ps 4BFF67D4B566EE0C, holo_material.h; docs/ui-layer-2026-09-23.md, 2026-10-01):
     // named exactly as the stock pair is, and a hash one bit away names nothing.
     f.vs = kUiVsHoloGuiFxOff;
     check(uiLayerFamilyFor(f, &why) == UiLayerFamily::kHolo && why == UiFamilyWhy::kDirect,
-          "...and the panels with Disable GUI effects on (vs 1989E6D3B405FDE0), a direct shader like the stock pair's");
+          "...and the panels with Disable GUI effects on (vs 85CA0AD783DA26B9), a direct shader like the stock pair's");
     f.vs = kUiVsHoloGuiFxOff ^ 1ull;
     check(uiLayerFamilyFor(f, &why) == UiLayerFamily::kNone && why == UiFamilyWhy::kNotPostTonemap,
           "...a vertex shader one bit from that names nothing");
-    // The panels close to a planet's surface are drawn with a third vertex shader (vs 925ACEDA0153AA5B ps 738A98ED038E58B7, holo_material.h;
+    // The panels close to a planet's surface are drawn with a third vertex shader (vs F021E50C34D03EA8 ps 738A98ED038E58B7, holo_material.h;
     // docs/ui-layer-2026-09-23.md, 2026-10-31): named exactly as the other two are, and a hash one bit away names nothing.
     f.vs = kUiVsHoloNoShadow;
     check(uiLayerFamilyFor(f, &why) == UiLayerFamily::kHolo && why == UiFamilyWhy::kDirect,
-          "...and the panels close to a planet's surface (vs 925ACEDA0153AA5B), a direct shader like the other two");
+          "...and the panels close to a planet's surface (vs F021E50C34D03EA8), a direct shader like the other two");
     f.vs = kUiVsHoloNoShadow ^ 1ull;
     check(uiLayerFamilyFor(f, &why) == UiLayerFamily::kNone && why == UiFamilyWhy::kNotPostTonemap,
           "...a vertex shader one bit from that names nothing");
@@ -2408,7 +2408,7 @@ void testFamilyRule() {
     f.legacyGlass = true;
     check(uiLayerFamilyFor(f, &why) == UiLayerFamily::kLegacyGlass && why == UiFamilyWhy::kDirect,
           "legacy (flat's rule): the canopy pair is the legacy glass family");
-    f.ps = 0x3EAF4DB5B3E21089ull;
+    f.ps = 0x24F234D71C21AEAFull;
     check(uiLayerFamilyFor(f) == UiLayerFamily::kNone, "legacy: the quality 2 canopy pixel shader with the same vertex shader is not named");
     f.legacyGlass = false;
     f.ps = 0;
@@ -3381,8 +3381,8 @@ void testSupercruiseLines() {
                   ui.find("vScreenPSSetShaderResourcesRaw(ctx, 0, 1, &srv0);") != std::string::npos && ui.find("D3D11_ASYNC_GETDATA_DONOTFLUSH") != std::string::npos &&
                   ui.find("noteUnavailable(\"the occlusion query\")") != std::string::npos && ui.find("GetData(", ui.find("GetData(") + 1) == std::string::npos,
               "GP19: the swap is through the raw setter, a failed creation leaves the game's shader, the probe puts topology, shaders and t0 back after a fault and never waits on its query");
-        check(edvr::mapui::isPanelVs(0xB232077D472397FDull) && !edvr::mapui::isPanelVs(0x40A7736ED56EF38Full) && edvr::mapui::isPanelVs(0x5DAD41AA66757CE3ull) && !edvr::mapui::isPanelVs(edvr::mapui::kVsArrow) &&
-                  edvr::mapui::panelIndex(0x5DAD41AA66757CE3ull) == 1 && edvr::mapui::panelIndex(0x40A7736ED56EF38Full) == -1 && edvr::mapui::panelIndex(edvr::mapui::kVsArrow) == -1,
+        check(edvr::mapui::isPanelVs(0xB232077D472397FDull) && !edvr::mapui::isPanelVs(0x40A7736ED56EF38Full) && edvr::mapui::isPanelVs(0xD3C1A35B5A0136EAull) && !edvr::mapui::isPanelVs(edvr::mapui::kVsArrow) &&
+                  edvr::mapui::panelIndex(0xD3C1A35B5A0136EAull) == 1 && edvr::mapui::panelIndex(0x40A7736ED56EF38Full) == -1 && edvr::mapui::panelIndex(edvr::mapui::kVsArrow) == -1,
               "GP20: the shell meshes (C4B4B3) and the movie (5DAD41) are the mask's; the hover halo's shader (B10B03) and the arrow's are not");
         const D3D11_BLEND_DESC maskBlend = edvr::mapui::maskBlendDesc(), probeBlend = edvr::mapui::probeBlendDesc();
         const D3D11_RENDER_TARGET_BLEND_DESC& mb = maskBlend.RenderTarget[0];
