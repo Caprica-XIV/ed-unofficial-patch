@@ -19,9 +19,12 @@ DAB65074C932818F 9CA580FE8F0A0DB5
 
 
 def edit(path, fn):
-    s = open(path, encoding='utf-8', newline='').read()
-    s = fn(s)
-    open(path, 'w', encoding='utf-8', newline='').write(s)
+    with open(path, encoding='utf-8', newline='') as fh:
+        old = fh.read()
+    s = fn(old)
+    if s != old:
+        with open(path, 'w', encoding='utf-8', newline='') as fh:
+            fh.write(s)
 
 
 # tools/hook_signatures.py: its self-test fixtures are synthetic addresses, not the game's; the retarget mapped them and broke the self-test.
