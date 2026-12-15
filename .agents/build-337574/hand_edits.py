@@ -1,7 +1,7 @@
 """The edits after retarget.py --apply and pins.py --apply-new that no map can make (agent material, 2026-12-15):
 the 11 Python Oculus fingerprints (tools/elite_oculus.py), the outer builder body hash, and build_diff.py's seed list.
 Each edit asserts it applies exactly once.  Run from the repository root."""
-import json, sys
+import json, sys, time
 sys.path.insert(0, '.agents/build-337574')
 import confirmed
 
@@ -23,8 +23,15 @@ def edit(path, fn):
         old = fh.read()
     s = fn(old)
     if s != old:
-        with open(path, 'w', encoding='utf-8', newline='') as fh:
-            fh.write(s)
+        for attempt in range(20):   # Windows now and then refuses an open for write ("Invalid argument") while a scanner holds the file
+            try:
+                with open(path, 'w', encoding='utf-8', newline='') as fh:
+                    fh.write(s)
+                break
+            except OSError:
+                if attempt == 19:
+                    raise
+                time.sleep(0.5)
 
 
 # tools/hook_signatures.py: its self-test fixtures are synthetic addresses, not the game's; the retarget mapped them and broke the self-test.
