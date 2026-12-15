@@ -131,5 +131,16 @@ sub('tools/carrier_door_occlusion_test/carrier_door_occlusion_test.cpp', [
     ('base + 0x28D28A0u', 'base + 0x28D3300u', 1),
     ('commit(0x4341000u, 0x1000u, PAGE_READWRITE)', 'commit(0x4342000u, 0x1000u, PAGE_READWRITE)', 1)])
 sub('tools/ui_quality_test/ui_quality_test.cpp', [('uiPanelDisp(0x144600BEBull, 0x144E8FB68ull', 'uiPanelDisp(0x144600ECBull, 0x144E8FB68ull', 1)])   # the init site's next-instruction VA
+# PR 356's VR right-eye occlusion fix (development, after 337337's retarget): every RVA is mapped by retarget.py; the three pins that hold a
+# displacement (site 1's flag compare, the two TestSphere calls) take the exe's bytes; its 14 pins were read against the 337574 exe
+# (agent material, 2026-12-15: all 14 match), so its comments now name 337574.
+import re as _re
+sub('src/d3d11/vr_occlusion_eye_core.h', [
+    ('0x80, 0x3D, 0xAA, 0x03, 0x91, 0x02,', '0x80, 0x3D, 0x0A, 0xEC, 0x90, 0x02,', 1),
+    ('0xE8, 0x27, 0x21, 0x29, 0xFF,', '0xE8, 0xE7, 0x13, 0x29, 0xFF,', 1),
+    ('0xE8, 0x14, 0xA9, 0x28, 0xFF,', '0xE8, 0xD4, 0x9B, 0x28, 0xFF,', 1)])
+for _f in ('src/d3d11/vr_occlusion_eye_core.h', 'src/d3d11/vr_occlusion_eye_hook.h', 'src/d3d11/vr_occlusion_eye_hook.cpp',
+           'tools/vr_occlusion_eye_test/vr_occlusion_eye_test.cpp'):
+    edit(_f, lambda s: _re.sub(r'(?i)(build[ -])337337(?!\.md)', lambda m: m.group(1) + '337574', s))
 subprocess.run([sys.executable, '-I', '-B', '.agents/build-337574/pin_tables.py', '--fix'], check=True)   # native_on_foot_f87.h's two stale pins
 print('hand edits applied')

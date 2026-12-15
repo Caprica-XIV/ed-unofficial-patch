@@ -47,8 +47,7 @@ KEEP          kin-pool-layout            src/d3d11/kinematic_eval_hook.cpp:1140 
 KEEP          kin-merge-prologue         src/d3d11/kinematic_eval_hook.cpp:1183 prologue      list merge prologue            old=0x43dc000 new=0x43dc2e0 n=8  old-exe-reproduces
 KEEP          kin-clear-prologue         src/d3d11/kinematic_eval_hook.cpp:1217 prologue      typed clear prologue           old=0x36f2390 new=0x36f3b30 n=5  old-exe-reproduces
 KEEP          kin-primary-hash           src/d3d11/kinematic_eval_hook.cpp:1105               primary body FNV               old=0x4341945 new=0x4341c25 n=725 hash pin=A3A4AD7948DAE62C old=A7CA398998CA2882 new=A3A4AD7948DAE62C reloc(old/new)=0/0  old-exe-reproduces
-UNREPRODUCED  kin-outer-hash             src/d3d11/kinematic_eval_hook.cpp:1106               outer builder body FNV         old=0x4341c25 new=0x4341f05 n=3217 hash pin=E9BAC905F020A321 old=6DE5AEC9B4868994 new=0000000000000000 reloc(old/new)=None/None
-      old hash 6DE5AEC9B4868994 != pinned D6C5AA0A02207727
+KEEP          kin-outer-hash             src/d3d11/kinematic_eval_hook.cpp:1106               outer builder body FNV         old=0x4341c25 new=0x4341f05 n=3249 hash pin=E9BAC905F020A321 old=D6C5AA0A02207727 new=E9BAC905F020A321 reloc(old/new)=0/0  old-exe-reproduces
 KEEP          kin-pool-hash              src/d3d11/kinematic_eval_hook.cpp:1160               pool copier body FNV           old=0x4d31dc5 new=0x4d31fa5 n=638 hash pin=FF89CC4CDE3D8C5B old=1F080E5C1DCD269B new=FF89CC4CDE3D8C5B reloc(old/new)=0/0  old-exe-reproduces
 KEEP          kin-merge-hash             src/d3d11/kinematic_eval_hook.cpp:1196               list merge body FNV            old=0x43dc008 new=0x43dc2e8 n=664 hash pin=1B7FD49C4706FCD1 old=3A5A376D304EC648 new=1B7FD49C4706FCD1 reloc(old/new)=0/0  old-exe-reproduces
 KEEP          kin-clear-hash             src/d3d11/kinematic_eval_hook.cpp:1227               typed clear body FNV           old=0x36f2395 new=0x36f3b35 n=333 hash pin=8BCE5B14BF04C703 old=9D333C3BB52957B4 new=8BCE5B14BF04C703 reloc(old/new)=0/0  old-exe-reproduces
@@ -138,4 +137,4 @@ KEEP          py-fp-0x4e7360             tools\elite_oculus.py:58               
 KEEP          py-fp-0x4e9d70             tools\elite_oculus.py:59                             python _FINGERPRINTS           old=0x4e9d70 new=0x4e9e10 n=32 hash pin=9642FE95D4137725 old=487C472D6A228AAA new=9642FE95D4137725 reloc(old/new)=0/0  old-exe-reproduces
 SITE-OK       tc-site                    src/d3d11/terrain_cull_cover_core.h:42-57            cull-plane call-site chain     old=0x44e3b7d new=0x44e3e5d  old-exe-reproduces
       fragment gaps (7, 0, 0) (same in both); E8 at 0x44e3ba7->0x44cc3a0 old, 0x44e3e87->0x44cc680 new (rel32 moved, target kTargetRva)
-SUMMARY pins=138 KEEP=136, SITE-OK=1, UNREPRODUCED=1
+SUMMARY pins=138 KEEP=137, SITE-OK=1

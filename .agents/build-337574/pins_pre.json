@@ -1117,7 +1117,8 @@ null
 "new": 70524677,
 "how": "map",
 "pinned": 15475962654490654503,
-"status": "UNREPRODUCED"
+"status": "NEW",
+"newvalue": 16841994783846081313
 },
 {
 "id": "kin-pool-hash",
