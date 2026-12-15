@@ -4,6 +4,9 @@
 #include <memory>
 #include <algorithm>
 #include <map>
+#include <cmath>
+#include <limits>
+#include <utility>
 
 namespace edvr::openxr {
 struct NativeHiddenMask {
