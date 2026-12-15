@@ -3147,6 +3147,19 @@ if errorlevel 1 ( echo [edup] ERROR: XeSS-FG debug view test build failed & exit
 "%OBJ%\xessfgdebug\xess_fg_debug_test.exe" --self-test || exit /b 1
 exit /b 0
 
+:rig_display_refresh_test
+REM Display refresh monitor fallback (src\d3d11\display_refresh.h, perf_monitor.cpp perfMonitorNoteSwapChain): direct DXGI output first,
+REM then MonitorFromWindow fallback via bridged window or swap-chain OutputWindow, feeding one GetMonitorInfoW + EnumDisplaySettingsW readout.
+if not exist "%OBJ%\displayrefresh" mkdir "%OBJ%\displayrefresh"
+%CC% /nologo /O2 /MT /std:c++17 /EHsc /W4 /DWIN32_LEAN_AND_MEAN /DNOMINMAX ^
+    /D_CRT_SECURE_NO_WARNINGS /Fo"%OBJ%\displayrefresh\\" ^
+    /Fe"%OBJ%\displayrefresh\display_refresh_test.exe" "tools\display_refresh_test\display_refresh_test.cpp" ^
+    /link /INCREMENTAL:NO
+if errorlevel 1 ( echo [edup] ERROR: display refresh test build failed & exit /b 1 )
+"%OBJ%\displayrefresh\display_refresh_test.exe" --dry-run || exit /b 1
+"%OBJ%\displayrefresh\display_refresh_test.exe" --self-test || exit /b 1
+exit /b 0
+
 :rig_xess_fg_hud_motion_test
 REM XeSS-FG's cockpit HUD, held or followed (src\d3d11\xess_fg_hud_motion.h): the camera's and the ship's basis, the view turn in the ship,
 REM and the HOLD or FOLLOW tracker. No D3D, no SDK here.
