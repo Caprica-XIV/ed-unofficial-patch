@@ -884,17 +884,17 @@ int main(int argc, char** argv) {
         // The store hook's install decision (issue 124 pilot): the PE header readable, the store's address (the constant on build 337337, the
         // signature match on an unknown build, 0 when none was found), the prologue read there, and the pin compare (game_build.h).
         const uint8_t pin[16] = {0x40, 0x55, 0x53, 0x56, 0x57, 0x41, 0x56, 0x41, 0x57, 0x48, 0x8D, 0xAC, 0x24, 0x68, 0xFE, 0xFF};
-        check(std::memcmp(pin, se::kStorePrologue, 16) == 0, "v14.20 store hook: the pin is build 337337's sixteen bytes");
-        check(se::storeInstallDecision(true, 0x439F860u, pin, true) == se::StoreInstall::kInstall,
-              "v14.20 store hook: build 337337's store with its pin installs the detour");
+        check(std::memcmp(pin, se::kStorePrologue, 16) == 0, "v14.20 store hook: the pin is build 337574's sixteen bytes");
+        check(se::storeInstallDecision(true, 0x439FB40u, pin, true) == se::StoreInstall::kInstall,
+              "v14.20 store hook: build 337574's store with its pin installs the detour");
         check(se::storeInstallDecision(true, 0x4314D00u, pin, true) == se::StoreInstall::kInstall,
               "issue 124 store hook: an unknown build's store found by signature, its pin matching, installs the detour");
         check(se::storeInstallDecision(true, 0, pin, true) == se::StoreInstall::kNotFound,
               "issue 124 store hook: an unknown build whose store was not found by signature is refused");
-        check(se::storeInstallDecision(false, 0x439F860u, pin, true) == se::StoreInstall::kUnreadable &&
-              se::storeInstallDecision(true, 0x439F860u, nullptr, false) == se::StoreInstall::kUnreadable,
+        check(se::storeInstallDecision(false, 0x439FB40u, pin, true) == se::StoreInstall::kUnreadable &&
+              se::storeInstallDecision(true, 0x439FB40u, nullptr, false) == se::StoreInstall::kUnreadable,
               "v14.20 store hook: an unreadable PE header or prologue is refused");
-        check(se::storeInstallDecision(true, 0x439F860u, pin, false) == se::StoreInstall::kWrongPrologue,
+        check(se::storeInstallDecision(true, 0x439FB40u, pin, false) == se::StoreInstall::kWrongPrologue,
               "v14.20 store hook: a prologue that does not match the pin is refused");
     }
     {

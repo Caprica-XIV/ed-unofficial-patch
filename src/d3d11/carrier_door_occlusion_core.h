@@ -4,11 +4,11 @@
 // so unit tests drive every case directly. carrier_door_occlusion_hook.cpp is the glue that patches TestBox and TestSphere
 // and scopes doorway records from kinematic_eval_hook.cpp.
 //
-// WHAT IS READ (build 337337, EliteDangerous64.exe; PE timestamp 1796740253, SizeOfImage 105758720):
+// WHAT IS READ (build 337574, EliteDangerous64.exe; PE timestamp 1797201103, SizeOfImage 105758720):
 //   Elite's RenderOcclusionSystem (Intel MaskedOcclusionCulling, quarter-resolution software Hi-Z, active in both VR and
-//   flat) tests every scene record in the scene-record evaluator (exe+0x439C820: TestSphere at exe+0x439CA0C -> exe+0x28D2BB0,
-//   TestBox at exe+0x439CAFD -> exe+0x28D2150) and every kinematic rig in the draw-item builder (exe+0x4341C20: TestSphere at
-//   exe+0x4341DD3 -> exe+0x28D2BB0). Both main views (left/flat = slot 0, right = slot 1) are perspective slots (< 2);
+//   flat) tests every scene record in the scene-record evaluator (exe+0x439CB00: TestSphere at exe+0x439CCEC -> exe+0x28D3610,
+//   TestBox at exe+0x439CDDD -> exe+0x28D2BB0) and every kinematic rig in the draw-item builder (exe+0x4341F00: TestSphere at
+//   exe+0x43420B3 -> exe+0x28D3610). Both main views (left/flat = slot 0, right = slot 1) are perspective slots (< 2);
 //   shadow cascades use slots >= 2.
 //
 //   Aboard a Fleet Carrier on foot, the corridor bulkhead doorways (elevator bay and bridge: PS_Doorway_Wide_01,
@@ -36,18 +36,18 @@ namespace edvr {
 namespace carrier_door {
 
 // ---- identity: build 337337 -----------------------------------------------------------------------------------------------------
-constexpr uint32_t kExpectedTimestamp = 1796740253u;
+constexpr uint32_t kExpectedTimestamp = 1797201103u;
 constexpr uint32_t kExpectedImageSize = 105758720u;
 
-constexpr uint32_t kTestBoxRva = 0x28D2150u;
-constexpr uint32_t kTestSphereRva = 0x28D2BB0u;
-constexpr uint32_t kEvalTestSphereCallRva = 0x439CA0Cu;
-constexpr uint32_t kEvalTestBoxCallRva = 0x439CAFDu;
-constexpr uint32_t kBucketTestSphereCallRva = 0x4341DD3u;
+constexpr uint32_t kTestBoxRva = 0x28D2BB0u;
+constexpr uint32_t kTestSphereRva = 0x28D3610u;
+constexpr uint32_t kEvalTestSphereCallRva = 0x439CCECu;
+constexpr uint32_t kEvalTestBoxCallRva = 0x439CDDDu;
+constexpr uint32_t kBucketTestSphereCallRva = 0x43420B3u;
 
 // Record layout offsets read through SEH in carrier_door_occlusion_hook.cpp (shared with optimized_station.cpp / kinematic_eval_hook.cpp):
-//   eval (0x439C820) param1: *(descriptor + 0x10) = scene record.
-//   bucketBuild (0x4341C20) param4 (nibbles): record = nibbles - 0x210.
+//   eval (0x439CB00) param1: *(descriptor + 0x10) = scene record.
+//   bucketBuild (0x4341F00) param4 (nibbles): record = nibbles - 0x210.
 //   scene record: *(rec + 0x18) = node; *(node + 0) = NUL-terminated asset name string.
 constexpr uintptr_t kEvalDescRecordOff = 0x10u;
 constexpr uintptr_t kBucketNibblesOff = 0x210u;
@@ -57,7 +57,7 @@ constexpr uintptr_t kRecordNodeOff = 0x18u;
 constexpr uint32_t kMainViewSlotCount = 2u;
 
 // Verified prologues and call sites on build 337337.
-// TestBox (0x28D2150): mov rax,rsp; mov [rax+18h],rbx; mov [rax+20h],rsi; push rbp; push rdi; push r14; lea rbp,[rax-118h]; sub ...
+// TestBox (0x28D2BB0): mov rax,rsp; mov [rax+18h],rbx; mov [rax+20h],rsi; push rbp; push rdi; push r14; lea rbp,[rax-118h]; sub ...
 // CodeHook steals the first two instructions (7 bytes, zero RIP-relative).
 constexpr size_t kTestBoxHeadBytes = 24;
 constexpr uint8_t kTestBoxHead[kTestBoxHeadBytes] = {
@@ -65,7 +65,7 @@ constexpr uint8_t kTestBoxHead[kTestBoxHeadBytes] = {
     0x57, 0x41, 0x56, 0x48, 0x8D, 0xA8, 0xE8, 0xFE, 0xFF, 0xFF, 0x48, 0x81,
 };
 
-// TestSphere (0x28D2BB0): sub rsp,38h; movups xmm0,[r9]; lea r9,[rsp+20h]; shufps xmm0,xmm0,0; movaps [rsp+20h],xmm0; call TestAABB
+// TestSphere (0x28D3610): sub rsp,38h; movups xmm0,[r9]; lea r9,[rsp+20h]; shufps xmm0,xmm0,0; movaps [rsp+20h],xmm0; call TestAABB
 // CodeHook steals the first two instructions (8 bytes, zero RIP-relative).
 constexpr size_t kTestSphereHeadBytes = 24;
 constexpr uint8_t kTestSphereHead[kTestSphereHeadBytes] = {
@@ -129,7 +129,7 @@ inline bool locate(const uint8_t* base, size_t knownSize, Located* out) noexcept
     out->sizeOfImage = load32(base + peOff + 0x50);
     if (out->stamp != kExpectedTimestamp || out->sizeOfImage != kExpectedImageSize) {
         std::snprintf(out->why, sizeof(out->why),
-                      "PE stamp %u and image size %u are not build 337337's (%u / %u); standing down",
+                      "PE stamp %u and image size %u are not build 337574's (%u / %u); standing down",
                       out->stamp, out->sizeOfImage, kExpectedTimestamp, kExpectedImageSize);
         return false;
     }
@@ -159,7 +159,7 @@ inline bool locate(const uint8_t* base, size_t knownSize, Located* out) noexcept
     out->testBoxRva = kTestBoxRva;
     out->testSphereRva = kTestSphereRva;
     std::snprintf(out->how, sizeof(out->how),
-                  "build 337337 (PE stamp %u, image size %u); TestBox/TestSphere prologues and all 3 call sites verified",
+                  "build 337574 (PE stamp %u, image size %u); TestBox/TestSphere prologues and all 3 call sites verified",
                   out->stamp, out->sizeOfImage);
     return true;
 }

@@ -20,7 +20,7 @@ namespace edvr {
 class ObjectRecordWriterProbe {
 public:
     // Build 337337's RVA; the running build's address comes from the signature resolver (src\common\game_build.h).
-    static constexpr uintptr_t kLookupRva=0x3707960u;
+    static constexpr uintptr_t kLookupRva=0x3709100u;
     static constexpr uint32_t kRecordBytes=0x150u;
     static constexpr uint32_t kRecordCap=65536u;
     static constexpr uint32_t kUiRecordReserve=1024u;

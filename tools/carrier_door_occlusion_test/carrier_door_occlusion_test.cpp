@@ -184,11 +184,11 @@ static void caseLocate() {
     SyntheticPe pe;
     cd::Located loc;
     check(cd::locate(pe.buf.data(), pe.buf.size(), &loc) && loc.testBoxRva == cd::kTestBoxRva && loc.testSphereRva == cd::kTestSphereRva,
-          "C4 valid build 337337 image locates TestBox and TestSphere");
+          "C4 valid build 337574 image locates TestBox and TestSphere");
 
     // Wrong timestamp refuses cleanly.
     pe.setStamp(cd::kExpectedTimestamp + 1u);
-    check(!cd::locate(pe.buf.data(), pe.buf.size(), &loc) && std::strstr(loc.why, "337337") != nullptr,
+    check(!cd::locate(pe.buf.data(), pe.buf.size(), &loc) && std::strstr(loc.why, "337574") != nullptr,
           "C4 wrong PE timestamp stands down");
     pe.setStamp(cd::kExpectedTimestamp);
 
@@ -338,7 +338,7 @@ static void caseLiveHook() {
     edvr::carrierDoorOcclusionTestReset();
     edvr::carrierDoorOcclusionTestSetImage(img.base);
     edvr::carrierDoorOcclusionInstall();
-    check(edvr::carrierDoorOcclusionTestState().installed, "C5 production hook installs cleanly on build 337337 image");
+    check(edvr::carrierDoorOcclusionTestState().installed, "C5 production hook installs cleanly on build 337574 image");
     check(edvr::carrierDoorOcclusionTestLineCount() == 1, "C5 install logs one live line");
 
     const auto callBox = reinterpret_cast<OccTestFn>(img.base + cd::kTestBoxRva);

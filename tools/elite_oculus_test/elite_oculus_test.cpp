@@ -150,18 +150,18 @@ Bytes identityFixture(bool withImport) {
   put32(d, 0x98 + 108, 16); put32(d, 0x98 + 112 + 8, 0x4E64000);
   put32(d, 0x98 + 112 + 12, 40);
   const std::size_t table = 0x98 + 240;
-  // Build 337337: .text raw size 0x4E62A00 (floor in elite_oculus_profile.h); the
+  // Build 337574: .text raw size 0x4E62C00 (floor in elite_oculus_profile.h); the
   // .rdata that follows starts at 0x4E64000, where the import directory sits.
   const std::uint32_t starts[] = {0x1000, 0x4E64000, 0x4E65000, 0x4E66000,
                                   0x4E68000, 0x4E6A000, 0x4E6C000};
-  const std::uint32_t spans[] = {0x4E62A00, 0x1000, 0x1000, 0x2000,
+  const std::uint32_t spans[] = {0x4E62C00, 0x1000, 0x1000, 0x2000,
                                  0x1000, 0x1000, 0x1000};
   for (unsigned i = 0; i != 7; ++i) {
     put32(d, table + i * 40 + 8, spans[i]);
     put32(d, table + i * 40 + 12, starts[i]);
     put32(d, table + i * 40 + 36, i == 0 ? 0x60000020 : 0xC0000040);
   }
-  put32(d, 0x80 + 8, 0x6B18149D);
+  put32(d, 0x80 + 8, 0x6B1F1CCF);
   if (withImport) {
     const std::uint32_t base = 0x4E64000;
     put32(d, base, base + 0x100); put32(d, base + 12, base + 0x200);
@@ -263,7 +263,7 @@ int gameTest(const wchar_t* path) {
   edvr::OculusProfileMatch out{};
   check(edvr::eliteOculusProfileValidateMapped(mapped.data(), mapped.size(), &out),
         "mapped known Elite profile accepted");
-  check(out.loadLibrarySlot != nullptr && out.callerReturnRva == 0x4E877C,
+  check(out.loadLibrarySlot != nullptr && out.callerReturnRva == 0x4E881C,
         "mapped profile returns slot and exact caller RVA");
   check(out.failureStage == 0, "successful profile has no failure diagnostic");
   if (failures) return 1;
@@ -276,9 +276,9 @@ int gameTest(const wchar_t* path) {
     check(!out.loadLibrarySlot && !out.callerReturnRva, "mutation rejection clears output");
     mapped[offset] ^= 1;
   };
-  for (const auto rva : {0x8D83FCu, 0x4E6160u, 0x4E5CF0u, 0x4E5F30u,
-                         0x4E9BF0u, 0x4E8790u, 0x4E8400u, 0x4E2520u,
-                         0x4E98F0u, 0x4E7360u, 0x4E9D70u})
+  for (const auto rva : {0x8D84FCu, 0x4E6200u, 0x4E5D90u, 0x4E5FD0u,
+                         0x4E9C90u, 0x4E8830u, 0x4E84A0u, 0x4E25C0u,
+                         0x4E9990u, 0x4E7400u, 0x4E9E10u})
     rejectsMutation(rva, "audited code-block mutation rejected");
   for (const auto rva : {0x4ED58F0u, 0x4ED58F8u, 0x4ED5AB8u})
     rejectsMutation(rva, "vtable mutation rejected");
@@ -352,7 +352,7 @@ int secImageTest(const wchar_t* path) {
     accepted = eliteOculusProfileValidate(first, &match);
   }
   check(accepted, "SEC_IMAGE_NO_EXECUTE profile accepted without execution");
-  check(match.loadLibrarySlot != nullptr && match.callerReturnRva == 0x4E877C,
+  check(match.loadLibrarySlot != nullptr && match.callerReturnRva == 0x4E881C,
         "SEC_IMAGE profile returns validated slot and caller RVA");
   std::printf("elite_oculus_test: SEC_IMAGE_NO_EXECUTE header_base=0x%llX mapped_base=0x%llX, %u checks, %u failures\n",
               static_cast<unsigned long long>(encodedBase),

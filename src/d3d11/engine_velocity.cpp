@@ -594,15 +594,15 @@ void pollCaptures(ID3D11DeviceContext* ctx) {
 }
 
 // --- The build-keyed engine side ----------------------------------------------
-// FUN_143707960's first 32 bytes (the dictionary lookup the bracket calls) and
-// FUN_1443A0620's append sequence at 0x1443A09A5 (the node count at +0x18,
+// FUN_143709100's first 32 bytes (the dictionary lookup the bracket calls) and
+// FUN_1443A0900's append sequence at 0x1443A0C85 (the node count at +0x18,
 // the mask store at +0xAA0+i*8, the owner count at +0x2A4): the layout the
 // bracket's reads and writes rest on, in the hash-verified exe (337337).
-constexpr uintptr_t kLookupRva = 0x3707960u;
+constexpr uintptr_t kLookupRva = 0x3709100u;
 constexpr uint8_t kLookupPrologue[32] = {
     0x48, 0x89, 0x5C, 0x24, 0x10, 0x48, 0x89, 0x6C, 0x24, 0x18, 0x56, 0x57, 0x41, 0x56, 0x48, 0x83,
     0xEC, 0x40, 0x8B, 0x42, 0x18, 0x48, 0x8B, 0xDA, 0x33, 0xD2, 0x4C, 0x8B, 0xF1, 0x48, 0xF7, 0x71};
-constexpr uintptr_t kAppendRva = 0x43A09A5u;
+constexpr uintptr_t kAppendRva = 0x43A0C85u;
 constexpr uint8_t kAppendBytes[23] = {
     0x48, 0x8B, 0x42, 0x18,                                // mov rax,[rdx+18h]      the node's count
     0x4C, 0x89, 0xBC, 0xC2, 0xA0, 0x0A, 0x00, 0x00,        // mov [rdx+rax*8+0AA0h],r15  the record's mask
@@ -611,26 +611,26 @@ constexpr uint8_t kAppendBytes[23] = {
 
 // The field witnesses (issue 124, docs\design-game-update-signatures-2026-10-25.md, 2026-10-25 round 2): the producer's own instructions
 // that carry, unmasked, the layout the secondary path writes (an item's +0x124 previous position, +0x138 previous rotation, +0x120
-// marker) and the fields it follows to find the item. In FUN_1443A0620: the frame (0x43A0629: rbp = rsp+0x100 once 0x43A0631 subtracts
-// 0x1C8), the local item at rsp+0x60 built by the item constructor (the call at 0x43A065C), its pose at +0x10 (0x43A06A6) and +0x08
-// (0x43A06C8), its second pose block at +0x124 (0x43A06AC, rbp+0x84) and +0x138 (0x43A06D4, rbp+0x98), the record's pose at +0x170
-// (0x43A066D) and +0x17C (0x43A067C) and key at +0x250 (0x43A08A3), the owner's dictionary at +0x260 (0x43A08BA) and count at +0x2A4
-// (0x43A09B5), the entry's list at +0x28 (0x43A08CA) with its tail at +0x30 (0x43A08D3), the node's count at +0x18 (0x43A08D7), and the
-// copy of the local into the node's records at +0x20, 0x150 bytes each (0x43A0914, 0x43A0922, 0x43A0927). The marker's dword is one no
-// game code here writes: the item constructor FUN_144D337B0 stores +0x118 (0x4D338F6) and then +0x124 (0x4D33914), nothing between.
+// marker) and the fields it follows to find the item. In FUN_1443A0900: the frame (0x43A0909: rbp = rsp+0x100 once 0x43A0911 subtracts
+// 0x1C8), the local item at rsp+0x60 built by the item constructor (the call at 0x43A093C), its pose at +0x10 (0x43A0986) and +0x08
+// (0x43A09A8), its second pose block at +0x124 (0x43A098C, rbp+0x84) and +0x138 (0x43A09B4, rbp+0x98), the record's pose at +0x170
+// (0x43A094D) and +0x17C (0x43A095C) and key at +0x250 (0x43A0B83), the owner's dictionary at +0x260 (0x43A0B9A) and count at +0x2A4
+// (0x43A0C95), the entry's list at +0x28 (0x43A0BAA) with its tail at +0x30 (0x43A0BB3), the node's count at +0x18 (0x43A0BB7), and the
+// copy of the local into the node's records at +0x20, 0x150 bytes each (0x43A0BF4, 0x43A0C02, 0x43A0C07). The marker's dword is one no
+// game code here writes: the item constructor FUN_144D33990 stores +0x118 (0x4D33AD6) and then +0x124 (0x4D33AF4), nothing between.
 // On an unknown build every one must be found, and the producer's call must reach the constructor found, or engine motion stands down.
-constexpr uint32_t kItemCtorCallRva = 0x43A065Cu;
-constexpr uint32_t kItemCtorRva = 0x4D337B0u;
-constexpr uint32_t kEngineWitnessRvas[20] = {0x43A0629u, 0x43A0631u, kItemCtorCallRva, 0x43A066Du, 0x43A067Cu, 0x43A06A6u, 0x43A06ACu,
-                                             0x43A06C8u, 0x43A06D4u, 0x43A08A3u, 0x43A08BAu, 0x43A08CAu, 0x43A08D3u, 0x43A08D7u,
-                                             0x43A0914u, 0x43A0922u, 0x43A0927u, 0x43A09B5u, 0x4D338F6u, 0x4D33914u};
+constexpr uint32_t kItemCtorCallRva = 0x43A093Cu;
+constexpr uint32_t kItemCtorRva = 0x4D33990u;
+constexpr uint32_t kEngineWitnessRvas[20] = {0x43A0909u, 0x43A0911u, kItemCtorCallRva, 0x43A094Du, 0x43A095Cu, 0x43A0986u, 0x43A098Cu,
+                                             0x43A09A8u, 0x43A09B4u, 0x43A0B83u, 0x43A0B9Au, 0x43A0BAAu, 0x43A0BB3u, 0x43A0BB7u,
+                                             0x43A0BF4u, 0x43A0C02u, 0x43A0C07u, 0x43A0C95u, 0x4D33AD6u, 0x4D33AF4u};
 std::atomic<bool> g_unknownBuildNoted{false};   // the unknown build's "found by signature" line, once per session
 
 // The dictionary lookup's first 32 bytes, as the emit bracket needs them (read at `at`, the running build's copy of kLookupRva): the pin's, or the bytes EDVR's own
 // record-writer hook leaves there (object_record_writer_hook.cpp). That hook replaces the first five bytes with a jump to its relay and leaves the eleven after them; an
 // eye-dump object classification installs it and it stays for the life of the process (a capture only gates it), and it relays to the game's lookup with the registers it was
 // given, so a call through g_lookup still reaches the game's function. Every configure reads this again: an AA off and on re-runs it with the hook in place, and a pin-only
-// compare then stood the feature down for good ("lookup mismatch at RVA 0x3707960", flight edvr_gfx_20261028_073013). Null: usable; else the reason.
+// compare then stood the feature down for good ("lookup mismatch at RVA 0x3709100", flight edvr_gfx_20261028_073013). Null: usable; else the reason.
 const char* lookupPrologueWhy(uintptr_t at) noexcept {
     uint8_t got[sizeof(kLookupPrologue)] = {};
     __try {
@@ -640,20 +640,20 @@ const char* lookupPrologueWhy(uintptr_t at) noexcept {
     }
     if (gamePinMatches(static_cast<uint32_t>(kLookupRva), got, kLookupPrologue, sizeof(kLookupPrologue))) return nullptr;
     if (objectRecordWriterHookMatches(at)) return nullptr;
-    return "lookup mismatch at RVA 0x3707960";
+    return "lookup mismatch at RVA 0x3709100";
 }
 
 #ifndef EDVR_ENGINE_VELOCITY_RIG
 const char* verifyEngine(uintptr_t base) noexcept {
-    if (!gameBuildIdentity(nullptr, nullptr)) return "not build 337337 (no PE header)";
+    if (!gameBuildIdentity(nullptr, nullptr)) return "not build 337574 (no PE header)";
     // Both in the running build: build 337337, themselves; an unknown build, found by signature (0: not found).
     const uintptr_t lookup = gameRva(static_cast<uint32_t>(kLookupRva)), append = gameRva(static_cast<uint32_t>(kAppendRva));
     if (!lookup || !append)
-        return "an unknown build, and the dictionary lookup or the append sequence (0x3707960, 0x43A09A5 in build 337337) was not found by signature";
+        return "an unknown build, and the dictionary lookup or the append sequence (0x3709100, 0x43A0C85 in build 337574) was not found by signature";
     uint32_t missing = 0;
     if (!gameRvasFound(kEngineWitnessRvas, sizeof(kEngineWitnessRvas) / sizeof(kEngineWitnessRvas[0]), &missing)) {
         static char why[160];
-        std::snprintf(why, sizeof(why), "an unknown build, and the record layout's field witness 0x%X (in build 337337) was not found by signature",
+        std::snprintf(why, sizeof(why), "an unknown build, and the record layout's field witness 0x%X (in build 337574) was not found by signature",
                       missing);
         return why;
     }
@@ -676,12 +676,12 @@ const char* verifyEngine(uintptr_t base) noexcept {
         uint8_t got[sizeof(kAppendBytes)] = {};
         std::memcpy(got, reinterpret_cast<const void*>(base + append), sizeof(kAppendBytes));
         if (!gamePinMatches(static_cast<uint32_t>(kAppendRva), got, kAppendBytes, sizeof(kAppendBytes)))
-            return "append sequence mismatch at RVA 0x43A09A5";
+            return "append sequence mismatch at RVA 0x43A0C85";
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return "engine image unreadable";
     }
     if (!gameBuildKnown() && !g_unknownBuildNoted.exchange(true))
-        Log::get().note("engine motion: the dictionary lookup (0x3707960 in build 337337) and the append sequence (0x43A09A5) were found by "
+        Log::get().note("engine motion: the dictionary lookup (0x3709100 in build 337574) and the append sequence (0x43A0C85) were found by "
                         "signature on %s at 0x%llX and 0x%llX; the record fields it writes are witnessed.", gameBuildText(),
                         static_cast<unsigned long long>(lookup), static_cast<unsigned long long>(append));
     return nullptr;
@@ -2655,7 +2655,7 @@ void summaryLocked(uint64_t now, ID3D11DeviceContext* ctx) {
             Log::get().note("%s", lockLine);
         }
     }
-    Log::get().note("engine motion: emit (%s) over %.0f s, %.0f frames: FUN_1443A0620 calls %llu (%llu appended, %llu pool "
+    Log::get().note("engine motion: emit (%s) over %.0f s, %.0f frames: FUN_1443A0900 calls %llu (%llu appended, %llu pool "
                     "records in all); pool records joined %llu (with motion %llu), masked %llu; masked for: first seen %llu, "
                     "gap %llu, reused pointer %llu, pose changed within one frame %llu, previous frame not certified %llu, "
                     "this call unproven %llu, table full %llu; same-frame repeats %llu; pose disagreements %llu (must be 0), "
@@ -3201,13 +3201,13 @@ void engineVelocityConfigure(bool on) {
         kinematicEvalSetClearObserver(&observeDictionaryClear);
     }
     refreshEmitStatus(true);
-    Log::get().note("engine motion: primary rigid producer 4341940 %s; canonical collection-record history, "
+    Log::get().note("engine motion: primary rigid producer 4341C20 %s; canonical collection-record history, "
                     "unit-scale unskinned records only; unsupported records remain native.",kinematicEvalPrimaryEmitStatus());
     g_windowStartMs = nowMs();
     live.store(true, std::memory_order_release);
     if (!g_emitLive.load(std::memory_order_acquire)) { logStoodDown(); return; }
     armSkinLocked();
-    Log::get().note("engine motion: engine-record velocity live (with fix.temporal_aa): FUN_1443A0620's records carry "
+    Log::get().note("engine motion: engine-record velocity live (with fix.temporal_aa): FUN_1443A0900's records carry "
                     "their previous engine pose when it is continuous and proven; the pool families' own draws write the "
                     "pool slot and depth at MRT6 under an unblended state; the temporal pass takes exact record motion "
                     "there, masks rig records it cannot follow, and keeps the camera term elsewhere. Per-30 s lines "

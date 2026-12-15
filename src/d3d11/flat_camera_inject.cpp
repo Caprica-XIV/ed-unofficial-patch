@@ -36,7 +36,7 @@ using camera_stubs::kStubBOffset;
 
 // The upstream camera injector (docs/design-flat-camera-integration.md, C3
 // wiring plan addendum). One CodeHook on the game's view-constant refresh
-// (FUN_140594b10): the detour applies the temporal phase to the camera's
+// (FUN_140594bb0): the detour applies the temporal phase to the camera's
 // bound pair transiently -- mutate on the entry values, run the original,
 // restore immediately (the restore-after-call protocol: no accumulation,
 // nothing left behind on disable, mid-frame setters compose naturally).
@@ -98,10 +98,10 @@ using camera_stubs::kStubBOffset;
 // for process lifetime -- disable closes the gate and nothing more (no
 // uninstall, no free, ever).
 
-constexpr uintptr_t kRefreshRva = 0x594B20;
+constexpr uintptr_t kRefreshRva = 0x594BC0;
 // Two site constraints, learned from two refused installs: the function's
 // second instruction is a conditional jump CodeHook will not move, and the
-// patch site must be eight-byte aligned for the atomic store. +0x594B20 is
+// patch site must be eight-byte aligned for the atomic store. +0x594BC0 is
 // the first site satisfying both (push r15; sub rsp,0xE0; register moves
 // after that replay inside the trampoline). The detour's arguments arrive
 // in rcx/rdx/r8 untouched either way, and rax (the frame anchor the
@@ -310,7 +310,7 @@ void buildRelay(uint8_t* code, const void* gate, void* callback) noexcept {
     // rax was the known constraint (this target's frame anchor is mov rax,rsp
     // BEFORE the patch site, so rax must survive), and 905bddd0 also kept r11
     // on the theory that this pipeline family passes a frame base in it
-    // (FUN_1405976e8 spills through [r11+0x10] at entry). That theory was not
+    // (FUN_140597788 spills through [r11+0x10] at entry). That theory was not
     // the crash: the 04:23 flight crashed identically with this relay, and
     // the cause was stubA's missing home area (see the header comment). The
     // relay stays as it is because it costs one push and pop and leaves the
@@ -830,7 +830,7 @@ void installRefreshHook(bool observe, const char* vrAsked = nullptr) {
     const uintptr_t refreshRva = gameRva(static_cast<uint32_t>(kRefreshRva));
     if (!refreshRva) {
         g_inject.failReason = "an unknown build, and the view-constant refresh was not found by signature";
-        Log::get().note("flat camera inject: %s, and the view-constant refresh's hook site (0x594B20 in build 337337) was not "
+        Log::get().note("flat camera inject: %s, and the view-constant refresh's hook site (0x594BC0 in build 337574) was not "
                         "found by signature; the refresh hook stands down", gameBuildText());
         g_inject.relay = reinterpret_cast<uint8_t*>(1); // do not retry
         return;
@@ -842,9 +842,9 @@ void installRefreshHook(bool observe, const char* vrAsked = nullptr) {
             g_inject.failReason = "refresh prologue mismatch at this build (not the Ghidra-verified shape)";
             Log::get().note("flat camera inject: %s; standing down", g_inject.failReason);
         } else {
-            g_inject.failReason = "found by signature, but the refresh's hook-site bytes are not build 337337's";
+            g_inject.failReason = "found by signature, but the refresh's hook-site bytes are not build 337574's";
             Log::get().note("flat camera inject: %s: the view-constant refresh's hook site was found by signature at 0x%llX, but its "
-                            "sixteen bytes are not build 337337's outside the masked fields; the refresh hook stands down",
+                            "sixteen bytes are not build 337574's outside the masked fields; the refresh hook stands down",
                             gameBuildText(), static_cast<unsigned long long>(refreshRva));
         }
         g_inject.relay = reinterpret_cast<uint8_t*>(1); // do not retry
@@ -852,17 +852,17 @@ void installRefreshHook(bool observe, const char* vrAsked = nullptr) {
     }
     // The field witnesses (issue 124, docs\design-game-update-signatures-2026-10-25.md, 2026-10-25 round 2): the game's own instructions
     // that carry, unmasked, the camera fields this hook writes (the bounds +0x28C/+0x290, the flag word +0x250) and reads (the kind +0x264,
-    // aspect +0x260, vertical fov +0x280, near +0x254, far +0x258). The refresh itself: test byte [r8+0x250],8 (0x594B64), then lea
-    // rcx,[r8+0x20] (0x594B6E) -- the finalizers take camera+0x20, so their displacements are 0x20 less. The projection builder (the
-    // finalizer of bit 4, 0x4F42B0's body): the kind at +0x244 (0x4F42F5), near +0x234 (0x4F42ED), far +0x238 (0x4F43C8), fov +0x260
-    // (0x4F45E2), aspect +0x240 (0x4F45FA), the bounds +0x270 and +0x26C (0x4F4659, 0x4F4661), and its clear of bit 4 at +0x230
-    // (0x4F4A05). On an unknown build each must be found, or the refresh hook stands down.
-    static constexpr uint32_t kCameraWitnessRvas[10] = {0x594B64, 0x594B6E, 0x4F42F5, 0x4F42ED, 0x4F43C8,
-                                                        0x4F45E2, 0x4F45FA, 0x4F4659, 0x4F4661, 0x4F4A05};
+    // aspect +0x260, vertical fov +0x280, near +0x254, far +0x258). The refresh itself: test byte [r8+0x250],8 (0x594C04), then lea
+    // rcx,[r8+0x20] (0x594C0E) -- the finalizers take camera+0x20, so their displacements are 0x20 less. The projection builder (the
+    // finalizer of bit 4, 0x4F4350's body): the kind at +0x244 (0x4F4395), near +0x234 (0x4F438D), far +0x238 (0x4F4468), fov +0x260
+    // (0x4F4682), aspect +0x240 (0x4F469A), the bounds +0x270 and +0x26C (0x4F46F9, 0x4F4701), and its clear of bit 4 at +0x230
+    // (0x4F4AA5). On an unknown build each must be found, or the refresh hook stands down.
+    static constexpr uint32_t kCameraWitnessRvas[10] = {0x594C04, 0x594C0E, 0x4F4395, 0x4F438D, 0x4F4468,
+                                                        0x4F4682, 0x4F469A, 0x4F46F9, 0x4F4701, 0x4F4AA5};
     uint32_t missingWitness = 0;
     if (!gameRvasFound(kCameraWitnessRvas, 10, &missingWitness)) {
         g_inject.failReason = "an unknown build, and a camera field witness was not found by signature";
-        Log::get().note("flat camera inject: %s, and the camera field witness 0x%X (in build 337337) was not found by signature, so the "
+        Log::get().note("flat camera inject: %s, and the camera field witness 0x%X (in build 337574) was not found by signature, so the "
                         "camera fields the hook writes are not proven on this build; the refresh hook stands down", gameBuildText(),
                         missingWitness);
         g_inject.relay = reinterpret_cast<uint8_t*>(1); // do not retry
@@ -907,7 +907,7 @@ void installRefreshHook(bool observe, const char* vrAsked = nullptr) {
     g_inject.installed.store(true, std::memory_order_release);
     g_gate.store(g_inject.paused.load(std::memory_order_acquire) ? 0 : 1, std::memory_order_release);
     if (!knownBuild)
-        Log::get().note("flat camera inject: the view-constant refresh's hook site (0x594B20 in build 337337) was found by signature "
+        Log::get().note("flat camera inject: the view-constant refresh's hook site (0x594BC0 in build 337574) was found by signature "
                         "on %s at 0x%llX", gameBuildText(), static_cast<unsigned long long>(refreshRva));
     if (vrAsked) {
         Log::get().note("flat camera inject: refresh hook installed at EliteDangerous64.exe+0x%llX for the VR world route "

@@ -48,7 +48,7 @@ struct FakeMem {
 };
 
 // One rig laid out in a FakeMem: handle block H (E at +0xC8), interface I (vtable, state, R pointer), rig R (name, world, array, count), records, nodes, models, transforms.
-constexpr uint64_t kVtable = 0x140000000ull + 0x564DB90;
+constexpr uint64_t kVtable = 0x140000000ull + 0x564DDF0;
 struct Rig {
     uint64_t H, E, I, R, arr, count, nameStr;
 };

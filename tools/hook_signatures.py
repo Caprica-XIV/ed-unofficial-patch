@@ -8,7 +8,7 @@ rebuild moves left out of the comparison.  This tool is step 1: the offline
 generator, a copy of the runtime matcher in Python, and a check that measures
 whether the matcher would have found every address on builds we hold.
 
-    python tools/hook_signatures.py generate --exe analysis/EliteDangerous64-337337.exe ^
+    python tools/hook_signatures.py generate --exe analysis/EliteDangerous64-337574.exe ^
         --rvas .agents/build-334925/map_all.json --out build/hook_signatures.json [--dry-run]
     python tools/hook_signatures.py resolve --table build/hook_signatures.json --exe <exe>
     python tools/hook_signatures.py check --table build/hook_signatures.json --exe <exe> ^

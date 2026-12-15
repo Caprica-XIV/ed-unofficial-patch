@@ -1,0 +1,97 @@
+"""The edits after retarget.py --apply and pins.py --apply-new that no map can make (agent material, 2026-12-15):
+the 11 Python Oculus fingerprints (tools/elite_oculus.py), the outer builder body hash, and build_diff.py's seed list.
+Each edit asserts it applies exactly once.  Run from the repository root."""
+import json, sys
+sys.path.insert(0, '.agents/build-337574')
+import confirmed
+
+FP = """91E2F2DF149D1117 04B53B02306A8E0C
+DA0816CA7FE90B90 4A644ECA6A9C2ED1
+AEDFF0F0C66A22E9 7E6536E7A157DCBC
+82E4C8D5F6E6A87A A0AC49075CF3E4AD
+02D2BCBA5556B61F 8432540FDA3F5208
+6E19FB1836E9272E DE0FF1AAF04ABA08
+D5BA33B698DDFA98 3DCD1D2762343D11
+AA60542763089E73 CED68ED3231AEDFF
+55EC3D8C300060E8 567092CE78E77768
+DAB65074C932818F 9CA580FE8F0A0DB5
+487C472D6A228AAA 9642FE95D4137725"""
+
+
+def edit(path, fn):
+    s = open(path, encoding='utf-8', newline='').read()
+    s = fn(s)
+    open(path, 'w', encoding='utf-8', newline='').write(s)
+
+
+# tools/hook_signatures.py: its self-test fixtures are synthetic addresses, not the game's; the retarget mapped them and broke the self-test.
+# Put the file back and change only the usage example's executable name.
+import subprocess
+subprocess.run(['git', 'checkout', 'HEAD', '--', 'tools/hook_signatures.py'], check=True)
+edit('tools/hook_signatures.py', lambda s: s.replace('analysis/EliteDangerous64-337337.exe ^', 'analysis/EliteDangerous64-337574.exe ^', 1))
+
+
+def once(s, a, b):
+    assert s.count(a) == 1, a
+    return s.replace(a, b)
+
+
+def fingerprints(s):
+    for l in FP.split('\n'):
+        o, n = l.split()
+        s = once(s, '0x' + o, '0x' + n)
+    return s
+
+
+# outer builder body: FNV-1a-64 over [base+5, base+0xCB6) at 0x4341F00 (337337: 0x4341C20 = 0xD6C5AA0A02207727)
+edit('tools/elite_oculus.py', fingerprints)
+edit('src/d3d11/kinematic_eval_hook.cpp', lambda s: once(s, 'outerHash!=0xD6C5AA0A02207727ull', 'outerHash!=0xE9BAC905F020A321ull'))
+
+conf, _, _, _ = confirmed.build()
+
+
+def build_diff(s):
+    for rva in (0x439C820, 0x43BEC40, 0x43AF1A0, 0x43ADBA0, 0x4341C20, 0x43A8840, 0x439F860, 0x37117F0, 0x43DBA8E, 0x43DBB0F,
+                0x4D2F150, 0x4D33990, 0x43DB010, 0x4342E90, 0x4E4610, 0x4E43F0):
+        s = once(s, '"rva": 0x%X,' % rva, '"rva": 0x%X,' % conf.get(rva, rva))
+    s = once(s, "capture --exe analysis/EliteDangerous64-337337.exe", "capture --exe analysis/EliteDangerous64-337574.exe")
+    s = once(s, "334473 to 334925 and 334925 to 337337 steps ran the same way with --rvas-file\nand --seed (.agents/build-334925/, .agents/build-337337/):",
+             "334473 to 334925, 334925 to 337337 and 337337 to 337574 steps ran the same way with --rvas-file\nand --seed (.agents/build-334925/, .agents/build-337337/, .agents/build-337574/):")
+    s = once(s, "build 337337), so --old must be that build;", "build 337574), so --old must be that build;")
+    s = once(s, "map --old analysis/EliteDangerous64-337337.exe", "map --old analysis/EliteDangerous64-337574.exe")
+    s = once(s, "2026-12-09 (.agents/build-337337/; the bucket builder grew 0xC96 -> 0xCB6 bytes).",
+             "2026-12-09 (.agents/build-337337/; the bucket builder grew 0xC96 -> 0xCB6 bytes), and to build 337574 on\n"
+             "# 2026-12-15 (.agents/build-337574/; every target maps RELOC-ONLY or IDENTICAL, unit lengths unchanged).")
+    return s
+
+
+edit('tools/build_diff.py', build_diff)
+
+
+def lines(path, edits):
+    """edits: (1-based line, old, new); each must apply on that line exactly once."""
+    def fn(s):
+        ls = s.split('\n')
+        for n, a, b in edits:
+            if ls[n - 1].count(a) == 0 and ls[n - 1].count(b) >= 1:
+                continue   # retarget.py already placed it
+            assert ls[n - 1].count(a) == 1, (path, n, a)
+            ls[n - 1] = ls[n - 1].replace(a, b)
+        return '\n'.join(ls)
+    edit(path, fn)
+
+
+# Labels of addresses that did not move: the address is as true on 337574 as it was on 337337, and the message names the build.
+lines('src/d3d11/light_grid_cache_core.h', [(n, 'in build 337337', 'in build 337574') for n in range(65, 71)])
+lines('src/d3d11/object_probe.cpp', [(274, 'in build 337337', 'in build 337574')])
+# The scheduler probe's note on the .text end: the virtual size is read from the 337574 header (0x4E62B5E).
+lines('src/d3d11/scheduler_stack_probe.h', [(133, 'build 337337', 'build 337574')])
+# Addresses written as bare hex (no 0x) in comments and one log message: the primary rigid emit, the typed clear, the capture's renderer,
+# the list merge and the item constructor, each at its 337574 placement from confirmed.py.
+lines('src/d3d11/engine_velocity.h', [(21, 'rigid 4341940', 'rigid 4341C20')])
+lines('src/d3d11/engine_velocity.cpp', [(3204, 'producer 4341940', 'producer 4341C20')])
+lines('src/d3d11/engine_velocity_emit.h', [(34, 'PRIMARY 4341940', 'PRIMARY 4341C20'),
+                                           (36, 'Verified 3684630 clear', 'Verified 3685DD0 clear')])
+lines('src/d3d11/engine_velocity_primary_copy.h', [(713, '3684630 frees', '3685DD0 frees')])
+lines('src/d3d11/flat_stationary_camera_capture.cpp', [(32, '2874290 is', '2874CF0 is')])
+print('hand edits applied')

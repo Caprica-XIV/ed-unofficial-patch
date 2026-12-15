@@ -125,7 +125,7 @@ void vrSsaaGateStartup() {
     uint32_t missing = 0;
     if (!gameBuildChecked(&missing)) {
         if (missing)
-            Log::get().note("vr ssaa gate: %s, and 0x%X in build 337337 was not found by signature; instruments off", gameBuildText(),
+            Log::get().note("vr ssaa gate: %s, and 0x%X in build 337574 was not found by signature; instruments off", gameBuildText(),
                             missing);
         else
             Log::get().note("vr ssaa gate: game build not checked; instruments off");
