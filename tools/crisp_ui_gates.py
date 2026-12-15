@@ -63,8 +63,8 @@ GUI_FAMILIES = {
 # composites without them, and a label that disagrees with the rule is news.
 KNOWN = {
     '9A80F437CC6C9D3C': 'holo-panel composite (24/frame)',
-    # The same panels with Elite's Disable GUI effects on (ps EAB8A1C95A13FFBE; docs/ui-layer-2026-09-23.md, 2026-10-01).
-    '1989E6D3B405FDE0': 'holo-panel composite, Disable GUI effects on (22-24/frame)',
+    # The same panels with Elite's Disable GUI effects on (ps 4BFF67D4B566EE0C; docs/ui-layer-2026-09-23.md, 2026-10-01).
+    '85CA0AD783DA26B9': 'holo-panel composite, Disable GUI effects on (22-24/frame)',
     '1A6EE8FA9FE4F7B6': 'interface-surface composite',
     'B7790CBFC6554097': 'flight HUD vectors (direct)',
     '78851FEC3D9213ED': 'target indicator quad (direct)',
@@ -776,7 +776,7 @@ def self_test():
     # The cockpit's holo panels are two vertex shaders, the second the one the game draws them with
     # while Disable GUI effects is on (docs/ui-layer-2026-09-23.md, 2026-10-01): both are labelled,
     # so a census of such a rig does not list its panels as an unnamed composite.
-    for vh in ('9A80F437CC6C9D3C', '1989E6D3B405FDE0'):
+    for vh in ('9A80F437CC6C9D3C', '85CA0AD783DA26B9'):
         if 'holo-panel' not in KNOWN.get(vh, ''):
             print('self-test: the holo-panel composite vs %s is not labelled' % vh)
             return 1

@@ -223,7 +223,7 @@ int wmain(int argc, wchar_t** argv) {
     for (uint32_t i = 0; i < 3; ++i) {
         float values[48]; for (float& v : values) v = static_cast<float>(12 + i*3);
         ctx->UpdateSubresource(cb.Get(), 0, nullptr, values, 0, 0);
-        snap.capture(ctx.Get(), 100+i, i*2, edvr::EyeDrawSnapshot::kHolo, 0xA2965EC2931A39C8ull, 'X', 6, 1, 0);
+        snap.capture(ctx.Get(), 100+i, i*2, edvr::EyeDrawSnapshot::kHolo, 0x2A24AB58F7A95816ull, 'X', 6, 1, 0);
         // Mutating the same resources after a draw must not change its copy.
         for (float& v : values) v = 99;
         ctx->UpdateSubresource(cb.Get(), 0, nullptr, values, 0, 0);
@@ -241,7 +241,7 @@ int wmain(int argc, wchar_t** argv) {
     unlitSnap.capture(ctx.Get(),102,0,edvr::EyeDrawSnapshot::kHolo,edvr::kHoloUnlitPs,'X',6,1,0);
     check(unlitSnap.draws.size()==1 && unlitSnap.surfaces.size()==1 && unlitSnap.draws[0].texture==0,"unlit hologram captures t1 with no t2 surface");
     ctx->PSSetShaderResources(2,1,&s);
-    // The same panels with Elite's Disable GUI effects on (vs 1989E6D3B405FDE0 / ps EAB8A1C95A13FFBE, holo_material.h) are watched and their
+    // The same panels with Elite's Disable GUI effects on (vs 85CA0AD783DA26B9 / ps 4BFF67D4B566EE0C, holo_material.h) are watched and their
     // interface surface captured from t2 (holoSurfaceSlot's lit slot), exactly as the stock pair's is: an eye run on such a rig otherwise
     // misses the panels and the vertex shader's bytes. t1 is cleared so only t2 can be the source.
     check(edvr::EyeDrawSnapshot::watches(edvr::kHoloGuiFxOffVs) && edvr::EyeDrawSnapshot::watches(edvr::EyeDrawSnapshot::kHolo) &&
@@ -581,12 +581,12 @@ int wmain(int argc, wchar_t** argv) {
         edvr::EyeDrawSnapshot planets;
         ComPtr<ID3D11InputLayout> planetLayout;
         hr(dev->CreateInputLayout(&nightElement,1,nightBlob->GetBufferPointer(),nightBlob->GetBufferSize(),&planetLayout));
-        for(uint64_t vs:{0x71DD9863DCFC0986ull,0x8EEE713148717129ull}) {
+        for(uint64_t vs:{0x753E92EE407A5E9Aull,0x8EEE713148717129ull}) {
             edvr::EyeDrawSnapshot::rememberLayout(planetLayout.Get(),&nightElement,1,vs);
             ctx->IASetInputLayout(planetLayout.Get());
             planets.capture(ctx.Get(),900,1,vs,0,'X',6,1,0,1,2);
         }
-        planets.capture(ctx.Get(),901,1,0x71DD9863DCFC0986ull,0,'X',6,1,0,1,2);
+        planets.capture(ctx.Get(),901,1,0x753E92EE407A5E9Aull,0,'X',6,1,0,1,2);
         check(planets.draws.size()==3 && planets.vertexDraws==2,"planet transforms captured each frame, geometry only first frame");
         for(unsigned i=0;i<2;++i) {
             const auto& d=planets.draws[i];

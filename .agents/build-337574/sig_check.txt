@@ -1,0 +1,86 @@
+targets 338: EQUAL 323, WRONG 0, UNRESOLVED 0, ground truth CHANGED/unmapped 15
+  code 286: EQUAL 273, WRONG 0, UNRESOLVED 0, GT-CHANGED 13
+  data  52: EQUAL 50, WRONG 0, UNRESOLVED 0, GT-CHANGED 2
+  EQUAL by how: code/fp+nbr 8, code/fp+nbr+ref 2, code/hash 261, code/nbr+ref 2, data/content 2, data/content+ref 3, data/ptr 6, data/ptr+ref 4, data/ref 35
+GT-CHANGED 0x10A49D0 (code): ground truth no-ground-truth; matcher resolved 0x10A4C90 via hash
+GT-CHANGED 0x43A8A6D (code): ground truth no-ground-truth; matcher resolved 0x43A8D4D via hash
+GT-CHANGED 0x43A8A7C (code): ground truth no-ground-truth; matcher resolved 0x43A8D5C via hash
+GT-CHANGED 0x43DC2A0 (code): ground truth no-ground-truth; matcher resolved 0x43DC580 via hash
+GT-CHANGED 0x4341C81 (code): ground truth no-ground-truth; matcher resolved 0x4341F61 via hash
+GT-CHANGED 0x434287D (code): ground truth no-ground-truth; matcher resolved 0x4342B5D via hash
+GT-CHANGED 0x4342885 (code): ground truth no-ground-truth; matcher resolved 0x4342B65 via hash
+GT-CHANGED 0x43428B7 (code): ground truth no-ground-truth; matcher resolved 0x4342B97 via hash
+GT-CHANGED 0x43DC01A (code): ground truth no-ground-truth; matcher resolved 0x43DC2FA via hash
+GT-CHANGED 0x43DC28A (code): ground truth no-ground-truth; matcher resolved 0x43DC56A via hash
+GT-CHANGED 0x43DC292 (code): ground truth no-ground-truth; matcher resolved 0x43DC572 via hash
+GT-CHANGED 0x36F23BE (code): ground truth no-ground-truth; matcher resolved 0x36F3B5E via hash
+GT-CHANGED 0x36F24D2 (code): ground truth no-ground-truth; matcher resolved 0x36F3C72 via hash
+GT-CHANGED 0x5FF4934 (data): ground truth no-ground-truth; matcher resolved 0x5FF4934 via ref
+GT-CHANGED 0x56554A8 (data): ground truth no-ground-truth; matcher resolved 0x5655708 via ref
+per source file (an address spelled in several files counts in each):
+  common/elite_oculus_profile.h                 31/31  EQUAL  [whole]
+  common/game_build_core.h                       2/2   EQUAL  [whole]
+  d3d11/avatar_hooks_core.h                     10/10  EQUAL  [whole]
+  d3d11/avatar_skeleton_core.h                  13/13  EQUAL  [whole]
+  d3d11/carrier_door_occlusion_core.h            2/2   EQUAL  [whole]
+  d3d11/concourse_camera_test.cpp                5/5   EQUAL  [whole]
+  d3d11/concourse_camera_test.h                  1/1   EQUAL  [whole]
+  d3d11/concourse_cull_core.h                    1/1   EQUAL  [whole]
+  d3d11/concourse_vr_bake_core.h                 2/2   EQUAL  [whole]
+  d3d11/cull_gate_probe.h                        3/3   EQUAL  [whole]
+  d3d11/engine_velocity.cpp                     23/23  EQUAL  [whole]
+  d3d11/engine_velocity_emit.h                   2/2   EQUAL  [whole]
+  d3d11/flat_camera_inject.cpp                  12/12  EQUAL  [whole]
+  d3d11/flat_camera_phase.h                      4/4   EQUAL  [whole]
+  d3d11/flat_camera_producer_probe.cpp           1/1   EQUAL  [whole]
+  d3d11/flat_camera_producer_probe.h             1/1   EQUAL  [whole]
+  d3d11/flat_stationary_camera_capture.cpp       2/2   EQUAL  [whole]
+  d3d11/flat_stationary_camera_core.h           26/26  EQUAL  [whole]
+  d3d11/galaxy_map_pointer.cpp                   4/4   EQUAL  [whole]
+  d3d11/kinematic_eval_hook.cpp                 46/46  EQUAL  [whole]
+  d3d11/kinematic_eval_hook.h                    4/4   EQUAL  [whole]
+  d3d11/kinematic_eval_probe.cpp                 6/6   EQUAL  [whole]
+  d3d11/kinematic_eval_probe.h                   5/5   EQUAL  [whole]
+  d3d11/light_grid_cache_core.h                 10/10  EQUAL  [whole]
+  d3d11/light_grid_cache_hook.cpp               36/36  EQUAL  [whole]
+  d3d11/light_grid_cache_hook.h                  1/1   EQUAL  [whole]
+  d3d11/native_on_foot.cpp                       2/2   EQUAL  [whole]
+  d3d11/native_on_foot_core.h                    1/1   EQUAL  [whole]
+  d3d11/native_on_foot_f87.h                     1/1   EQUAL  [whole]
+  d3d11/native_on_foot_hooks.cpp                 4/4   EQUAL  [whole]
+  d3d11/native_on_foot_hooks.h                   5/5   EQUAL  [whole]
+  d3d11/native_on_foot_menu_surface.h            1/1   EQUAL  [whole]
+  d3d11/native_preview_camera.cpp                6/6   EQUAL  [whole]
+  d3d11/native_preview_camera.h                  1/1   EQUAL  [whole]
+  d3d11/native_preview_camera_core.h            11/11  EQUAL  [whole]
+  d3d11/object_probe.cpp                         2/2   EQUAL  [whole]
+  d3d11/object_record_writer_probe.cpp          18/18  EQUAL  [whole]
+  d3d11/object_record_writer_probe.h             1/1   EQUAL  [whole]
+  d3d11/optimized_station.cpp                    1/1   EQUAL  [whole]
+  d3d11/optimized_station_core.h                 3/3   EQUAL  [whole]
+  d3d11/pad_state_core.h                         4/4   EQUAL  [whole]
+  d3d11/pad_state_probe.cpp                      4/4   EQUAL  [whole]
+  d3d11/preview_headlook_core.h                  3/3   EQUAL  [whole]
+  d3d11/scheduler_stack_hook.cpp                 2/2   EQUAL  [whole]
+  d3d11/scheduler_stack_hook.h                   4/4   EQUAL  [whole]
+  d3d11/scheduler_stack_probe.h                  4/4   EQUAL  [whole]
+  d3d11/skin_entity_hook.cpp                     1/1   EQUAL  [whole]
+  d3d11/skin_entity_hook.h                       1/1   EQUAL  [whole]
+  d3d11/store_hook.cpp                           5/5   EQUAL  [whole]
+  d3d11/terrain_cull_cover_core.h                4/4   EQUAL  [whole]
+  d3d11/terrain_cull_cover_hook.h                1/1   EQUAL  [whole]
+  d3d11/transition_flash_eye_base.cpp            1/1   EQUAL  [whole]
+  d3d11/transition_flash_eye_base_core.h         1/1   EQUAL  [whole]
+  d3d11/ui_sizing_math.h                        19/19  EQUAL  [whole]
+  d3d11/vehicle_rig.cpp                          3/3   EQUAL  [whole]
+  d3d11/vehicle_rig.h                            1/1   EQUAL  [whole]
+  d3d11/vertex_resync_core.h                     4/4   EQUAL  [whole]
+  d3d11/vertex_resync_hook.cpp                   7/7   EQUAL  [whole]
+  d3d11/vertex_resync_hook.h                     1/1   EQUAL  [whole]
+  d3d11/vr_ssaa_hold.cpp                         9/9   EQUAL  [whole]
+  d3d11/vr_window_trampolines.cpp               11/11  EQUAL  [whole]
+  d3d11/vr_window_trampolines.h                  2/2   EQUAL  [whole]
+  openxr/native_runtime_host.h                   1/1   EQUAL  [whole]
+  files whole: 63 of 63
+  not spelled under src (29): 0x109D9C0:E 0x10A49D0:G 0x10BB1F0:E 0x10BD180:E 0x486F4A0:E 0x43A8A6D:G 0x43A8A7C:G 0x43DC2A0:G 0x4E9916:E 0x4E9D7B:E 0x43BEC40:E 0x43DBA8E:E 0x43DBB0F:E 0x4D2F150:E 0x43DB010:E 0x4342E90:E 0x4E4610:E 0x4E43F0:E 0x4341C81:G 0x434287D:G 0x4342885:G 0x43428B7:G 0x43DC01A:G 0x43DC28A:G 0x43DC292:G 0x36F23BE:G 0x36F24D2:G 0x5FF4934:G 0x56554A8:G
+resolve: 304755 units (48472 leaf), 224804 candidates hashed over 12180466 bytes in 12809 pages; load 0.03s, units 0.45s, group 0.03s, match 3.64s, total 4.14s

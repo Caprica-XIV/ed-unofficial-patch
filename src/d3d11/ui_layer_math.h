@@ -722,8 +722,8 @@ enum class UiLayerFamily : uint8_t {
     kSurface,    // any other eye draw sampling a learned interface surface
     kGuiDirect,  // a GUI-family draw (vector/text/icon) straight into an eye
     kHolo,       // cockpit holo panels (vs 9A80F437CC6C9D3C; with Elite's Disable
-                 // GUI effects on, vs 1989E6D3B405FDE0; close to a planet's
-                 // surface, vs 925ACEDA0153AA5B: uiVsIsHoloPanel)
+                 // GUI effects on, vs 85CA0AD783DA26B9; close to a planet's
+                 // surface, vs F021E50C34D03EA8: uiVsIsHoloPanel)
     kFlightHud,  // flight HUD (vs B7790CBFC6554097)
     kSprite,     // target-time sprite (vs 1A6EE8FA9FE4F7B6)
     kHoloGeneric,  // the crisp take's eight (holo_families.h kHoloFamiliesTake:
@@ -1120,7 +1120,7 @@ constexpr uint64_t kUiVsMapRings = 0x1C3DBDA36EC6E5C0ull, kUiPsMapRings = 0x65DA
 constexpr uint64_t kUiVsMapStems = 0xAB0532E54BDDCBEDull, kUiPsMapStems = 0x6C28D59784CC493Dull;
 constexpr uint64_t kUiVsMapPlane = 0x69791899DF4B9F7Eull, kUiPsMapPlane = 0xFEDE6C9825C3828Eull;
 // The System Map's lines round a body in its close view (dump 100700560001): two vertex shaders with one pixel shader, drawn after the body with its depth test. They take the plane icons' family.
-constexpr uint64_t kUiVsMapLinesA = 0x1DEF9D1F9183B1B8ull, kUiVsMapLinesB = 0xD25C297596B6A0D6ull, kUiPsMapLines = 0x33758387B70944A1ull;
+constexpr uint64_t kUiVsMapLinesA = 0x66E61A3AF1EC2717ull, kUiVsMapLinesB = 0xD25C297596B6A0D6ull, kUiPsMapLines = 0x33758387B70944A1ull;
 inline bool uiVsIsSystemMapOnly(uint64_t vs) { return vs == kUiVsMapPlane || vs == kUiVsMapLinesA || vs == kUiVsMapLinesB; }
 // The map frame's tonemap (VR eye dumps, 2026-11-04): vs 6F4B7B60C6C15BBF with ps 5EC48683F6C86A42, the scene at PS t0 and a 1008x1008 R11G11B10F bloom at t1. Its constant
 // buffer b2 is declared CB2[11] (176 bytes).

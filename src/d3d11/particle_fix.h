@@ -60,7 +60,7 @@ inline constexpr uint64_t kParticleVariantVs[2] = {0x4F5EDD992B016C8Dull,
 inline constexpr uint64_t kBillboardVs[15] = {
     0x4F5EDD992B016C8Dull, 0x06DFDD62A0DF8791ull, 0x5FE3BC280DFEFE15ull, 0x8176C9726939E516ull, 0x479789D0AA4876DFull,
     0x655BAD446020636Cull, 0x801966BC89187690ull,
-    0x1B285CBC9F185D4Dull, 0xAD5A48A68F9E6C6Eull, 0x1FBA99C4911D7ACFull,
+    0x156D7F419561D79Cull, 0xAD5A48A68F9E6C6Eull, 0x1FBA99C4911D7ACFull,
     0x443BD941BA403D81ull, 0xDB113566B6A59C5Bull, 0x31CB1843F539317Aull, 0xA939F527831BDC9Bull,
     0x3166A05E0D13698Cull};
 // A 64-bit filter over bits 8..13 of the hash, so the per-draw test is one shift and one compare for nearly every draw.

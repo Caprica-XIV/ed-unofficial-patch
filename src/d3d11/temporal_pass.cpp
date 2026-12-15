@@ -1,6 +1,7 @@
 #include "fixed_shader_source.h"
 #include "temporal_pass.h"
 #include "temporal_history.h"
+#include "temporal_dl_scratch.h"
 #include "flat_stationary_camera_capture.h"   // mapCameraChanges, mapCameraAnyOpen: the map camera's pose is the map frames' stillness signal
 #include "../common/runtime_profile.h"
 #include "draw_census.h"
@@ -22,6 +23,7 @@
 #include <windows.h>
 
 #include <d3d11.h>
+#include <wrl/client.h>
 #include <cstdarg>
 
 #include "../common/config.h"
@@ -32,6 +34,7 @@
 #include "../common/dump_file.h"   // the eye dump's .z container: every .bin and two BMP deltas
 #include "device_hook.h"   // the auto mip bias's source, to check against a real frame
 #include "ui_surfaces.h"   // nativeTemporalRecommended: what Elite was told, for that check
+#include "ui_quality_math.h"   // uiQualityRecommendedFromEyes, uiQualityWarmInput: the warm-up's output and input sizes
 #include "../common/native_render_settings.h"   // the published per-eye render size, for the NGX warm-up
 #include "../common/supersample_math.h"   // supersampleRegionFromBounds: one region rule at the door
 #include "../common/temporal_math.h"
@@ -168,7 +171,19 @@ const char* motionName(int motion) {
     return motion == 3 ? "head with depth" : motion == 1 ? "head" : "none";
 }
 
-// Per-eye owned resources. Release-before-recreate on any size or format
+struct DlScratchInputs {
+    Microsoft::WRL::ComPtr<ID3D11Texture2D> colour, motion;
+    Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> colourSrv, motionSrv;
+    Microsoft::WRL::ComPtr<ID3D11UnorderedAccessView> motionUav;
+};
+struct DlScratchOutput {
+    Microsoft::WRL::ComPtr<ID3D11Texture2D> texture;
+    Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> srv;
+    Microsoft::WRL::ComPtr<ID3D11UnorderedAccessView> uav;
+};
+using DlScratchPool = TemporalDlScratchPool<DlScratchInputs, DlScratchOutput>;
+
+// Per-eye resources and leases. Release-before-recreate on any size or format
 // change; a change of size is also a reset of the history, which cannot
 // mean anything across a resize.
 struct EyeState {
@@ -185,8 +200,11 @@ struct EyeState {
     // source's view. Released when a different texture arrives.
     void*                      depthRes = nullptr;
     ID3D11ShaderResourceView*  depthSrv = nullptr;
-    // For the trained pass: the colour copied out typed, the motion
-    // vectors and the depth copy it is fed, and its output.
+    // Colour, motion and output below borrow from this lease. The immediate
+    // context consumes them within one treat; depth history and submit stay per eye.
+    DlScratchPool::Lease       dlScratch;
+    bool                      dlDiagnostics = false;
+    bool                      dlProbeHistory = false;
     ID3D11Texture2D*           dlColour = nullptr;
     ID3D11ShaderResourceView*  dlColourSrv = nullptr;
     ID3D11Texture2D*           dlMv = nullptr;
@@ -265,6 +283,7 @@ struct EyeState {
     DXGI_FORMAT histFmt = DXGI_FORMAT_UNKNOWN;
 };
 EyeState g_eye[2];
+DlScratchPool g_dlScratch;
 // RC5 review: with the mode off nothing holds the views temporalInner made while it was on, and the scope lens's view of the game's depth (F202) is kept past a press. The render thread lets
 // them go once at the edge to off (temporalPassNoteOffAaSceneDepth); the config edge to on arms it again.
 std::atomic<bool> g_offAaFreed[2] = {{false}, {false}};
@@ -286,19 +305,17 @@ void releaseDl(EyeState& e) {
     if (e.dlMask) { e.dlMask->Release(); e.dlMask = nullptr; }
     if (e.uiMaskSrv) { e.uiMaskSrv->Release(); e.uiMaskSrv = nullptr; }
     e.uiMaskRes = nullptr;
-    if (e.dlColourSrv) { e.dlColourSrv->Release(); e.dlColourSrv = nullptr; }
-    if (e.dlMvSrv) { e.dlMvSrv->Release(); e.dlMvSrv = nullptr; }
+    e.dlColourSrv = e.dlMvSrv = e.dlOutSrv = nullptr;
+    e.dlMvUav = e.dlOutUav = nullptr;
+    e.dlColour = e.dlMv = e.dlOut = nullptr;
+    e.dlScratch = {};
+    e.dlDiagnostics = false;
+    e.dlProbeHistory = false;
     if (e.dlDepthSrv) { e.dlDepthSrv->Release(); e.dlDepthSrv = nullptr; }
-    if (e.dlMvUav) { e.dlMvUav->Release(); e.dlMvUav = nullptr; }
     if (e.dlDecisionUav) { e.dlDecisionUav->Release(); e.dlDecisionUav = nullptr; }
     if (e.dlDepthUav) { e.dlDepthUav->Release(); e.dlDepthUav = nullptr; }
-    if (e.dlColour) { e.dlColour->Release(); e.dlColour = nullptr; }
-    if (e.dlMv) { e.dlMv->Release(); e.dlMv = nullptr; }
     if (e.dlDecision) { e.dlDecision->Release(); e.dlDecision = nullptr; }
     if (e.dlDepth) { e.dlDepth->Release(); e.dlDepth = nullptr; }
-    if (e.dlOutUav) { e.dlOutUav->Release(); e.dlOutUav = nullptr; }
-    if (e.dlOutSrv) { e.dlOutSrv->Release(); e.dlOutSrv = nullptr; }
-    if (e.dlOut) { e.dlOut->Release(); e.dlOut = nullptr; }
     if (e.dlSubmit) { e.dlSubmit->Release(); e.dlSubmit = nullptr; }
     if (e.dlSubmitUav) { e.dlSubmitUav->Release(); e.dlSubmitUav = nullptr; }
     e.uiResolvedHistory = false;
@@ -1210,6 +1227,7 @@ constexpr float kHistoryC = 0.5f;   // the history fetch's cubic C (0.5 = Catmul
 enum class WarmState { Pending, Off, Done, Failed, Late };
 WarmState   g_warmState = WarmState::Pending;
 bool        g_trainedWanted = false;   // fix.temporal_aa = dlaa | dlss | fsr | fsr4 | xess (an external engine)
+bool        g_warmDlss = false;        // fix.temporal_aa = dlss: set by temporalPassConfigure; warmTrainedOnce warms the HMD Quality input size, not DLAA's
 // Which external engine g_trainedWanted means, set alongside it
 // (temporalPassConfigure): Own when g_trainedWanted is false. warmTrainedOnce
 // reads this to choose dlaaWarm or fsr3Warm and to word its log correctly.
@@ -3427,6 +3445,36 @@ bool makeTex(ID3D11Device* dev, uint32_t w, uint32_t h, DXGI_FORMAT texFmt,
     return true;
 }
 
+bool acquireDlScratch(ID3D11Device* dev, EyeState& e, const TemporalDlScratchKey& key, bool diagnostics) {
+    e.dlScratch = g_dlScratch.acquire(key, diagnostics, [&]() -> std::shared_ptr<DlScratchInputs> {
+        auto inputs = std::make_shared<DlScratchInputs>();
+        if (!makeTex(dev, key.width, key.height, DXGI_FORMAT_R8G8B8A8_UNORM, DXGI_FORMAT_R8G8B8A8_UNORM,
+                     D3D11_BIND_SHADER_RESOURCE, inputs->colour.GetAddressOf(), inputs->colourSrv.GetAddressOf(), nullptr) ||
+            !makeTex(dev, key.width, key.height, DXGI_FORMAT_R16G16_FLOAT, DXGI_FORMAT_R16G16_FLOAT,
+                     D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS,
+                     inputs->motion.GetAddressOf(), inputs->motionSrv.GetAddressOf(), inputs->motionUav.GetAddressOf())) return {};
+        return inputs;
+    }, [&]() -> std::shared_ptr<DlScratchOutput> {
+        auto output = std::make_shared<DlScratchOutput>();
+        if (!makeTex(dev, key.outputWidth, key.outputHeight, DXGI_FORMAT_R8G8B8A8_UNORM, DXGI_FORMAT_R8G8B8A8_UNORM,
+                     D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS,
+                     output->texture.GetAddressOf(), output->srv.GetAddressOf(), output->uav.GetAddressOf())) return {};
+        return output;
+    });
+    if (!e.dlScratch.inputs || !e.dlScratch.output) return false;
+    e.dlColour = e.dlScratch.inputs->colour.Get();
+    e.dlColourSrv = e.dlScratch.inputs->colourSrv.Get();
+    e.dlMv = e.dlScratch.inputs->motion.Get();
+    e.dlMvSrv = e.dlScratch.inputs->motionSrv.Get();
+    e.dlMvUav = e.dlScratch.inputs->motionUav.Get();
+    e.dlOut = e.dlScratch.output->texture.Get();
+    e.dlOutSrv = e.dlScratch.output->srv.Get();
+    e.dlOutUav = e.dlScratch.output->uav.Get();
+    e.dlDiagnostics = diagnostics;
+    e.dlProbeHistory = false;
+    return true;
+}
+
 bool ensureDecisionTexture(ID3D11Device* dev, EyeState& e, uint32_t w, uint32_t h) {
     if (e.dlDecision) {
         D3D11_TEXTURE2D_DESC d{}; e.dlDecision->GetDesc(&d);
@@ -4857,17 +4905,10 @@ void* temporalInner(void* srcTex, int eye, const float* bounds,
                 if (made && (!e.dlOut || !e.dlSubmit || e.dlW != w || e.dlH != h ||
                              e.dlOutW != oW || e.dlOutH != oH)) {
                     releaseDl(e);
-                    made = makeTex(dev, w, h, DXGI_FORMAT_R8G8B8A8_UNORM, DXGI_FORMAT_R8G8B8A8_UNORM,
-                                   D3D11_BIND_SHADER_RESOURCE, &e.dlColour, &e.dlColourSrv, nullptr) &&
-                           makeTex(dev, w, h, DXGI_FORMAT_R16G16_FLOAT, DXGI_FORMAT_R16G16_FLOAT,
-                                   D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS,
-                                   &e.dlMv, &e.dlMvSrv, &e.dlMvUav) &&
+                    made = acquireDlScratch(dev, e, {w, h, oW, oH}, diagnostics) &&
                            makeTex(dev, w, h, DXGI_FORMAT_R32_FLOAT, DXGI_FORMAT_R32_FLOAT,
                                    D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS,
                                    &e.dlDepth, &e.dlDepthSrv, &e.dlDepthUav) &&
-                           makeTex(dev, oW, oH, DXGI_FORMAT_R8G8B8A8_UNORM, DXGI_FORMAT_R8G8B8A8_UNORM,
-                                   D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS,
-                                   &e.dlOut, &e.dlOutSrv, &e.dlOutUav) &&
                            // ...and the texture that goes OUT, in the game's own format
                            // (typeless when the game's is), so the compositor is told the
                            // same kind of texture on every path. NVIDIA writes a typed
@@ -4886,11 +4927,16 @@ void* temporalInner(void* srcTex, int eye, const float* bounds,
                         e.dlH = h;
                         e.dlOutW = oW;
                         e.dlOutH = oH;
-                        if (haveDepth) ensureDepthPair(dev, e, w, h);
                     } else {
                         releaseDl(e);
                     }
-                } else if (made && haveDepth && !e.zPrev) {
+                } else if (made && e.dlDiagnostics != diagnostics) {
+                    // Only the output changes ownership. Model history, depth and submit
+                    // stay live; the registration probe waits for this eye's first private output.
+                    made = acquireDlScratch(dev, e, {w, h, oW, oH}, diagnostics);
+                    if (!made) releaseDl(e);
+                }
+                if (made && haveDepth && !e.zPrev) {
                     ensureDepthPair(dev, e, w, h);   // depth became available under a live set
                 }
                 bool traceReady = false;
@@ -4953,7 +4999,7 @@ void* temporalInner(void* srcTex, int eye, const float* bounds,
                     // history, which is what the prediction is measured
                     // against. The constants were written before this block
                     // decided, so the probe row is patched and rewritten here.
-                    const bool probeNv = diagnostics && e.dlHaveHistory && (flags & 1u) == 0 &&
+                    const bool probeNv = diagnostics && e.dlProbeHistory && e.dlHaveHistory && (flags & 1u) == 0 &&
                                          e.dlOutSrv && g_statsUav != nullptr;
                     p.probe[0] = static_cast<float>(oW) / static_cast<float>(w);
                     g_lastUpscale[0] = p.probe[0];
@@ -5167,6 +5213,7 @@ void* temporalInner(void* srcTex, int eye, const float* bounds,
                         gpuCensusEnd(ctx, GpuCensusSection::DoorUpscaler);
                         usedDlaa = true;
                         e.dlHaveHistory = true;
+                        e.dlProbeHistory = diagnostics;
                         if (fsr4Engine) {
                             if (!g_fsr4Noted || (oW != w && !g_fsr4UpscaleNoted)) {
                                 g_fsr4Noted = true;
@@ -5918,6 +5965,7 @@ void temporalPassConfigure(Config& cfg) {
     // or FSR, so only they warm one.
     // Flat's XeSS runs through flat_mono_resolve, so flat keeps it as Own here (temporalEngineForProfile).
     g_trainedWanted = temporalExternalEngineFor(mode, runtimeFlatProfile());
+    g_warmDlss = _stricmp(mode.c_str(), "dlss") == 0;
     const edvr::TemporalEngine engineBefore = g_temporalEngine;
     g_temporalEngine = temporalEngineForProfile(mode, runtimeFlatProfile());
     if (g_temporalEngine != engineBefore) {
@@ -6036,8 +6084,9 @@ void warmTrainedOnce(ID3D11DeviceContext* ctx) {
     }
     // The size the game will render both eyes at: the runtime's recommended
     // per-eye size, which GetRecommendedRenderTargetSize answers as the max
-    // over both eyes (src/openxr/openvr_system.cpp). Published at Init by the
-    // openxr half; a mutex and an 80-byte copy per poll until it is.
+    // over both eyes after gameFacingDimension (src/openxr/system_publication.h,
+    // src/openxr/openvr_system.cpp). Published at Init by the openxr half; a
+    // mutex and an 80-byte copy per poll until it is.
     EdvrNativeRenderSizing s{};                                                         // G5
     if (!edvrQueryNativeRenderSizing(EDVR_NATIVE_RENDER_SIZING_VERSION_1, sizeof(s), &s) ||
         s.valid != 1 || !s.activeWidth[0] || !s.activeHeight[0] || !s.activeWidth[1] ||
@@ -6045,8 +6094,8 @@ void warmTrainedOnce(ID3D11DeviceContext* ctx) {
         g_warmWhy = "openvr_api.dll had not published a native render size";
         return;   // Pending: polled again next tick
     }
-    const uint32_t w = s.activeWidth[0] > s.activeWidth[1] ? s.activeWidth[0] : s.activeWidth[1];
-    const uint32_t h = s.activeHeight[0] > s.activeHeight[1] ? s.activeHeight[0] : s.activeHeight[1];
+    uint32_t w = 0, h = 0;
+    uiQualityRecommendedFromEyes(s.activeWidth, s.activeHeight, &w, &h);
     ID3D11Device* chanDev = nullptr;
     unsigned long chanThread = 0;
     if (!nativeTemporalWarmTarget(&chanDev, &chanThread) || !chanDev) {                // G6
@@ -6105,6 +6154,9 @@ void warmTrainedOnce(ID3D11DeviceContext* ctx) {
     // refusing) is dlaaWarm's own reason.
     g_warmState = WarmState::Failed;
     const bool amdEngine = g_temporalEngine == edvr::TemporalEngine::Amd;
+    uint32_t inputW = w, inputH = h;
+    float quality = 0.0f;
+    if (g_warmDlss && deviceHookHmdQuality(&quality)) uiQualityWarmInput(w, h, quality, &inputW, &inputH);
     if (amdEngine) {
         Log::get().note(
             "temporal aa: warming AMD's FSR before the first submitted frame -- %ux%u in and "
@@ -6113,10 +6165,10 @@ void warmTrainedOnce(ID3D11DeviceContext* ctx) {
             w, h);
     } else {
         Log::get().note(
-            "temporal aa: warming NVIDIA before the first submitted frame -- %ux%u in and out (DLAA) "
+            "temporal aa: warming NVIDIA before the first submitted frame -- %ux%u -> %ux%u "
             "for both eyes on the render thread. If this is the log's last line the warm-up hung: "
             "report this log.",
-            w, h);
+            inputW, inputH, w, h);
     }
     bool ok = false;
     double initMs = 0.0;
@@ -6148,7 +6200,7 @@ void warmTrainedOnce(ID3D11DeviceContext* ctx) {
             // "the context for eye N is remade" line.
             ok = edvr::fsr3Warm(ctx, w, h, w, h, &initMs, &why);
         } else {
-            ok = dlaaWarm(ctx, w, h, &initMs, createMs, &why);
+            ok = dlaaWarm(ctx, inputW, inputH, w, h, &initMs, createMs, &why);
         }
     });
     const double totalMs = qpcFrequency() > 0
@@ -6181,9 +6233,8 @@ void warmTrainedOnce(ID3D11DeviceContext* ctx) {
             Log::get().note(
                 "temporal aa: NVIDIA warmed before the first submitted frame -- initialisation "
                 "%.0f ms, the feature for eye 0 %.0f ms and eye 1 %.0f ms at %ux%u -> %ux%u, "
-                "%.0f ms in all; the first submitted frame finds them made, so 'native timing "
-                "CPU: seq' should show temporal well under 150 ms.",
-                initMs, createMs[0], createMs[1], w, h, w, h, totalMs);
+                "%.0f ms in all. The first frame can reuse matching features.",
+                initMs, createMs[0], createMs[1], inputW, inputH, w, h, totalMs);
         }
     } else if (survived) {
         g_warmWhy = (why && *why) ? why : (amdEngine ? "fsr3Warm refused without a reason"
@@ -7190,6 +7241,7 @@ void temporalPassShutdown() {
                         g_treats);
     }
     for (EyeState& e : g_eye) releaseEye(e);
+    g_dlScratch.clear();
     for (Slot& q : g_slots) releaseSlot(q);
     for(auto& overview:g_eyeRunStaging)if(overview){overview->Release();overview=nullptr;}
     for(auto& crop:g_eyeMarkerStaging)if(crop){crop->Release();crop=nullptr;}   // F53

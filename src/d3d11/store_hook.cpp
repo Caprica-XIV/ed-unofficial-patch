@@ -1,4 +1,4 @@
-// The admission store's detour (store_hook.h). A CodeHook on FUN_14439F860, pinned by its sixteen bytes in build 337337
+// The admission store's detour (store_hook.h). A CodeHook on FUN_14439FB40, pinned by its sixteen bytes in build 337337
 // (concourse-culling doc, P11); on another build, found by its whole-function signature (src\common\game_build.h, issue
 // 124's pilot). The prologue's first five bytes are three pushes and a two-byte push, which the CodeHook
 // decoder steals (push rbp, push rbx, push rsi, push rdi: 2+1+1+1). The observer takes the store's five arguments:
@@ -24,7 +24,7 @@
 namespace edvr {
 namespace {
 
-constexpr uintptr_t kStoreRva = 0x439F860u;
+constexpr uintptr_t kStoreRva = 0x439FB40u;
 constexpr size_t kRelayBytes = 44, kOriginalLiteral = 36;
 
 using StoreFn = uintptr_t(__fastcall*)(uintptr_t bucket, uintptr_t mask, uintptr_t out, uintptr_t lod, uintptr_t record);
@@ -156,35 +156,35 @@ void installLocked() noexcept {
         g_store.refused.store(true, std::memory_order_release);
         if (verdict == sealed::StoreInstall::kNotFound) {
             g_store.status.store("an unknown build, and the store was not found by signature", std::memory_order_release);
-            Log::get().note("store hook: refused: %s, and the admission store (0x439F860 in build 337337) was not found by signature; "
+            Log::get().note("store hook: refused: %s, and the admission store (0x439FB40 in build 337574) was not found by signature; "
                             "optimized station and flat world witness stand down.", gameBuildText());
         } else if (verdict == sealed::StoreInstall::kUnreadable) {
             g_store.status.store("the executable's PE header or the store's prologue is unreadable", std::memory_order_release);
             Log::get().note("store hook: refused: the PE header or the admission store's prologue is unreadable; "
                             "optimized station and flat world witness stand down.");
         } else if (knownBuild) {
-            g_store.status.store("the store's prologue does not match build 337337", std::memory_order_release);
-            Log::get().note("store hook: refused: the admission store's sixteen prologue bytes are not build 337337's; "
+            g_store.status.store("the store's prologue does not match build 337574", std::memory_order_release);
+            Log::get().note("store hook: refused: the admission store's sixteen prologue bytes are not build 337574's; "
                             "optimized station and flat world witness stand down.");
         } else {
-            g_store.status.store("found by signature, but the store's prologue does not match build 337337's", std::memory_order_release);
+            g_store.status.store("found by signature, but the store's prologue does not match build 337574's", std::memory_order_release);
             Log::get().note("store hook: refused: %s: the admission store was found by signature at 0x%llX, but its sixteen prologue bytes "
-                            "are not build 337337's outside the masked fields; optimized station and flat world witness stand down.",
+                            "are not build 337574's outside the masked fields; optimized station and flat world witness stand down.",
                             gameBuildText(), static_cast<unsigned long long>(storeRva));
         }
         return;
     }
     // The field witnesses (issue 124, docs\design-game-update-signatures-2026-10-25.md, 2026-10-25 round 2): the store's own instructions
     // that carry, unmasked, the record fields optimized station writes back (optimized_station.cpp kRecMask, kRecAdmitted). The record is
-    // the store's fifth argument (mov rdi,[rbp+0x1F0], 0x439F889); it reads the record's node at +0x18 (0x439F8BD) and ends by storing the
-    // admitted byte at +0x234 (0x439FE27) and the view mask at +0x208 (0x439FE3D). On an unknown build each must be found, or the store hook
+    // the store's fifth argument (mov rdi,[rbp+0x1F0], 0x439FB69); it reads the record's node at +0x18 (0x439FB9D) and ends by storing the
+    // admitted byte at +0x234 (0x43A0107) and the view mask at +0x208 (0x43A011D). On an unknown build each must be found, or the store hook
     // stands down with everything that rides it.
-    static constexpr uint32_t kRecordWitnessRvas[4] = {0x439F889, 0x439F8BD, 0x439FE27, 0x439FE3D};
+    static constexpr uint32_t kRecordWitnessRvas[4] = {0x439FB69, 0x439FB9D, 0x43A0107, 0x43A011D};
     uint32_t missingWitness = 0;
     if (!gameRvasFound(kRecordWitnessRvas, 4, &missingWitness)) {
         g_store.refused.store(true, std::memory_order_release);
         g_store.status.store("an unknown build, and a record field witness was not found by signature", std::memory_order_release);
-        Log::get().note("store hook: refused: %s, and the record field witness 0x%X (in build 337337) was not found by signature, so the "
+        Log::get().note("store hook: refused: %s, and the record field witness 0x%X (in build 337574) was not found by signature, so the "
                         "record fields optimized station writes are not proven on this build; optimized station and flat world witness "
                         "stand down.", gameBuildText(), missingWitness);
         return;
@@ -205,9 +205,9 @@ void installLocked() noexcept {
     g_store.ready.store(true, std::memory_order_release);
     g_store.status.store(knownBuild ? "installed" : "installed (found by signature on an unknown build)", std::memory_order_release);
     if (knownBuild)
-        Log::get().note("store hook: the admission store (0x439F860) is detoured; the gate opens for station gathering or the passive flat world witness.");
+        Log::get().note("store hook: the admission store (0x439FB40) is detoured; the gate opens for station gathering or the passive flat world witness.");
     else
-        Log::get().note("store hook: the admission store (0x439F860 in build 337337) was found by signature on %s at 0x%llX and is detoured; "
+        Log::get().note("store hook: the admission store (0x439FB40 in build 337574) was found by signature on %s at 0x%llX and is detoured; "
                         "the gate opens for station gathering or the passive flat world witness.",
                         gameBuildText(), static_cast<unsigned long long>(storeRva));
 }

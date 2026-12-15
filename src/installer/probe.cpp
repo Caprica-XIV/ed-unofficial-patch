@@ -370,7 +370,7 @@ DllInfo probeDll(const std::wstring& path) {
 // Pinned profile digest from tools/elite_oculus.py. Hashing is read-only
 // and avoids executing an untrusted game image during installation.
 static const char kQualifiedEliteSha256[] =
-    "acfbf3b2e497bb93390756dbb8c8e763982a22b14e790574a0f249bb1cbb18fd";
+    "ab682e9ac14c595729e260b7ee952b396672b0865a4a841f6782c51ed26d229e";
 
 bool versionStringsNameLegacyElite(const std::wstring& product, const std::wstring& description) {
     // Legacy vs Odyssey is the version resource talking: the pre-Odyssey

@@ -313,7 +313,7 @@ class EyePanelSnapshot {
         draw.blobs.push_back(std::move(b));
     }
 public:
-    static constexpr uint64_t kVs=0x9A80F437CC6C9D3Cull,kPs=0xA2965EC2931A39C8ull;
+    static constexpr uint64_t kVs=0x9A80F437CC6C9D3Cull,kPs=0x2A24AB58F7A95816ull;
     uint32_t declined=0,failures=0,ignoredOtherEye=0,ignoredOtherFrame=0;
     uint64_t bytes=0;
     uint32_t count() const { return uint32_t(draws_.size()); }

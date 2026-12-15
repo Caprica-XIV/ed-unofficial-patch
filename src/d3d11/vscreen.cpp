@@ -4534,7 +4534,7 @@ void uiLayerSecondIssues(ID3D11DeviceContext* self, char kind, UINT count, UINT 
 }
 
 // Issue 140 (experimental.srv_turret_hud_forward, experimental.srv_turret_radar_forward, experimental.srv_turret_panels_back, experimental.srv_turret_radar_back and experimental.srv_turret_hud_gap; srv_turret.h): in the Scorpion's turret view the HUD is drawn by eleven shader
-// pairs (srv_turret_math.h kFamilies): the four hologram families (vs 1989E6D3B405FDE0 with ps EAB8A1C95A13FFBE, vs 0465548F9DE478A3 with ps 59A23EE4E4F29063, and vs 9A80F437CC6C9D3C with ps A2965EC2931A39C8 or B4786E0A0B199285) that draw the weapon
+// pairs (srv_turret_math.h kFamilies): the four hologram families (vs 85CA0AD783DA26B9 with ps 4BFF67D4B566EE0C, vs 0465548F9DE478A3 with ps 59A23EE4E4F29063, and vs 9A80F437CC6C9D3C with ps 2A24AB58F7A95816 or B4786E0A0B199285) that draw the weapon
 // panels, from records 0.27 to 0.70 m out, and the larger panels from records 1.3 m and deeper, and the radar-named billboard families and the target hologram sphere, which draw the
 // radar from 0.11 to 0.44 m. Their draws are issued through the signature's private geometry shader, which moves every vertex forward by its group's forward key (HUD forward for the panels, radar forward for the radar) and then, in 3D about a fixed
 // anchor, pushes a vertex within 1 m of it deeper by its group's key (or, with no push, brings a vertex in the deep band forward by the gap). (The targeting sprite, vs 1A6EE8FA9FE4F7B6 with ps 63ABD86359B57D01, is the reticle's three layers at about 500 m, not the
@@ -5217,12 +5217,23 @@ static void STDMETHODCALLTYPE concoursePaneDraw(ID3D11DeviceContext* ctx, UINT c
 // the mark pass also uses are not hooked, so it calls the context's own.
 static const ConcoursePaneCalls kConcoursePaneCalls = {&stationMaskSetBlend, &concoursePaneSetPs, &concoursePaneSetSrv, &stationMaskSetDepth, &concoursePaneSetVs,
                                                        &concoursePaneDraw};
+// Flat draws bypass beginPanelOverride, so withhold dust before the temporal
+// scope can capture or reissue it. The existing matcher owns both shader pairs.
+static bool flatSpaceDustSkipsDraw(ID3D11DeviceContext* self, char kind,
+                                   uint32_t count, uint32_t instances) {
+    if (self != g_state->ownerCtx || g_flatComputeInternal || !spaceDustHidden()) return false;
+    if (!spaceDustSkip(self, kind, count, instances)) return false;
+    if (drawCensusArmed()) drawCensusNoteUnseen('d');
+    return true;
+}
+
 // The argument buffer holds the counts, so the census records n=0 i=0
 // and args= names the buffer. Kind 'Z' indexed, 'Y' not.
 void STDMETHODCALLTYPE hookedDrawIndexedInstancedIndirect(
     ID3D11DeviceContext* self, ID3D11Buffer* args, UINT off) {
     mapRunBeforeIndirectDraw(self);
     if (runtimeFlatProfile()) {
+        if (flatSpaceDustSkipsDraw(self, 'Z', 0, 0)) return;
         if (self == g_state->ownerCtx && !g_flatComputeInternal && blendProbeWantsDraws()) blendProbeNoteIndirect();   // TEMPORARY (blend_probe.h): the game's, counted, not re-issuable
         if (self == g_state->ownerCtx && flatTemporalCapturing()) flatTemporalDraw(self, 0, 0);
         FlatRuntimeDrawScope flatDraw(self, 0, 'Z');
@@ -5266,6 +5277,7 @@ void STDMETHODCALLTYPE hookedDrawInstancedIndirect(ID3D11DeviceContext* self,
                                                    ID3D11Buffer* args, UINT off) {
     mapRunBeforeIndirectDraw(self);
     if (runtimeFlatProfile()) {
+        if (flatSpaceDustSkipsDraw(self, 'Y', 0, 0)) return;
         if (self == g_state->ownerCtx && !g_flatComputeInternal && blendProbeWantsDraws()) blendProbeNoteIndirect();   // TEMPORARY (blend_probe.h): the game's, counted, not re-issuable
         if (self == g_state->ownerCtx && flatTemporalCapturing()) flatTemporalDraw(self, 0, 0);
         FlatRuntimeDrawScope flatDraw(self, 0, 'Y');
@@ -5676,6 +5688,7 @@ void STDMETHODCALLTYPE hookedDraw(ID3D11DeviceContext* self, UINT count, UINT st
     mapRunBeforeDraw(self);
     if (gpuPassProfileCapturing()) gpuPassProfileNoteDraw(self, 'D', count, 1);
     if (runtimeFlatProfile()) {
+        if (flatSpaceDustSkipsDraw(self, 'D', count, 1)) return;
         const bool stationSkip = flatStationSkipsDraw(self);
         bool hideSkip = false;
         const bool blendProbing = self == g_state->ownerCtx && blendProbeWantsDraws();   // TEMPORARY (blend_probe.h): one relaxed load per draw
@@ -5774,6 +5787,7 @@ void STDMETHODCALLTYPE hookedDrawAuto(ID3D11DeviceContext* self) {
     mapRunBeforeDraw(self);
     if (gpuPassProfileCapturing()) gpuPassProfileNoteDraw(self, 'A', 0, 1);
     if (runtimeFlatProfile()) {
+        if (flatSpaceDustSkipsDraw(self, 'A', 0, 0)) return;
         if (self == g_state->ownerCtx && flatTemporalCapturing()) flatTemporalDraw(self, 0, 0);
         FlatRuntimeDrawScope flatDraw(self, 0, 'A');
         if (flatDraw.needsActualDraw()) flatDraw.beginActualDraw();
@@ -5802,6 +5816,7 @@ void STDMETHODCALLTYPE hookedDrawIndexed(ID3D11DeviceContext* self, UINT count,
     mapRunBeforeDraw(self);
     if (gpuPassProfileCapturing()) gpuPassProfileNoteDraw(self, 'I', count, 1);
     if (runtimeFlatProfile()) {
+        if (flatSpaceDustSkipsDraw(self, 'I', count, 1)) return;
         const bool stationSkip = flatStationSkipsDraw(self);
         bool hideSkip = false;
         const bool blendProbing = self == g_state->ownerCtx && blendProbeWantsDraws();   // TEMPORARY (blend_probe.h): one relaxed load per draw
@@ -5916,6 +5931,7 @@ void STDMETHODCALLTYPE hookedDrawInstanced(ID3D11DeviceContext* self, UINT perIn
     }
     if (gpuPassProfileCapturing()) gpuPassProfileNoteDraw(self, 'N', perInstance, instances);
     if (runtimeFlatProfile()) {
+        if (flatSpaceDustSkipsDraw(self, 'N', perInstance, instances)) return;
         const bool stationSkip = flatStationSkipsDraw(self);
         bool hideSkip = false;
         const bool blendProbing = self == g_state->ownerCtx && blendProbeWantsDraws();   // TEMPORARY (blend_probe.h): one relaxed load per draw
@@ -6023,6 +6039,7 @@ void STDMETHODCALLTYPE hookedDrawIndexedInstanced(ID3D11DeviceContext* self,
     mapRunBeforeDraw(self);
     if (gpuPassProfileCapturing()) gpuPassProfileNoteDraw(self, 'X', perInstance, instances);
     if (runtimeFlatProfile()) {
+        if (flatSpaceDustSkipsDraw(self, 'X', perInstance, instances)) return;
         const bool stationSkip = flatStationSkipsDraw(self);
         bool hideSkip = false;
         const bool blendProbing = self == g_state->ownerCtx && blendProbeWantsDraws();   // TEMPORARY (blend_probe.h): one relaxed load per draw

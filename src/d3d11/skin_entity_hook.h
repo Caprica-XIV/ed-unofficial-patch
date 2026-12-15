@@ -1,6 +1,6 @@
 #pragma once
 
-// F2: a READ-ONLY observer of the game's skinning job assembly (FUN_144d042c0, EliteDangerous64.exe+0x4D042C0, build 337337).
+// F2: a READ-ONLY observer of the game's skinning job assembly (FUN_144d044a0, EliteDangerous64.exe+0x4D044A0, build 337574).
 //
 // The game assigns every skinned entity ("entry") its rows in the palette by walking a list, once a frame. The D3D side can see
 // the jobs that result (the chain dispatch's t0 table) but not whose they are. This hook lets the original run, then reads the

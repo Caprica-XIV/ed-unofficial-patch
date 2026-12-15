@@ -181,11 +181,11 @@ __declspec(noinline) uintptr_t __fastcall flushIaObserved(uintptr_t pso, uintptr
 }  // namespace
 
 // The field witnesses (issue 124, docs\design-game-update-signatures-2026-10-25.md, 2026-10-25 round 2): the game's own instructions that
-// carry, unmasked, the f3d offsets the repair reads and writes. FlushIA: mov rax,[rsi+0x188] (pso -> layout, 0x523C0B), mov ebp,[rax+0x60]
-// (the layout's slot count, 0x523C7E), and its own stores to the applied buffers at +0x168 (0x523CE0) and offsets at +0x228 (0x523CE8).
-// SetVertexBuffer: mov rax,[rax+0x140] (the wrapper's native buffer, 0x4EB4E0) and its store of the desired offset at list+0xE0, which
-// is desired+0x80 (0x4EB4C2). On an unknown build each must be found, or the repair stands down.
-constexpr uint32_t kFieldWitnessRvas[6] = {0x523C0B, 0x523C7E, 0x523CE0, 0x523CE8, 0x4EB4E0, 0x4EB4C2};
+// carry, unmasked, the f3d offsets the repair reads and writes. FlushIA: mov rax,[rsi+0x188] (pso -> layout, 0x523CAB), mov ebp,[rax+0x60]
+// (the layout's slot count, 0x523D1E), and its own stores to the applied buffers at +0x168 (0x523D80) and offsets at +0x228 (0x523D88).
+// SetVertexBuffer: mov rax,[rax+0x140] (the wrapper's native buffer, 0x4EB580) and its store of the desired offset at list+0xE0, which
+// is desired+0x80 (0x4EB562). On an unknown build each must be found, or the repair stands down.
+constexpr uint32_t kFieldWitnessRvas[6] = {0x523CAB, 0x523D1E, 0x523D80, 0x523D88, 0x4EB580, 0x4EB562};
 
 void vertexResyncInstall() {
     bool expected = false;
@@ -195,7 +195,7 @@ void vertexResyncInstall() {
     const uintptr_t flushIaRva = identityRead ? gameRva(static_cast<uint32_t>(vresync::kFlushIaRva)) : 0;
     uint32_t missingWitness = 0;
     if (flushIaRva != 0 && !gameRvasFound(kFieldWitnessRvas, sizeof(kFieldWitnessRvas) / sizeof(kFieldWitnessRvas[0]), &missingWitness)) {
-        sayf("vertex resync: NOT installed -- %s, and the field witness 0x%X (in build 337337) was not found by signature, so the f3d offsets "
+        sayf("vertex resync: NOT installed -- %s, and the field witness 0x%X (in build 337574) was not found by signature, so the f3d offsets "
              "the repair writes are not proven on this build. The game's flush runs as it always did.",
              gameBuildText(), missingWitness);
         return;
@@ -222,13 +222,13 @@ void vertexResyncInstall() {
             std::snprintf(line, sizeof(line), "vertex resync: NOT installed -- the game build differs (the PE header is unreadable); EliteDangerous64.exe+0x%llX was not touched. The game's flush runs as it always did.",
                           static_cast<unsigned long long>(vresync::kFlushIaRva));
         else if (verdict == vresync::Install::kNotFound)
-            std::snprintf(line, sizeof(line), "vertex resync: NOT installed -- %s, and Frontier's input-assembler flush (0x523BB0 in build 337337) was not found by signature. The game's flush runs as it always did.",
+            std::snprintf(line, sizeof(line), "vertex resync: NOT installed -- %s, and Frontier's input-assembler flush (0x523C50 in build 337574) was not found by signature. The game's flush runs as it always did.",
                           gameBuildText());
         else if (gameBuildKnown())
-            std::snprintf(line, sizeof(line), "vertex resync: NOT installed -- the %zu bytes at EliteDangerous64.exe+0x%llX are not build 337337's flush prologue. The game's flush runs as it always did.",
+            std::snprintf(line, sizeof(line), "vertex resync: NOT installed -- the %zu bytes at EliteDangerous64.exe+0x%llX are not build 337574's flush prologue. The game's flush runs as it always did.",
                           vresync::kPrologueBytes, static_cast<unsigned long long>(vresync::kFlushIaRva));
         else
-            std::snprintf(line, sizeof(line), "vertex resync: NOT installed -- %s: Frontier's input-assembler flush was found by signature at 0x%llX, but its %zu bytes are not build 337337's flush prologue "
+            std::snprintf(line, sizeof(line), "vertex resync: NOT installed -- %s: Frontier's input-assembler flush was found by signature at 0x%llX, but its %zu bytes are not build 337574's flush prologue "
                           "outside the masked fields. The game's flush runs as it always did.",
                           gameBuildText(), static_cast<unsigned long long>(flushIaRva), vresync::kPrologueBytes);
         say(line);
@@ -251,9 +251,9 @@ void vertexResyncInstall() {
     Log::get().setExitLine(&exitLine);   // the game never unloads this DLL: its process exit says the session line
     char where[220];
     if (gameBuildKnown())
-        std::snprintf(where, sizeof(where), "armed at EliteDangerous64.exe+0x%llX (Frontier's input-assembler flush, build 337337)", static_cast<unsigned long long>(vresync::kFlushIaRva));
+        std::snprintf(where, sizeof(where), "armed at EliteDangerous64.exe+0x%llX (Frontier's input-assembler flush, build 337574)", static_cast<unsigned long long>(vresync::kFlushIaRva));
     else
-        std::snprintf(where, sizeof(where), "armed: Frontier's input-assembler flush (0x523BB0 in build 337337) was found by signature on %s at 0x%llX", gameBuildText(),
+        std::snprintf(where, sizeof(where), "armed: Frontier's input-assembler flush (0x523C50 in build 337574) was found by signature on %s at 0x%llX", gameBuildText(),
                       static_cast<unsigned long long>(flushIaRva));
     sayf("vertex resync: hook %s, stolen=%zu bytes, prologue %zu/%zu bytes verified. Before each "
          "flush the applied vertex-buffer cache is made to agree with the desired state for the slots the draw's layout uses; the first %u sightings are logged, then a count every "
