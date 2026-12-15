@@ -32,9 +32,9 @@ namespace edvr {
 // glow. Unlike kHoloPanel these carry no per-family coverage shader at
 // all -- eye dump eye_135907, frame 17847: the radar star icon over sky
 // carried the sky's motion at 0% AA depth coverage.
-constexpr uint64_t kHoloIconCore     = 0xF8D8A92E96419901ull;
+constexpr uint64_t kHoloIconCore     = 0x855D6B4132A573C7ull;
 constexpr uint64_t kHoloCoronaFamily = 0x1F148B1E2B0E3584ull;
-constexpr uint64_t kHoloIconStalkA   = 0xDF3503CD07F9B10Cull;
+constexpr uint64_t kHoloIconStalkA   = 0x2A6B42C61152A2B2ull;
 constexpr uint64_t kHoloIconStalkB   = 0x5453D19B6D362364ull;
 // The target hologram's sphere (two premultiplied quads, ps F98A4172A82672DD
 // and E6E29EE4A860F7BE) and the radar's five contact-marker families --

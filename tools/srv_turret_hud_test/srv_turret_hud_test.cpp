@@ -941,7 +941,7 @@ static void mathCases() {
     };
     const Pair pairs[11] = {
         {0x85CA0AD783DA26B9ull, 0x4BFF67D4B566EE0Cull, "1989E6D3", 0},         {0x0465548F9DE478A3ull, 0x59A23EE4E4F29063ull, "2CECEC30", 1},
-        {0xDF3503CD07F9B10Cull, 0x8C08EB252B0F6095ull, "DF3503CD", 2},         {0x363A5DBB96D238A9ull, 0x1DDFB30B70E72A50ull, "44DDCDEB", 3},
+        {0x2A6B42C61152A2B2ull, 0x109EC520C264F17Aull, "DF3503CD", 2},         {0x363A5DBB96D238A9ull, 0x1DDFB30B70E72A50ull, "44DDCDEB", 3},
         {0x8D82BA2B60F10B95ull, 0x1DDF92CA04191F82ull, "9B34C331", 4},         {0x9611A454527F7FEBull, 0x17CAE5374E4920D6ull, "9611A454", 5},
         {0xB932058F26B76691ull, 0xC35DCD932351F64Full, "B932058F", 6},         {0x8F0406C30FE7F2DCull, 0xF98A4172A82672DDull, "5559BD94.EA02FAC2", 7},
         {0x8F0406C30FE7F2DCull, 0xE6E29EE4A860F7BEull, "5559BD94.E95634B0", 7},
@@ -956,8 +956,9 @@ static void mathCases() {
     }
     check(pairsOk, "the eleven families: the shader pairs of the dumps, in the table's order, each found by BOTH of its shaders, its vertex shader found by isFamilyVs");
     check(crossOk && st::familyOf(pairs[7].vs, pairs[8].ps) == 8 && st::familyOf(pairs[8].vs, pairs[7].ps) == 7 && st::familyOf(pairs[9].vs, pairs[10].ps) == 10 &&
-              st::familyOf(pairs[10].vs, pairs[9].ps) == 9 && st::familyOf(pairs[9].vs, pairs[0].ps) == -1 && st::familyOf(pairs[0].vs, pairs[9].ps) == -1 && st::familyOf(0, 0) == -1,
-          "a draw is a family's only when BOTH shaders of the pair match (a vertex shader with another family's pixel shader is none; the sphere's two pixel shaders are two families, and the Disable-GUI-effects-off panels' two)");
+              st::familyOf(pairs[10].vs, pairs[9].ps) == 9 && st::familyOf(pairs[9].vs, pairs[0].ps) == -1 && st::familyOf(pairs[0].vs, pairs[9].ps) == -1 && st::familyOf(0, 0) == -1 &&
+              st::familyOf(0x2A6B42C61152A2B2ull, 0x476BFE0758D13373ull) == -1 && st::familyOf(0xDF3503CD07F9B10Cull, 0x8C08EB252B0F6095ull) == -1 && !st::isFamilyVs(0xDF3503CD07F9B10Cull),
+          "a draw is a family's only when BOTH shaders of the pair match (a vertex shader with another family's pixel shader or the ship star-stalk PS is none; the sphere's two pixel shaders are two families, and the Disable-GUI-effects-off panels' two)");
     check(st::familyOf(0x1A6EE8FA9FE4F7B6ull, 0x63ABD86359B57D01ull) == -1 && !st::isFamilyVs(0x1A6EE8FA9FE4F7B6ull),
           "the reticle's sprite (vs 1A6EE8FA9FE4F7B6, ps 63ABD86359B57D01) is not a family: it is at about 500 m and is left alone");
     check(!st::isFamilyVs(0x2943865EDBA6E60Dull) && !st::isFamilyVs(0xB83C108DD3EECC4Bull) && !st::isFamilyVs(0x65A104DD004F56B8ull) && st::familyOf(0x2943865EDBA6E60Dull, 0xD3DFF7ED9AD76FB3ull) == -1 &&
@@ -984,14 +985,18 @@ static void mathCases() {
         check(ok, "every family has a group: 1989E6D3, 2CECEC30 and the two 81216C77 pairs are the panels, the other seven (DF3503CD, 44DDCDEB, 9B34C331, 9611A454, B932058F and the sphere's two) the radar");
     }
     {   // the stream-output records: every family's equals its signature's
-        const uint32_t expectBytes[11] = {60, 56, 40, 68, 60, 52, 44, 52, 48, 92, 92}, expectPos[11] = {7, 6, 2, 9, 7, 5, 3, 5, 4, 15, 15};
+        const uint32_t expectBytes[11] = {60, 56, 52, 68, 60, 52, 44, 52, 48, 92, 92}, expectPos[11] = {7, 6, 5, 9, 7, 5, 3, 5, 4, 15, 15};
         bool ok = true;
         for (uint32_t s = 0; s < 11; ++s)
             ok = ok && (st::sigFloats(s) + st::kPreFloats) * 4 == expectBytes[s] && st::sigPosFloat(s) == expectPos[s] && st::sigPosFloat(s) * 4 + 16 + 16 == expectBytes[s];
         for (uint32_t i = 0; i < 11; ++i)
             ok = ok && st::kFamilies[i].strideBytes == expectBytes[st::kFamilies[i].sig] && st::kFamilies[i].posFloat == expectPos[st::kFamilies[i].sig] &&
                  st::kFamilies[i].preFloat == st::sigFloats(st::kFamilies[i].sig);
-        check(ok, "the stream-output records: each signature's floats in order, the clip position last, then the shader's `pre` (60, 56, 40, 68, 60, 52, 44, 52, 48, 92 and 92 bytes), and each family's are its signature's");
+        const st::Signature& sigC = st::kSignatures[2];
+        ok = ok && sigC.count == 3 && !std::strcmp(sigC.el[0].name, "__USER_RADAR_LOCALKEY_COLOUR") && sigC.el[0].index == 0 && sigC.el[0].comps == 3 &&
+             !std::strcmp(sigC.el[1].name, "__USER_VERTEX_M_TEXCOORD") && sigC.el[1].index == 0 && sigC.el[1].comps == 2 &&
+             !std::strcmp(sigC.el[2].name, "SV_Position") && sigC.el[2].index == 0 && sigC.el[2].comps == 4;
+        check(ok, "the stream-output records: each signature's floats in order, the clip position last, then the shader's `pre` (60, 56, 52, 68, 60, 52, 44, 52, 48, 92 and 92 bytes), and each family's are its signature's");
     }
     {   // the topologies: lists and strips, nothing else
         static_assert(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST == 4 && D3D11_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP == 5, "the topology constants srv_turret_math.h carries are D3D11's");

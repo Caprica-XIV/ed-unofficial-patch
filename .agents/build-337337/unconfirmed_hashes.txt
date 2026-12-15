@@ -2,9 +2,7 @@
 # or unchanged and not yet seen). By source file: hash, line, one line of context. A dump that holds a shader of these runs
 # through shader_remap --reverse; a 334925 hash it returns that is in this list is remapped, an unchanged one is confirmed.
 
-## src/d3d11/flat_projection_recipes.h (17)
-DF3503CD07F9B10C  L91  ardDp4,10); break; | // b2[6..9] and [7..10]: clip is a scalar-weighted row sum. | case 0xDF3503CD07F9B10Cull: | if (ps == 0x8C08E
-8C08EB252B0F6095  L92  d [7..10]: clip is a scalar-weighted row sum. | case 0xDF3503CD07F9B10Cull: | if (ps == 0x8C08EB252B0F6095ull || ps == 0x76BF170A6
+## src/d3d11/flat_projection_recipes.h (15)
 76BF170A625F18E3  L92  ghted row sum. | case 0xDF3503CD07F9B10Cull: | if (ps == 0x8C08EB252B0F6095ull || ps == 0x76BF170A625F18E3ull || | ps == 0x02CC981
 02CC981DF36257C3  L93  7F9B10Cull: | if (ps == 0x8C08EB252B0F6095ull || ps == 0x76BF170A625F18E3ull || | ps == 0x02CC981DF36257C3ull) result.add(S::Verte
 EC998602427115F3  L154  tion consumer. | case 0x1EEA0A40E001BB7Aull: | if (ps == 0x49BD3C06FF10CF20ull || ps == 0xEC998602427115F3ull) | result.add(S::Ver
@@ -66,8 +64,7 @@ EAA5F18F10533BD1  L168  // SV_Position or matrix consumption (ps_EAA5F18F10533BD
 
 ## src/d3d11/flat_forward_light.h (0)
 
-## src/d3d11/holo_families.h (1)
-F8D8A92E96419901  L35   carried the sky's motion at 0% AA depth coverage. | constexpr uint64_t kHoloIconCore = 0xF8D8A92E96419901ull; | constexpr uint64_
+## src/d3d11/holo_families.h (0)
 
 ## src/d3d11/intro_curve.h (0)
 

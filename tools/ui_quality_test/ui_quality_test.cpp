@@ -1453,7 +1453,7 @@ void testFlatLayerRules() {
               "flat layer: both target-sphere pairs (EA02FAC2, E95634B0 with VS 5559BD94) are named and taken");
         check(flatUiFamilyOf(kSphereVs, 0x72B92CF7CB0182D0ull) == UiLayerFamily::kNone && flatUiFamilyOf(kSphereVs, 0x1ull) == UiLayerFamily::kNone,
               "flat layer: the sphere VS with the frosted base or any other pixel shader is not named (the remap's two exact programs only)");
-        static const uint64_t kHoloVs[] = {0x65A104DD004F56B8ull, 0xDF3503CD07F9B10Cull, 0x8D82BA2B60F10B95ull, 0x9611A454527F7FEBull};
+        static const uint64_t kHoloVs[] = {0x65A104DD004F56B8ull, 0x2A6B42C61152A2B2ull, 0x8D82BA2B60F10B95ull, 0x9611A454527F7FEBull};
         static const uint64_t kHoloPs[] = {0x912477AEF6958379ull, 0x76BF170A625F18E3ull, 0x9FDA9FAB05B654BDull, 0x5270C41523EAF95Aull};
         bool anyTaken = false, anyNamed = false;
         for (int i = 0; i < 4; ++i) {
@@ -1464,6 +1464,11 @@ void testFlatLayerRules() {
         // The shared rule still names the radar's vertex shaders kHoloGeneric (VR takes them): the narrowing is flat's alone.
         check(uiLayerFamilyFor([&] { UiFamilyFacts f; f.vs = kHoloVs[1]; f.ps = kHoloPs[1]; f.targetKind = 1; return f; }()) == UiLayerFamily::kHoloGeneric,
               "the shared family rule still names a radar vertex shader kHoloGeneric (VR's take is unchanged)");
+        check(uiLayerFamilyFor([&] { UiFamilyFacts f; f.vs = 0x855D6B4132A573C7ull; f.ps = 0xA7D3B388586A8A90ull; f.targetKind = 1; return f; }()) == UiLayerFamily::kHoloGeneric &&
+              uiLayerFamilyFor([&] { UiFamilyFacts f; f.vs = 0xA7D3B388586A8A90ull; f.targetKind = 1; return f; }()) == UiLayerFamily::kNone &&
+              uiLayerFamilyFor([&] { UiFamilyFacts f; f.vs = 0xDF3503CD07F9B10Cull; f.targetKind = 1; return f; }()) == UiLayerFamily::kNone &&
+              uiLayerFamilyFor([&] { UiFamilyFacts f; f.vs = 0xF8D8A92E96419901ull; f.targetKind = 1; return f; }()) == UiLayerFamily::kNone,
+              "build 337337 icon core and stalk A name kHoloGeneric, while companion PS A7D3B388 and retired 334925 hashes do not");
     }
     check(!flatUiLayerTakesFamily(UiLayerFamily::kScreen) && !flatUiLayerTakesFamily(UiLayerFamily::kPanel) &&
               !flatUiLayerTakesFamily(UiLayerFamily::kGuiDirect) && !flatUiLayerTakesFamily(UiLayerFamily::kNone) &&

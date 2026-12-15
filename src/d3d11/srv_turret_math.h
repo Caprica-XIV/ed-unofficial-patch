@@ -177,7 +177,7 @@ inline constexpr uint32_t kSignatureCount = 11;
 inline constexpr Signature kSignatures[kSignatureCount] = {
     {"1989E6D3", 3, {{"TEXCOORD", 0, 4}, {"TEXCOORD", 6, 3}, {"SV_Position", 0, 4}}, false},
     {"2CECEC30", 3, {{"TEXCOORD", 0, 4}, {"TEXCOORD", 7, 2}, {"SV_Position", 0, 4}}, true},
-    {"DF3503CD", 2, {{"__USER_VERTEX_M_TEXCOORD", 0, 2}, {"SV_Position", 0, 4}}, false},
+    {"DF3503CD", 3, {{"__USER_RADAR_LOCALKEY_COLOUR", 0, 3}, {"__USER_VERTEX_M_TEXCOORD", 0, 2}, {"SV_Position", 0, 4}}, false},
     {"44DDCDEB", 4, {{"__USER_RADAR_LOCALKEY_COLOUR", 0, 4}, {"__USER_RADAR_LOCALKEY_POSITIONOFFSET", 0, 4}, {"__USER_VERTEX_M_TEXCOORD", 0, 1}, {"SV_Position", 0, 4}}, true},
     {"9B34C331", 3, {{"__USER_RADAR_LOCALKEY_COLOUR", 0, 4}, {"__USER_RADAR_LOCALKEY_POSITIONOFFSET", 0, 3}, {"SV_Position", 0, 4}}, false},
     {"9611A454", 3, {{"__USER_RADAR_LOCALKEY_COLOUR", 0, 3}, {"__USER_RADAR_LOCALKEY_POSITIONOFFSET", 0, 2}, {"SV_Position", 0, 4}}, false},
@@ -220,7 +220,7 @@ inline constexpr uint32_t kFamilyCount = 11;
 inline constexpr Family kFamilies[kFamilyCount] = {
     makeFamily(0x85CA0AD783DA26B9ull, 0x4BFF67D4B566EE0Cull, "1989E6D3", 0, Group::kPanels),
     makeFamily(0x0465548F9DE478A3ull, 0x59A23EE4E4F29063ull, "2CECEC30", 1, Group::kPanels),
-    makeFamily(0xDF3503CD07F9B10Cull, 0x8C08EB252B0F6095ull, "DF3503CD", 2, Group::kRadar),
+    makeFamily(0x2A6B42C61152A2B2ull, 0x109EC520C264F17Aull, "DF3503CD", 2, Group::kRadar),
     makeFamily(0x363A5DBB96D238A9ull, 0x1DDFB30B70E72A50ull, "44DDCDEB", 3, Group::kRadar),
     makeFamily(0x8D82BA2B60F10B95ull, 0x1DDF92CA04191F82ull, "9B34C331", 4, Group::kRadar),
     makeFamily(0x9611A454527F7FEBull, 0x17CAE5374E4920D6ull, "9611A454", 5, Group::kRadar),
@@ -243,8 +243,9 @@ constexpr bool signaturesFit() {
 }
 static_assert(signaturesFit(), "every signature ends in a 4-component SV_Position and fits the geometry stage's limits; every family names a signature");
 static_assert(kFamilies[0].strideBytes == 60 && kFamilies[0].posFloat == 7 && kFamilies[0].preFloat == 11 && kFamilies[1].strideBytes == 56 && kFamilies[1].posFloat == 6 &&
-                  kFamilies[1].preFloat == 10 && kFamilies[8].strideBytes == 52 && kFamilies[8].posFloat == 5 && kFamilies[8].preFloat == 9,
-              "the geometry shader's output records: (4 + 3 + 4 + 4), (4 + 2 + 4 + 4) and the target hologram sphere's (3 + 2 + 4 + 4) floats");
+                  kFamilies[1].preFloat == 10 && kFamilies[2].strideBytes == 52 && kFamilies[2].posFloat == 5 && kFamilies[2].preFloat == 9 &&
+                  kFamilies[8].strideBytes == 52 && kFamilies[8].posFloat == 5 && kFamilies[8].preFloat == 9,
+              "the geometry shader's output records: (4 + 3 + 4 + 4), (4 + 2 + 4 + 4), the radar disc's (3 + 2 + 4 + 4) and the target hologram sphere's (3 + 2 + 4 + 4) floats");
 static_assert(kFamilies[9].strideBytes == 92 && kFamilies[9].posFloat == 15 && kFamilies[9].preFloat == 19 && kFamilies[10].strideBytes == 92 && kFamilies[10].posFloat == 15 && kFamilies[10].preFloat == 19,
               "the Disable-GUI-effects-off panels' output record: (4 + 3 + 3 + 3 + 2 + 4 + 4) floats");
 static_assert(kFamilies[0].group == Group::kPanels && kFamilies[1].group == Group::kPanels && kFamilies[2].group == Group::kRadar && kFamilies[8].group == Group::kRadar &&
