@@ -34,7 +34,7 @@
 #include "../common/dump_file.h"   // the eye dump's .z container: every .bin and two BMP deltas
 #include "device_hook.h"   // the auto mip bias's source, to check against a real frame
 #include "ui_surfaces.h"   // nativeTemporalRecommended: what Elite was told, for that check
-#include "ui_quality_math.h"
+#include "ui_quality_math.h"   // uiQualityRecommendedFromEyes, uiQualityWarmInput: the warm-up's output and input sizes
 #include "../common/native_render_settings.h"   // the published per-eye render size, for the NGX warm-up
 #include "../common/supersample_math.h"   // supersampleRegionFromBounds: one region rule at the door
 #include "../common/temporal_math.h"
@@ -1227,7 +1227,7 @@ constexpr float kHistoryC = 0.5f;   // the history fetch's cubic C (0.5 = Catmul
 enum class WarmState { Pending, Off, Done, Failed, Late };
 WarmState   g_warmState = WarmState::Pending;
 bool        g_trainedWanted = false;   // fix.temporal_aa = dlaa | dlss | fsr | fsr4 | xess (an external engine)
-bool        g_warmDlss = false;
+bool        g_warmDlss = false;        // fix.temporal_aa = dlss: set by temporalPassConfigure; warmTrainedOnce warms the HMD Quality input size, not DLAA's
 // Which external engine g_trainedWanted means, set alongside it
 // (temporalPassConfigure): Own when g_trainedWanted is false. warmTrainedOnce
 // reads this to choose dlaaWarm or fsr3Warm and to word its log correctly.
@@ -6095,7 +6095,7 @@ void warmTrainedOnce(ID3D11DeviceContext* ctx) {
         return;   // Pending: polled again next tick
     }
     uint32_t w = 0, h = 0;
-    temporalWarmSize(s.activeWidth, s.activeHeight, &w, &h);
+    uiQualityRecommendedFromEyes(s.activeWidth, s.activeHeight, &w, &h);
     ID3D11Device* chanDev = nullptr;
     unsigned long chanThread = 0;
     if (!nativeTemporalWarmTarget(&chanDev, &chanThread) || !chanDev) {                // G6
@@ -6156,13 +6156,7 @@ void warmTrainedOnce(ID3D11DeviceContext* ctx) {
     const bool amdEngine = g_temporalEngine == edvr::TemporalEngine::Amd;
     uint32_t inputW = w, inputH = h;
     float quality = 0.0f;
-    if (g_warmDlss && deviceHookHmdQuality(&quality)) {
-        const uint32_t rw = uiQualityInternalDim(w, quality), rh = uiQualityInternalDim(h, quality);
-        if (rw && rh && rw * 50 < w * 49 && rh * 50 < h * 49) {
-            inputW = rw;
-            inputH = rh;
-        }
-    }
+    if (g_warmDlss && deviceHookHmdQuality(&quality)) uiQualityWarmInput(w, h, quality, &inputW, &inputH);
     if (amdEngine) {
         Log::get().note(
             "temporal aa: warming AMD's FSR before the first submitted frame -- %ux%u in and "

@@ -549,7 +549,7 @@ HRESULT WINAPI treat(void* p,uint64_t seq,uint32_t eye,ID3D11Texture2D* source,c
     return (s->shift[eye][0]||s->shift[eye][1])?E_PENDING:S_FALSE;
   }
   unsigned outW=0,outH=0;
-  if(s->currentSettings.upscale&&w*50<s->recW*49&&h*50<s->recH*49){
+  if(s->currentSettings.upscale&&edvr::temporalUpscalesFrom(w,h,s->recW,s->recH)){
     outW=s->recW;outH=s->recH;
     // Under NVIDIA's served floor the output follows the input down rather
     // than the pass standing aside (floorOutput above; FSR's ranges differ).
