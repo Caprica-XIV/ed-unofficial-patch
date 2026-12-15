@@ -10,7 +10,7 @@ def load(p):
 def rd(x,rva,n):
     d,s=x
     for va,vs,rp,rs in s:
-        if va<=rva<va+max(vs,rs): 
+        if va<=rva<va+max(vs,rs):
             off=rva-va
             if off>=rs: return b'\0'*n
             return d[rp+off:rp+off+n]

@@ -1,5 +1,5 @@
 SPECIAL-EDIT src/installer/probe.cpp: 1 match(es), expected 1: acfbf3b2e497bb93390756db -> ab682e9ac14c595729e260b7
-retarget log: 2026-12-15 05:38:54  mode=apply  files scanned=1787  map=3451 extra=0
+retarget log: 2026-12-15 05:41:09  mode=apply  files scanned=1787  map=3451 extra=0
 == src/common/desktop_window_math.h: 2 replacement(s), 0 review, 0 hash-like skipped, 0 array-like changed lines
   L363 [0x-rva] 0x28E9920 -> 0x28EA380 | // RVA 0x28E9920). Elite shows the LEFT eye only and reads no field of view. Its layout mode is picked by whether the headset was served a hidden-area
   L364 [0x-rva] 0x28BA540 -> 0x28BAFA0 | // RVA 0x28BA540): none is mode 7, the shape around the texture's centre (0.5, 0.5), the same as `center`; a mesh is mode 9, zoomed 1.32 times (the fl
@@ -66,7 +66,7 @@ retarget log: 2026-12-15 05:38:54  mode=apply  files scanned=1787  map=3451 extr
   L42 [0x-rva] 0x10098F0 -> 0x1009B90 | constexpr uintptr_t kFindJointRva = 0x10098F0;
   L227 [0x-rva] 0x3E62180 -> 0x3E62480 | // visibility job zeroes and ORs every frame and the submit job (the one that calls the dither fade, 0x3E62180, at 0x3DA4A5B) reads right after the fa
   L227 [0x-rva] 0x3DA4A5B -> 0x3DA4D5B | // visibility job zeroes and ORs every frame and the submit job (the one that calls the dither fade, 0x3E62180, at 0x3DA4A5B) reads right after the fa
-  L228 [0x-rva] 0x3DA4CFE -> 0x3DA4FFE | // an instance whose mask is zero is skipped (cmp qword ptr [r14],0 at 0x3DA4CFE). So a zero written after the fade returns removes the instance from 
+  L228 [0x-rva] 0x3DA4CFE -> 0x3DA4FFE | // an instance whose mask is zero is skipped (cmp qword ptr [r14],0 at 0x3DA4CFE). So a zero written after the fade returns removes the instance from
   L234 [0x-rva] 0x3E65FE0 -> 0x3E662E0 | constexpr uint32_t kOffPartClipMod = 0x610;        // F19: the entry's "pVertexClipAmount" modifier pointer (set by the item-apply function 0x3E65FE0)
   L288 [0x-rva] 0x19EC7F5 -> 0x19ED0F5 | constexpr uintptr_t kFindSite1Rva = 0x19EC7F5, kFindSite2Rva = 0x19EC879, kPovNameRva = 0x52ADB00;
   L288 [0x-rva] 0x19EC879 -> 0x19ED179 | constexpr uintptr_t kFindSite1Rva = 0x19EC7F5, kFindSite2Rva = 0x19EC879, kPovNameRva = 0x52ADB00;
@@ -124,7 +124,7 @@ retarget log: 2026-12-15 05:38:54  mode=apply  files scanned=1787  map=3451 extr
 == src/d3d11/cockpit_glass_probe_core.h: 0 replacement(s), 1 review, 0 hash-like skipped, 0 array-like changed lines
   REVIEW L49 [build number in a comment with no moved address on the line: kept (read or measured on 337337)] 337337 | constexpr RegSpan kCb1Spans[] = {{55, 2}, {61, 1}, {90, 1}, {226, 2}, {244, 1}, {247, 7}, {256, 1}, {260, 1}, {274, 5}, {289, 37}};   // build 337337 (rows >= 222 one low
 == src/d3d11/concourse_camera_test.cpp: 27 replacement(s), 2 review, 0 hash-like skipped, 0 array-like changed lines
-  L101 [0x-rva] 0x28B9EB0 -> 0x28BA910 | //   0x28B9EB0 (H, pose record*, camera*): the single flat producer of the main camera. Integer arguments only (READ in the disassembly, and it reads 
+  L101 [0x-rva] 0x28B9EB0 -> 0x28BA910 | //   0x28B9EB0 (H, pose record*, camera*): the single flat producer of the main camera. Integer arguments only (READ in the disassembly, and it reads
   L102 [0x-rva] 0x2862E50 -> 0x28638B0 | //            caller, 0x2862E50, call at 0x2862F14, return 0x2862F19. THE WRITE POINT, after it returns: the camera is a stack local of 0x2862E50, whi
   L102 [0x-rva] 0x2862F14 -> 0x2863974 | //            caller, 0x2862E50, call at 0x2862F14, return 0x2862F19. THE WRITE POINT, after it returns: the camera is a stack local of 0x2862E50, whi
   L102 [0x-rva] 0x2862F19 -> 0x2863979 | //            caller, 0x2862E50, call at 0x2862F14, return 0x2862F19. THE WRITE POINT, after it returns: the camera is a stack local of 0x2862E50, whi
@@ -137,11 +137,11 @@ retarget log: 2026-12-15 05:38:54  mode=apply  files scanned=1787  map=3451 extr
   L111 [0x-rva] 0x1EC0A0 -> 0x1EC0E0 | constexpr uint32_t kCtDropFlags = (1u << 24) | (1u << 18) | (1u << 17) | (1u << 15), kCtBit16 = 1u << 16;   // 0x1092FA0, 0x10000: RenderView+0x18 bit
   L141 [0x-rva] 0x1EC0A0 -> 0x1EC0E0 | // 0x1EC0A0 after the forward: which entry is view 0 and what its slot holds. Read only.
   L189 [0x-rva] 0x28B9EB0 -> 0x28BA910 | // 0x28B9EB0 after it returns: the read, and in the window the write. The camera is read in log only too: the RenderView's camera against it says, wit
-  L190 [decimal-identity] 337337 -> 337574 | // The value every main camera's near plane comes from: a float in .data holding 0.025, read at 15 places and written by none (a rip-relative scan of 
-  L190 [0x-rva] 0x28C0710 -> 0x28C1170 | // The value every main camera's near plane comes from: a float in .data holding 0.025, read at 15 places and written by none (a rip-relative scan of 
-  L191 [0x-rva] 0x28C0AF4 -> 0x28C1554 | // the four view owners' cameras right after the views take their slots (0x28C0AF4 and on, camera object +0x254, dirty bits 0xD), which is why Flight 
+  L190 [decimal-identity] 337337 -> 337574 | // The value every main camera's near plane comes from: a float in .data holding 0.025, read at 15 places and written by none (a rip-relative scan of
+  L190 [0x-rva] 0x28C0710 -> 0x28C1170 | // The value every main camera's near plane comes from: a float in .data holding 0.025, read at 15 places and written by none (a rip-relative scan of
+  L191 [0x-rva] 0x28C0AF4 -> 0x28C1554 | // the four view owners' cameras right after the views take their slots (0x28C0AF4 and on, camera object +0x254, dirty bits 0xD), which is why Flight
   L193 [0x-rva] 0x5F4AE28u -> 0x5F4AE34u | constexpr uintptr_t kCtNearValueRva=0x5F4AE28u;
-  L261 [0x-rva] 0x4F42B0 -> 0x4F4350 | if(fov>0.0f)*reinterpret_cast<float*>(cam+0x260u)=fov;   // the vertical field of view (READ, 0x4F42B0); the producer leaves the camera dirty, so the 
+  L261 [0x-rva] 0x4F42B0 -> 0x4F4350 | if(fov>0.0f)*reinterpret_cast<float*>(cam+0x260u)=fov;   // the vertical field of view (READ, 0x4F42B0); the producer leaves the camera dirty, so the
   L262 [0x-rva] 0x4F42B0 -> 0x4F4350 | // The near plane: this camera's own (+0x234, READ in 0x4F42B0) and the value the game stores over it (above). Whatever is nearer is clipped by the ha
   L338 [decimal-identity] 337337 -> 337574 | if(!gameBuildKnown()){*why="the game build is not 337337, the build these offsets were read on";return false;}
   L399 [0x-rva] 0x28B9EB0 -> 0x28BA910 | // The look and the bake move flat's camera only through the producer hook (producerObserved, 0x28B9EB0). Flight 55: after a switch from VR to flat th
@@ -660,9 +660,9 @@ retarget log: 2026-12-15 05:38:54  mode=apply  files scanned=1787  map=3451 extr
   L12 [bare-rva] 58DD34 -> 58DDD4 | //   58DD34..58B405 compare it (cmpeqps on the rows, ucomiss on the floats, cmp on the qwords); 58B567 jumps to the epilogue 58E737 when the global by
   L12 [bare-rva] 58E737 -> 58E7D7 | //   58DD34..58B405 compare it (cmpeqps on the rows, ucomiss on the floats, cmp on the qwords); 58B567 jumps to the epilogue 58E737 when the global by
   L13 [bare-rva] 58E6CB -> 58E76B | //   clear. Otherwise 58E6CB..58BED1 store the new key. The rows, near and far come from one of two places (58B373): the view block's own (a4+0x1B0..,
-  L15 [0x-rva] 0x4F42B0 -> 0x4F4350 | //   replaced by the floats at 0x5F38F84 and 0x5F38F88 and the rows recomputed by 0x4F42B0 (see kOverrideNearRva). Either way the rows are a function 
+  L15 [0x-rva] 0x4F42B0 -> 0x4F4350 | //   replaced by the floats at 0x5F38F84 and 0x5F38F88 and the rows recomputed by 0x4F42B0 (see kOverrideNearRva). Either way the rows are a function
   L17 [0x-rva] 0x495AE08 -> 0x495AF88 | //   The grid x and y are CEIL((float)width / (float)tile) and the same for the height (58B453..58B4E0, ceilf at 0x495AE08; gameCeilf transcribes it),
-  L19 [bare-rva] 58DF44 -> 58DFE4 | //   bytes, the 296,960 bytes the flight measured. The build's loops read ONE thing the key does not hold: the view block's own near plane, at 58DF44 
+  L19 [bare-rva] 58DF44 -> 58DFE4 | //   bytes, the 296,960 bytes the flight measured. The build's loops read ONE thing the key does not hold: the view block's own near plane, at 58DF44
   L21 [0x-rva] 0x5EC6F0 -> 0x5EC790 | //   loops, 0x5EC6F0 and 0x561BE0, make no call and read no writable global (capstone scan of both bodies), and the writable globals the whole functio
   L21 [0x-rva] 0x561BE0 -> 0x561C80 | //   loops, 0x5EC6F0 and 0x561BE0, make no call and read no writable global (capstone scan of both bodies), and the writable globals the whole functio
   L25 [bare-rva] 58E38F -> 58E42F | //   58E38F..58BE57 release the old four and 58BC70, 58BD0A, 58BD8E, 58BE11 create the new ones from the tables). So "the output" is a STATE of the co
@@ -896,7 +896,7 @@ retarget log: 2026-12-15 05:38:54  mode=apply  files scanned=1787  map=3451 extr
   L5243 [decimal-identity] 337337 -> 337574 | else if (!bytesMatch(base + f116::kSiblingPopRva, f116::kSiblingPopPin, sizeof(f116::kSiblingPopPin))) why = "the sibling's pop (+0x1ACFE10) is not bu
   L6141 [0x-rva] 0x47C7B30 -> 0x47C7F30 | // F154: the screen-space pick mesh owner's transform (the owner's vtable +0x10 at exe+0x47C7B30, rcx the owner, rdx the output block), VR only, insta
   L6199 [decimal-identity] 337337 -> 337574 | Log::get().note("panel lever (F154): lever hook %s at EliteDangerous64.exe+0x%llX (the screen-space pick mesh owner's vtable +0x10, build 337337, "
-  L6249 [decimal-identity] 337337 -> 337574 | Log::get().note("panel pointer (F111): hooks armed %zu of 4 (update +0x%llX, placement +0x%llX, ray hit +0x%llX, cursor window +0x%llX, build 337337, 
+  L6249 [decimal-identity] 337337 -> 337574 | Log::get().note("panel pointer (F111): hooks armed %zu of 4 (update +0x%llX, placement +0x%llX, ray hit +0x%llX, cursor window +0x%llX, build 337337,
   L6253 [0x-rva] 0x5693FC0 -> 0x5694220 | // F114b: the pick mesh owner's transform (vtable +0x10 of the owner's vtable at 0x5693FC0), behind its slot and prologue.
   L6266 [decimal-identity] 337337 -> 337574 | Log::get().note("panel pointer (F114b): owner transform hook %s at EliteDangerous64.exe+0x%llX (the pick mesh owner's vtable +0x10, build 337337, "
   L6508 [0x-rva] 0x2655310 -> 0x2655D70 | constexpr uintptr_t kLoadWaitRva = 0x2655310;   // the load pipeline's wait condition: vtable slot 3 of +0x534D710; false = waiting on ReadyToAllocIDs
@@ -954,7 +954,7 @@ retarget log: 2026-12-15 05:38:54  mode=apply  files scanned=1787  map=3451 extr
   L11425 [0x-rva] 0x195AEC0 -> 0x195B820 | // through the game's own calls (the sequence of 0x195AEC0, under SEH) and work out the box's front-face point. Gated on native stereo on foot and
   L11492 [0x-rva] 0x195AEC0 -> 0x195B820 | // The model query, the sequence of 0x195AEC0 (pinned at install): the entity reference -> the entity -> its component table -> the model component ->
   L11572 [0x-rva] 0x1AE7E10 -> 0x1AE8710 | // F92c: the indicator owner's SetMarker. Its caller (0x1AE7E10's own return address, 0x68 above the stack at the call) says the type: 1000 the focuse
-  L11732 [decimal-identity] 337337 -> 337574 | refuse(std::string("the bytes of ") + pin.name + " at +0x" + [&] { char b[16]; std::snprintf(b, sizeof(b), "%X", pin.rva); return std::string(b); }() 
+  L11732 [decimal-identity] 337337 -> 337574 | refuse(std::string("the bytes of ") + pin.name + " at +0x" + [&] { char b[16]; std::snprintf(b, sizeof(b), "%X", pin.rva); return std::string(b); }()
   L11804 [0x-rva] 0x52BC358 -> 0x52BC458 | Log::get().note("prompt anchor (F87p): slots +0x48/+0x50/+0x60 hooked, bytes verified (%u pins; vtable EliteDangerous64.exe+0x52BC358 slots -> countin
   L11805 [0x-rva] 0x1AE806F -> 0x1AE896F | "+0x1AE806F, +0x1ADC71D, +0x1AE30B8 -> read-only stubs); nothing is written to the game's data", f87::kPinCount);
   L11805 [0x-rva] 0x1ADC71D -> 0x1ADD01D | "+0x1AE806F, +0x1ADC71D, +0x1AE30B8 -> read-only stubs); nothing is written to the game's data", f87::kPinCount);
@@ -962,7 +962,7 @@ retarget log: 2026-12-15 05:38:54  mode=apply  files scanned=1787  map=3451 extr
   L12255 [0x-rva] 0x4D33990 -> 0x4D33B70 | f85JobBegin(static_cast<uintptr_t>(a1));   // F85a: the 0x4D33990 calls made inside this job leave their record pointers
   L16523 [0x-rva] 0x3E2DE60 -> 0x3E2E160 | Log::get().note("native on foot body shift: installed at EliteDangerous64.exe+0x3E2DE60, stolen=%zu bytes, prologue %zu bytes verified (post-hook: "
   L16526 [0x-rva] 0x3E2DE60 -> 0x3E2E160 | Log::get().note("native on foot body shift: NOT installed at EliteDangerous64.exe+0x3E2DE60 -- %s. The body mode is off; the game was not touched.",
-  L16531 [0x-rva] 0x447B4A0 -> 0x447B780 | // The static RE (build 332841, the same code in 334925): the held weapon is most likely a MotionGraphModelComponent (MGMC). Its submit job 0x447B4A0 
+  L16531 [0x-rva] 0x447B4A0 -> 0x447B780 | // The static RE (build 332841, the same code in 334925): the held weapon is most likely a MotionGraphModelComponent (MGMC). Its submit job 0x447B4A0
   L16532 [0x-rva] 0x44455EA -> 0x44458CA | // through the thunk 0x44455EA; rcx = the MGMC) skips an object whose view mask [obj+0x380] is zero, else writes ONE 0x150-byte record at
   L16534 [0x-rva] 0x4D33990 -> 0x4D33B70 | // the job is not cumulative), and hands the record's pointer to 0x4D33990, which the renderer reads later (deferred, as the AMC's 0x3E2DE60).
   L16534 [0x-rva] 0x3E2DE60 -> 0x3E2E160 | // the job is not cumulative), and hands the record's pointer to 0x4D33990, which the renderer reads later (deferred, as the AMC's 0x3E2DE60).
@@ -1003,7 +1003,7 @@ retarget log: 2026-12-15 05:38:54  mode=apply  files scanned=1787  map=3451 extr
   L26567 [0x-rva] 0x1944170 -> 0x1944AD0 | // 0x1944170 (HumanoidWeaponAiming's per-frame ADS bend; the detour reads the eye's aim dir, calls the game, then reads what the bend used: the eye ma
   L26569 [0x-rva] 0x19433F0 -> 0x1943D50 | // with the same arguments the bend makes) and the aim 0x19433F0 (the eye's aim dir at the shot, and the shot's world dir after it). Both only forward
   L26746 [0x-rva] 0x31D8EB0 -> 0x31DA5D0 | // S = [act+0x68]->vt+0x38(out, 0x31D8EB0(act+0x198, tmp)), the bend's own sequence; 16-byte aligned as the game's stack slots are
-  L27258 [0x-rva] 0x1AEFF40 -> 0x1AF0840 | Log::get().note("native on foot readout anchor (F141): raw floats, part %u (line %u of at most %u), item %s: U = %s (the weapon UI getter's 16 floats 
+  L27258 [0x-rva] 0x1AEFF40 -> 0x1AF0840 | Log::get().note("native on foot readout anchor (F141): raw floats, part %u (line %u of at most %u), item %s: U = %s (the weapon UI getter's 16 floats
   L27383 [0x-rva] 0x1A4C150 -> 0x1A4CA50 | const F9ProbeSpec spec{"native-on-foot-hud-layout", 0x1A4C150, kLayoutPrologue, 32, 5, reinterpret_cast<void*>(&layoutHooked),
   L27389 [0x-rva] 0x1A4C150 -> 0x1A4CA50 | Log::get().note("native on foot hud layout: hook installed at EliteDangerous64.exe+0x1A4C150, stolen=%zu bytes, prologue 32 bytes verified "
   L28713 [0x-rva] 0x52B51D0 -> 0x52B52D0 | // HumanoidModelManager::SetMode (vtable slot 0x30 of the manager at EliteDangerous64.exe+0x52B51D0, build 334925) sets the model mode: 0 =
@@ -1061,7 +1061,7 @@ retarget log: 2026-12-15 05:38:54  mode=apply  files scanned=1787  map=3451 extr
   L761 [0x-rva] 0x1009EB0 -> 0x100A150 | // The rest model matrix of joint idx: its rest local times every ancestor's (the uncached path 0x1009EB0 computes). False on a bad index or a cycle.
   REVIEW L7 [build number in a comment with no moved address on the line: kept (read or measured on 337337)] 337337 | // THE SETTER. EliteDangerous64.exe build 337337 (retargeted from 334925, and from 332841 before it; the build the avatar hooks pin; PE stamp and image size are avh::kExp
 == src/d3d11/native_on_foot_f109.h: 3 replacement(s), 0 review, 0 hash-like skipped, 0 array-like changed lines
-  L5 [0x-rva] 0x19D5390 -> 0x19D5C90 | // The game's look, as read in build 334925: the look update (PlayerHumanoidControlActivity, 0x19D5390) reads four actions, the right stick's yaw and 
+  L5 [0x-rva] 0x19D5390 -> 0x19D5C90 | // The game's look, as read in build 334925: the look update (PlayerHumanoidControlActivity, 0x19D5390) reads four actions, the right stick's yaw and
   L6 [0x-rva] 0x1ADD130 -> 0x1ADDA30 | // (act+0x180, +0x188) and the mouse's (act+0x190, +0x198), each a float at +0x18, and hands them to an input sink; the processor (0x1ADD130) sums, pe
   L10 [0x-rva] 0x193A560 -> 0x193AEC0 | // takes the whole delta in that call (0x193A560). EDVR's head aim writes its input into the mouse's actions for one update call (F62b), so
 == src/d3d11/native_on_foot_f111.h: 8 replacement(s), 1 review, 0 hash-like skipped, 0 array-like changed lines
@@ -1084,8 +1084,8 @@ retarget log: 2026-12-15 05:38:54  mode=apply  files scanned=1787  map=3451 extr
   REVIEW L26 [build number in a comment with no moved address on the line: kept (read or measured on 337337)] 337337 | // ---- the build's addresses (337337) ----
 == src/d3d11/native_on_foot_f116.h: 11 replacement(s), 0 review, 0 hash-like skipped, 0 array-like changed lines
   L11 [0x-rva] 0x1A52EB0 -> 0x1A537B0 | // screen covers more than kHideOver of an eye's render pixels (the larger of the two eyes) for kHideFrames frames in a row, the HRC submit hook (+0x1
-  L18 [0x-rva] 0x1ACDFB0 -> 0x1ACE8B0 | // [HRC+0x1D0]: its slot +0x80 (+0x1ACDFB0) is "visible (slot +0x78) AND the hide counter [controller+0x380] is zero AND not an HMD (modes 3 and 4)". 
-  L20 [0x-rva] 0x1A52EE8 -> 0x1A537E8 | // EDVR's creation patch (+0x1A52EE8, 0x80 -> 0x78) asks slot +0x78 alone, so it drops the counter with the HMD test. Whether the game pushes it at a 
+  L18 [0x-rva] 0x1ACDFB0 -> 0x1ACE8B0 | // [HRC+0x1D0]: its slot +0x80 (+0x1ACDFB0) is "visible (slot +0x78) AND the hide counter [controller+0x380] is zero AND not an HMD (modes 3 and 4)".
+  L20 [0x-rva] 0x1A52EE8 -> 0x1A537E8 | // EDVR's creation patch (+0x1A52EE8, 0x80 -> 0x78) asks slot +0x78 alone, so it drops the counter with the HMD test. Whether the game pushes it at a
   L154 [0x-rva] 0x52BEC88 -> 0x52BED88 | constexpr uintptr_t kVtableRva = 0x52BEC88;
   L156 [0x-rva] 0x1ACF940 -> 0x1AD0240 | constexpr uintptr_t kPopRva = 0x1ACF940, kPushRva = 0x1A87BB0, kSiblingPopRva = 0x1ACFE10, kSiblingPushRva = 0x1A87DD0, kVisibleRva = 0x1ACE030,
   L156 [0x-rva] 0x1A87BB0 -> 0x1A884B0 | constexpr uintptr_t kPopRva = 0x1ACF940, kPushRva = 0x1A87BB0, kSiblingPopRva = 0x1ACFE10, kSiblingPushRva = 0x1A87DD0, kVisibleRva = 0x1ACE030,
@@ -1107,8 +1107,8 @@ retarget log: 2026-12-15 05:38:54  mode=apply  files scanned=1787  map=3451 extr
   L8 [0x-rva] 0x31D8000 -> 0x31D9720 | // the ADS fraction w = [act+0xC8]->vt+0x100() reaches 1.0 and the sight handle at act+0x198 is valid (0x31D8000), it takes the sight point
   L9 [0x-rva] 0x31D8EB0 -> 0x31DA5D0 | // S = [act+0x68]->vt+0x38(out, 0x31D8EB0(act+0x198, tmp)) in the world and sets the eye's aim dir (eye+0x300, in the eye's own axes) to normalize(S -
   L11 [0x-rva] 0x1944170 -> 0x1944AD0 | // reaches 1, (b) the handle is invalid, (c) 0x1944170 is not called for the local player, (d) another writer of the aim dir before the shot, (e) E is
-  L12 [0x-rva] 0x1944170 -> 0x1944AD0 | // A hook on 0x1944170 reads after the game's own call (and the aim dir before it); an entry hook on the aim 0x19433F0 reads the aim dir at the shot. 
-  L12 [0x-rva] 0x19433F0 -> 0x1943D50 | // A hook on 0x1944170 reads after the game's own call (and the aim dir before it); an entry hook on the aim 0x19433F0 reads the aim dir at the shot. 
+  L12 [0x-rva] 0x1944170 -> 0x1944AD0 | // A hook on 0x1944170 reads after the game's own call (and the aim dir before it); an entry hook on the aim 0x19433F0 reads the aim dir at the shot.
+  L12 [0x-rva] 0x19433F0 -> 0x1943D50 | // A hook on 0x1944170 reads after the game's own call (and the aim dir before it); an entry hook on the aim 0x19433F0 reads the aim dir at the shot.
   L15 [0x-rva] 0x1AEFF40 -> 0x1AF0840 | // The readout's anchor. The 16 floats EDVR's weapon UI getter observation already reads at 0x1AEFF40 are a locator's world matrix U. Per part key, ov
   L34 [0x-rva] 0x1944170 -> 0x1944AD0 | constexpr uintptr_t kBendRva = 0x1944170;
   L39 [0x-rva] 0x19433F0 -> 0x1943D50 | constexpr uintptr_t kAimRva = 0x19433F0;
@@ -1121,16 +1121,16 @@ retarget log: 2026-12-15 05:38:54  mode=apply  files scanned=1787  map=3451 extr
   REVIEW L31 [build number in a comment with no moved address on the line: kept (read or measured on 337337)] 337337 | // ---- build 337337 (read on 334925 with capstone 2026-10-27, retargeted 2026-12-09) ----------------------------------------------------------------------------
 == src/d3d11/native_on_foot_f154.h: 8 replacement(s), 1 review, 0 hash-like skipped, 0 array-like changed lines
   L5 [0x-rva] 0x47C7B30 -> 0x47C7F30 | // (analysis\decomp\verify_20261028_onfoot_panel_pick_frame.txt) puts the cause in the screen-space owner's transform function (exe+0x47C7B30, the pic
-  L6 [0x-rva] 0x45B4460 -> 0x45B4740 | // vtable +0x10): after it puts the owner's world transform S into the pick camera C2's frame (the same out block as the upright owner exe+0x45B4460, 
+  L6 [0x-rva] 0x45B4460 -> 0x45B4740 | // vtable +0x10): after it puts the owner's world transform S into the pick camera C2's frame (the same out block as the upright owner exe+0x45B4460,
   L14 [0x-rva] 0x47C7B30 -> 0x47C7F30 | // F155 ships it. A placement on a screen-space panel (the owner's vtable +0x10 is exe+0x47C7B30, its list is not empty, the first entry's flag is set
-  L35 [0x-rva] 0x47C7B30 -> 0x47C7F30 | // The hooked function is the screen-space pick mesh owner's transform (exe+0x47C7B30): mov r11,rsp; mov [r11+0x18],rbx; push rdi; sub rsp,0x140; ... 
-  L36 [0x-rva] 0x56C1DA0 -> 0x56C2010 | // owner's vtable (exe+0x56C1DA0) +0x10. The first two instructions are 3 + 4 bytes: whole instructions covering the 5-byte patch. The hook's install 
+  L35 [0x-rva] 0x47C7B30 -> 0x47C7F30 | // The hooked function is the screen-space pick mesh owner's transform (exe+0x47C7B30): mov r11,rsp; mov [r11+0x18],rbx; push rdi; sub rsp,0x140; ...
+  L36 [0x-rva] 0x56C1DA0 -> 0x56C2010 | // owner's vtable (exe+0x56C1DA0) +0x10. The first two instructions are 3 + 4 bytes: whole instructions covering the 5-byte patch. The hook's install
   L38 [0x-rva] 0x47C7B30 -> 0x47C7F30 | constexpr uintptr_t kOwnerRva = 0x47C7B30, kOwnerSlotRva = 0x56C1DB0;
   L38 [0x-rva] 0x56C1DB0 -> 0x56C2020 | constexpr uintptr_t kOwnerRva = 0x47C7B30, kOwnerSlotRva = 0x56C1DB0;
   L42 [0x-rva] 0x47C7B30 -> 0x47C7F30 | constexpr uint32_t kOffOwnerArray = 0x1B8;           // owner +0x1B8: an array of pointers; [array] is the first entry S (rdx in 0x47C7B30)
   REVIEW L34 [build number in a comment with no moved address on the line: kept (read or measured on 337337)] 337337 | // ---- the build's addresses (337337) ----
 == src/d3d11/native_on_foot_f212.h: 7 replacement(s), 1 review, 0 hash-like skipped, 0 array-like changed lines
-  L8 [0x-rva] 0x1A18480 -> 0x1A18D80 | // WHAT TURNS IT (analysis\decomp\verify_20261103_npc_conversation_look.txt, build 334925). The look component comp (constructor 0x1A18480) keeps two 
+  L8 [0x-rva] 0x1A18480 -> 0x1A18D80 | // WHAT TURNS IT (analysis\decomp\verify_20261103_npc_conversation_look.txt, build 334925). The look component comp (constructor 0x1A18480) keeps two
   L9 [0x-rva] 0x1ADD130 -> 0x1ADDA30 | // (yaw at comp+0x770, pitch at comp+0x78C; velocity +0x10, current +0x14, target +0x18 within each). The look processor 0x1ADD130 adds dt * the sprin
   L10 [0x-rva] 0x52B7B18 -> 0x52B7C18 | // look delta like a mouse turn. The only writer of the two targets is slot +0xE8 of the component's facade interface (comp+0x58, vtable 0x52B7B18): t
   L10 [0x-rva] 0x1ACC590 -> 0x1ACCE90 | // look delta like a mouse turn. The only writer of the two targets is slot +0xE8 of the component's facade interface (comp+0x58, vtable 0x52B7B18): t
@@ -1276,14 +1276,14 @@ retarget log: 2026-12-15 05:38:54  mode=apply  files scanned=1787  map=3451 extr
   L21 [0x-rva] 0x128CDE0 -> 0x128D0E0 | constexpr uint32_t kManagerRva=0x1098880,kHmdRva=0x109F0E0,kPreviewRva=0x128CDE0,kFinalizerRva=0x109B920,kEyeRva=0x2884DA0;
   L21 [0x-rva] 0x109B920 -> 0x109BBE0 | constexpr uint32_t kManagerRva=0x1098880,kHmdRva=0x109F0E0,kPreviewRva=0x128CDE0,kFinalizerRva=0x109B920,kEyeRva=0x2884DA0;
   L21 [0x-rva] 0x2884DA0 -> 0x2885800 | constexpr uint32_t kManagerRva=0x1098880,kHmdRva=0x109F0E0,kPreviewRva=0x128CDE0,kFinalizerRva=0x109B920,kEyeRva=0x2884DA0;
-  L120 [0x-rva] 0x2884DA0 -> 0x2885800 | // probe idle (the default) eyeApply reads one atomic and goes on as before. While the probe is armed, a window of frames each lets the FIRST call of 
+  L120 [0x-rva] 0x2884DA0 -> 0x2885800 | // probe idle (the default) eyeApply reads one atomic and goes on as before. While the probe is armed, a window of frames each lets the FIRST call of
   L124 [0x-rva] 0x288AAB0 -> 0x288B510 | // first call carried the head pose (rows rotated, the translation a few metres) at an address on 0x288AAB0's stack, which is its working copy of W+0x
   L189 [0x-rva] 0x2884DA0 -> 0x2885800 | // TEMPORARY (the concourse cull's VR bake, docs\concourse-cull-2026-11-05.md "Flight 51 results"): a third client of the eye stub. The stub's pose is
   L191 [0x-rva] 0x288AAB0 -> 0x288B510 | // and every call of a window that carries Elite's base is written with it: a call at a stack address (0x288AAB0's copy of W+0x3330) whose pose is not
   L364 [decimal-identity] 337337 -> 337574 | Log::get().note("native preview camera: unavailable; CameraState/task layout is verified only on build 337337 (%s)",gameBuildText());
   REVIEW L14 [build number in a comment with no moved address on the line: kept (read or measured on 337337)] 337337 | // Build337337: the manager's synchronous priority-group dispatch joins camera
 == src/d3d11/native_preview_camera.h: 1 replacement(s), 0 review, 0 hash-like skipped, 0 array-like changed lines
-  L10 [0x-rva] 0x2884DA0 -> 0x2885800 | // TEMPORARY (the concourse cull's VR proving build, hotkey.concourse_vr_camera_probe; docs\concourse-cull-2026-11-05.md): a second client of the eye 
+  L10 [0x-rva] 0x2884DA0 -> 0x2885800 | // TEMPORARY (the concourse cull's VR proving build, hotkey.concourse_vr_camera_probe; docs\concourse-cull-2026-11-05.md): a second client of the eye
 == src/d3d11/native_preview_camera_core.h: 11 replacement(s), 0 review, 0 hash-like skipped, 0 array-like changed lines
   L40 [0x-rva] 0x5239630 -> 0x52396F0 | constexpr uint32_t kRvas[AddressCount]={0x5239630,0x5239638,0x5239930,0x5239FD8,
   L40 [0x-rva] 0x5239638 -> 0x52396F8 | constexpr uint32_t kRvas[AddressCount]={0x5239630,0x5239638,0x5239930,0x5239FD8,
@@ -1380,7 +1380,7 @@ retarget log: 2026-12-15 05:38:54  mode=apply  files scanned=1787  map=3451 extr
   L3823 [decimal-identity] 337337 -> 337574 | Log::get().note("concourse camera test: %s: the camera hooks are installed (build 337337, TEMPORARY; the first status line says which)", wher);
   L3836 [0x-rva] 0x1EC0A0 -> 0x1EC0E0 | static const char* const kNames[ConcourseCameraTestSnap::kCalls] = {"0x1EC0A0", "0x28B9EB0"};
   L3836 [0x-rva] 0x28B9EB0 -> 0x28BA910 | static const char* const kNames[ConcourseCameraTestSnap::kCalls] = {"0x1EC0A0", "0x28B9EB0"};
-  L5225 [0x-rva] 0x5F4AE28 -> 0x5F4AE34 | Log::get().note("concourse bake: vr near: the value at 0x5F4AE28 %s%s", g_vr.nearOk ? "is resolved: the bake's frames take the bake's near" : "is NOT 
+  L5225 [0x-rva] 0x5F4AE28 -> 0x5F4AE34 | Log::get().note("concourse bake: vr near: the value at 0x5F4AE28 %s%s", g_vr.nearOk ? "is resolved: the bake's frames take the bake's near" : "is NOT
   L5712 [0x-rva] 0x28B9EB0 -> 0x28BA910 | // Flat without the camera's producer hook (0x28B9EB0), which is the only way the look and the bake move flat's camera: no bake is armed or begun, and
   L5722 [0x-rva] 0x28B9EB0 -> 0x28BA910 | Log::get().note("concourse bake: flat: no bake: the camera's producer hook (0x28B9EB0) is not installed in this session (the camera test's install lin
 == src/d3d11/optimized_station_core.h: 6 replacement(s), 3 review, 0 hash-like skipped, 0 array-like changed lines
@@ -1428,9 +1428,9 @@ retarget log: 2026-12-15 05:38:54  mode=apply  files scanned=1787  map=3451 extr
 == src/d3d11/preview_headlook_core.h: 9 replacement(s), 1 review, 0 hash-like skipped, 1 array-like changed lines
   L5 [0x-rva] 0x523C910 -> 0x523C9D0 | // have the Location child's roster [preview, HeadlookCamera]. HeadlookCamera (interface vtable 0x523C910, object vtable 0x523C8A0 at entry-0x20) is H
   L5 [0x-rva] 0x523C8A0 -> 0x523C960 | // have the Location child's roster [preview, HeadlookCamera]. HeadlookCamera (interface vtable 0x523C910, object vtable 0x523C8A0 at entry-0x20) is H
-  L6 [0x-rva] 0x8C1900 -> 0x8C1A00 | // (primary +0x50, local +0xD0, back-pointer +0x120, enabled byte entry-4, weight 0x8C1900 and state 0x52A5C0 at interface +0x20/+0x28). Its producer 
-  L6 [0x-rva] 0x52A5C0 -> 0x52A660 | // (primary +0x50, local +0xD0, back-pointer +0x120, enabled byte entry-4, weight 0x8C1900 and state 0x52A5C0 at interface +0x20/+0x28). Its producer 
-  L6 [0x-rva] 0x109F5F0 -> 0x109F8B0 | // (primary +0x50, local +0xD0, back-pointer +0x120, enabled byte entry-4, weight 0x8C1900 and state 0x52A5C0 at interface +0x20/+0x28). Its producer 
+  L6 [0x-rva] 0x8C1900 -> 0x8C1A00 | // (primary +0x50, local +0xD0, back-pointer +0x120, enabled byte entry-4, weight 0x8C1900 and state 0x52A5C0 at interface +0x20/+0x28). Its producer
+  L6 [0x-rva] 0x52A5C0 -> 0x52A660 | // (primary +0x50, local +0xD0, back-pointer +0x120, enabled byte entry-4, weight 0x8C1900 and state 0x52A5C0 at interface +0x20/+0x28). Its producer
+  L6 [0x-rva] 0x109F5F0 -> 0x109F8B0 | // (primary +0x50, local +0xD0, back-pointer +0x120, enabled byte entry-4, weight 0x8C1900 and state 0x52A5C0 at interface +0x20/+0x28). Its producer
   L7 [0x-rva] 0x109F0E0 -> 0x109F3A0 | // object (HMDCamera's is 0x109F0E0). It sets primary = R x base + d from the look input (R at +0x250/+0x260/+0x270, d at +0x280), so with idle look p
   L19 [0x-rva] 0x109F5F0 -> 0x109F8B0 | constexpr uint32_t kProducerRva = 0x109F5F0, kIfaceRva = 0x523C910, kObjectRva = 0x523C8A0;
   L19 [0x-rva] 0x523C910 -> 0x523C9D0 | constexpr uint32_t kProducerRva = 0x109F5F0, kIfaceRva = 0x523C910, kObjectRva = 0x523C8A0;
@@ -1505,7 +1505,7 @@ retarget log: 2026-12-15 05:38:54  mode=apply  files scanned=1787  map=3451 extr
   L40 [0x-rva] 0x529A668 -> 0x529A758 | constexpr uintptr_t kSuitVtableRva = 0x5307920, kWeaponsVtableRva = 0x5307620, kKioskVtableRva = 0x529A668;
   L41 [0x-rva] 0x56CDB78 -> 0x56CDE78 | constexpr uintptr_t kLiveryVtableRva = 0x56CDB78, kWeaponLiveryVtableRva = 0x56CEF70;   // F228: HumanoidLiveryActivity and HumanoidWeaponLiveryActivi
   L41 [0x-rva] 0x56CEF70 -> 0x56CF270 | constexpr uintptr_t kLiveryVtableRva = 0x56CDB78, kWeaponLiveryVtableRva = 0x56CEF70;   // F228: HumanoidLiveryActivity and HumanoidWeaponLiveryActivi
-  L42 [0x-rva] 0x52FF3E0 -> 0x52FF4F0 | constexpr uintptr_t kOutfittingVtableRva = 0x52FF3E0;   // F234: HumanoidOutfittingInteraction, the loadout browser (Show, IsOpen, Close and the byte 
+  L42 [0x-rva] 0x52FF3E0 -> 0x52FF4F0 | constexpr uintptr_t kOutfittingVtableRva = 0x52FF3E0;   // F234: HumanoidOutfittingInteraction, the loadout browser (Show, IsOpen, Close and the byte
   REVIEW L11 [build number in a comment with no moved address on the line: kept (read or measured on 337337)] 337337 | // THE HOOKS (build 337337 only; the shared PE identity and the prologue bytes below gate each one; any mismatch stands that hook down with one line and patches nothing):
   REVIEW L38 [build number in a comment with no moved address on the line: kept (read or measured on 337337)] 337337 | // ---- build 337337's addresses and prologues ---------------------------------------------------------------------------------------------------------------------------
   ARRAY-LIKE-CHANGED L8 (check: a byte array must not be rewritten)
@@ -1535,9 +1535,9 @@ retarget log: 2026-12-15 05:38:54  mode=apply  files scanned=1787  map=3451 extr
   L7 [va-identifier] 144D04C00 -> 144D04DE0 | // PrevGpuTransformData every frame, FUN_144D04C00, RVA 0x4D04C00; the evidence is decompiled code and a parity
   L7 [0x-rva] 0x4D04C00 -> 0x4D04DE0 | // PrevGpuTransformData every frame, FUN_144D04C00, RVA 0x4D04C00; the evidence is decompiled code and a parity
 == src/d3d11/srv_radar_anchor.cpp: 22 replacement(s), 1 review, 0 hash-like skipped, 0 array-like changed lines
-  L30 [0x-rva] 0x38D3F30 -> 0x38D4090 | constexpr uintptr_t kSetterRva = 0x38D3F30;            // the schematic's placement setter: interface slot +0x28 (vtable 0x55C9500, entry 0x55C9528); 
-  L30 [0x-rva] 0x55C9500 -> 0x55C9760 | constexpr uintptr_t kSetterRva = 0x38D3F30;            // the schematic's placement setter: interface slot +0x28 (vtable 0x55C9500, entry 0x55C9528); 
-  L30 [0x-rva] 0x55C9528 -> 0x55C9788 | constexpr uintptr_t kSetterRva = 0x38D3F30;            // the schematic's placement setter: interface slot +0x28 (vtable 0x55C9500, entry 0x55C9528); 
+  L30 [0x-rva] 0x38D3F30 -> 0x38D4090 | constexpr uintptr_t kSetterRva = 0x38D3F30;            // the schematic's placement setter: interface slot +0x28 (vtable 0x55C9500, entry 0x55C9528);
+  L30 [0x-rva] 0x55C9500 -> 0x55C9760 | constexpr uintptr_t kSetterRva = 0x38D3F30;            // the schematic's placement setter: interface slot +0x28 (vtable 0x55C9500, entry 0x55C9528);
+  L30 [0x-rva] 0x55C9528 -> 0x55C9788 | constexpr uintptr_t kSetterRva = 0x38D3F30;            // the schematic's placement setter: interface slot +0x28 (vtable 0x55C9500, entry 0x55C9528);
   L31 [0x-rva] 0x55C93D0 -> 0x55C9630 | constexpr uintptr_t kObjectVtableRva = 0x55C93D0;      // *(obj + 0x00), written by its constructor 0x38BFCA0
   L31 [0x-rva] 0x38BFCA0 -> 0x38BFDC0 | constexpr uintptr_t kObjectVtableRva = 0x55C93D0;      // *(obj + 0x00), written by its constructor 0x38BFCA0
   L32 [0x-rva] 0x55C9500 -> 0x55C9760 | constexpr uintptr_t kInterfaceVtableRva = 0x55C9500;   // *(obj + 0x58), the interface the setter is called through
@@ -1559,7 +1559,7 @@ retarget log: 2026-12-15 05:38:54  mode=apply  files scanned=1787  map=3451 extr
   L565 [decimal-identity] 337337 -> 337574 | Log::get().note("srv turret radar camera: slot hook armed: EliteDangerous64.exe+0x%llX (the schematic slot's update, build 337337) at 0x%llX, stolen=%
   REVIEW L47 [build number in a comment with no moved address on the line: kept (read or measured on 337337)] 337337 | // `push rbp; push r14; push r15; lea rbp,[rsp-700h]; sub rsp,800h`, read from EliteDangerous64-337337.exe through its section table (334925's frame was 0x10 smaller). Bo
 == src/d3d11/srv_radar_anchor.h: 2 replacement(s), 0 review, 0 hash-like skipped, 0 array-like changed lines
-  L8 [0x-rva] 0x38D3F30 -> 0x38D4090 | //   * the placement setter, for on and reversed (0x38D3F30, interface slot +0x28 of the schematic's interface at obj+0x58; RCX = obj+0x58, RDX = the 
+  L8 [0x-rva] 0x38D3F30 -> 0x38D4090 | //   * the placement setter, for on and reversed (0x38D3F30, interface slot +0x28 of the schematic's interface at obj+0x58; RCX = obj+0x58, RDX = the
   L63 [0x-rva] 0x372CBC0 -> 0x372E360 | // schematic slot's update 0x372CBC0 (RCX = the slot, RDX = the camera it frames, gates, billboards and renders its picture from): for the radar's slo
 == src/d3d11/srv_turret.h: 3 replacement(s), 0 review, 0 hash-like skipped, 0 array-like changed lines
   L36 [0x-rva] 0x372CBC0 -> 0x372E360 | //   * camera (the default): a hook on the schematic slot's update (0x372CBC0) gives the radar's slots the scene camera moved back by the radar forwar
@@ -1568,7 +1568,7 @@ retarget log: 2026-12-15 05:38:54  mode=apply  files scanned=1787  map=3451 extr
 == src/d3d11/srv_turret_math.h: 4 replacement(s), 0 review, 0 hash-like skipped, 1 array-like changed lines
   L285 [0x-rva] 0x372CBC0 -> 0x372E360 | // copy of the camera moved BACK by D, the radar-forward key, along the turret's forward, at the slot update's entry (0x372CBC0 in build 334925;
   L367 [0x-rva] 0x372CBC0 -> 0x372E360 | // THE RADAR'S SLOTS (0x372CBC0's RCX). A slot is the radar's when one of the components registered at its index has its link (+0x388) on an object of
-  L368 [0x-rva] 0x55C9500 -> 0x55C9760 | // (0x55C9500): the slot's vtable; its index (+0x258) and manager (+0x280); the manager's per-index component lists (+0xB0, 0x20 bytes each, +0xA8 of 
+  L368 [0x-rva] 0x55C9500 -> 0x55C9760 | // (0x55C9500): the slot's vtable; its index (+0x258) and manager (+0x280); the manager's per-index component lists (+0xB0, 0x20 bytes each, +0xA8 of
   L410 [0x-rva] 0x38D3F30 -> 0x38D4090 | // The placement setter's rule (0x38D3F30 in build 334925; srv_radar_anchor.cpp). The game hands it P, a 4x4 of rows x, y, z and translation; P[12..14
   ARRAY-LIKE-CHANGED L368 (check: a byte array must not be rewritten)
 == src/d3d11/store_hook.cpp: 20 replacement(s), 2 review, 0 hash-like skipped, 0 array-like changed lines
@@ -1747,7 +1747,7 @@ retarget log: 2026-12-15 05:38:54  mode=apply  files scanned=1787  map=3451 extr
 == src/d3d11/vehicle_rig.cpp: 6 replacement(s), 3 review, 0 hash-like skipped, 0 array-like changed lines
   L40 [0x-rva] 0x10C15E0u -> 0x10C18A0u | constexpr uint32_t kSetTargetRva = 0x10C15E0u;
   L42 [0x-rva] 0x564DB90u -> 0x564DDF0u | constexpr uint32_t kRigVtableRva = 0x564DB90u;    // the concrete IKinematicRig vtable
-  L557 [decimal-identity] 337337 -> 337574 | Log::get().note("vehicle_rig: not installed: %s is not build 337337; the offsets this reads through are that build's, so it reads nothing and patches 
+  L557 [decimal-identity] 337337 -> 337574 | Log::get().note("vehicle_rig: not installed: %s is not build 337337; the offsets this reads through are that build's, so it reads nothing and patches
   L562 [0x-rva] 0x10C15E0 -> 0x10C18A0 | Log::get().note("vehicle_rig: not installed: SetTarget (0x10C15E0) did not resolve to exactly one site; nothing patched.");
   L566 [0x-rva] 0x564DB90 -> 0x564DDF0 | Log::get().note("vehicle_rig: not installed: the IKinematicRig token or vtable (0x5FCB3AC, 0x564DB90) was not found by signature; nothing patched.");
   L599 [0x-rva] 0x10C15E0 -> 0x10C18A0 | Log::get().note("vehicle_rig: installed: SetTarget (0x10C15E0, found by signature at 0x%llX) forwards first and returns the game's result unchanged; r
@@ -1771,10 +1771,10 @@ retarget log: 2026-12-15 05:38:54  mode=apply  files scanned=1787  map=3451 extr
   L13 [0x-va] 0x1404EB430 -> 0x1404EB4D0 | //   SetVertexBuffer (0x1404EB430; READ) compares ONLY the desired state -- [list+8*slot+0x60], [list+4*slot+0xE0], [list+4*slot+0x120] against the ar
   L14 [0x-va] 0x1404EB46F -> 0x1404EB50F | //   returns at 0x1404EB46F when they are equal. When they differ it writes the desired state and the applied cache together: applied buffer = [wrappe
   L17 [0x-va] 0x140523BB0 -> 0x140523C50 | //   FlushIA (0x140523BB0; READ), called before a draw with rcx = the pipeline state, r8 = list+0x60 (DESIRED), r9 = list+0x2A0 (so r9+0x168 = APPLIED
-  L19 [0x-va] 0x140523CDC -> 0x140523D7C | //   zeroes applied buffer, offset and stride for the slots from the new count up to the old (0x140523CDC..0x140523D00). It never touches the desired 
-  L19 [0x-va] 0x140523D00 -> 0x140523DA0 | //   zeroes applied buffer, offset and stride for the slots from the new count up to the old (0x140523CDC..0x140523D00). It never touches the desired 
+  L19 [0x-va] 0x140523CDC -> 0x140523D7C | //   zeroes applied buffer, offset and stride for the slots from the new count up to the old (0x140523CDC..0x140523D00). It never touches the desired
+  L19 [0x-va] 0x140523D00 -> 0x140523DA0 | //   zeroes applied buffer, offset and stride for the slots from the new count up to the old (0x140523CDC..0x140523D00). It never touches the desired
   L20 [0x-va] 0x140523D55 -> 0x140523DF5 | //   binds from the APPLIED arrays (the call at 0x140523D55 is IASetVertexBuffers with [r9+0x168], strides, offsets).
-  L41 [sha-abbrev] acfbf3b2...cbb18fd -> ab682e9a...26d229e | // ---- FlushIA in build 337337 (EliteDangerous64.exe, SHA-256 acfbf3b2...cbb18fd); other builds find it by signature (src\common\game_build.h, issue 
+  L41 [sha-abbrev] acfbf3b2...cbb18fd -> ab682e9a...26d229e | // ---- FlushIA in build 337337 (EliteDangerous64.exe, SHA-256 acfbf3b2...cbb18fd); other builds find it by signature (src\common\game_build.h, issue
   L42 [0x-rva] 0x523BB0u -> 0x523C50u | constexpr uintptr_t kFlushIaRva = 0x523BB0u;   // 0x140523BB0
   L42 [0x-va] 0x140523BB0 -> 0x140523C50 | constexpr uintptr_t kFlushIaRva = 0x523BB0u;   // 0x140523BB0
   L63 [0x-va] 0x140523C0B -> 0x140523CAB | constexpr size_t kPsoLayout = 0x188;         // pso -> the input-layout object ([rsi+0x188] at 0x140523C0B)
@@ -1800,15 +1800,15 @@ retarget log: 2026-12-15 05:38:54  mode=apply  files scanned=1787  map=3451 extr
   L225 [0x-rva] 0x523BB0 -> 0x523C50 | std::snprintf(line, sizeof(line), "vertex resync: NOT installed -- %s, and Frontier's input-assembler flush (0x523BB0 in build 337337) was not found b
   L225 [decimal-identity] 337337 -> 337574 | std::snprintf(line, sizeof(line), "vertex resync: NOT installed -- %s, and Frontier's input-assembler flush (0x523BB0 in build 337337) was not found b
   L228 [decimal-identity] 337337 -> 337574 | std::snprintf(line, sizeof(line), "vertex resync: NOT installed -- the %zu bytes at EliteDangerous64.exe+0x%llX are not build 337337's flush prologue.
-  L231 [decimal-identity] 337337 -> 337574 | std::snprintf(line, sizeof(line), "vertex resync: NOT installed -- %s: Frontier's input-assembler flush was found by signature at 0x%llX, but its %zu 
+  L231 [decimal-identity] 337337 -> 337574 | std::snprintf(line, sizeof(line), "vertex resync: NOT installed -- %s: Frontier's input-assembler flush was found by signature at 0x%llX, but its %zu
   L254 [decimal-identity] 337337 -> 337574 | std::snprintf(where, sizeof(where), "armed at EliteDangerous64.exe+0x%llX (Frontier's input-assembler flush, build 337337)", static_cast<unsigned long
   L256 [0x-rva] 0x523BB0 -> 0x523C50 | std::snprintf(where, sizeof(where), "armed: Frontier's input-assembler flush (0x523BB0 in build 337337) was found by signature on %s at 0x%llX", gameB
   L256 [decimal-identity] 337337 -> 337574 | std::snprintf(where, sizeof(where), "armed: Frontier's input-assembler flush (0x523BB0 in build 337337) was found by signature on %s at 0x%llX", gameB
   REVIEW L193 [build number in a comment with no moved address on the line: kept (read or measured on 337337)] 337337 | // Build 337337: kFlushIaRva itself. An unknown build (issue 124): where the signature resolver found FlushIA (src\common\game_build.h; 0 = not found).
 == src/d3d11/vertex_resync_hook.h: 2 replacement(s), 1 review, 0 hash-like skipped, 0 array-like changed lines
-  L2 [0x-rva] 0x523BB0 -> 0x523C50 | // The vertex-buffer resync: a CodeHook at the entry of Frontier's input-assembler flush (EliteDangerous64.exe+0x523BB0, build 337337) that makes the 
-  L2 [decimal-identity] 337337 -> 337574 | // The vertex-buffer resync: a CodeHook at the entry of Frontier's input-assembler flush (EliteDangerous64.exe+0x523BB0, build 337337) that makes the 
-  REVIEW L6 [build number in a comment with no moved address on the line: kept (read or measured on 337337)] 337337 | // Installed ONCE at startup in BOTH profiles (the cache bug is the game's, not VR's), and always on: there is no key. A build that is not 337337, a prologue that is not 
+  L2 [0x-rva] 0x523BB0 -> 0x523C50 | // The vertex-buffer resync: a CodeHook at the entry of Frontier's input-assembler flush (EliteDangerous64.exe+0x523BB0, build 337337) that makes the
+  L2 [decimal-identity] 337337 -> 337574 | // The vertex-buffer resync: a CodeHook at the entry of Frontier's input-assembler flush (EliteDangerous64.exe+0x523BB0, build 337337) that makes the
+  REVIEW L6 [build number in a comment with no moved address on the line: kept (read or measured on 337337)] 337337 | // Installed ONCE at startup in BOTH profiles (the cache bug is the game's, not VR's), and always on: there is no key. A build that is not 337337, a prologue that is not
 == src/d3d11/vr_camera_census_core.h: 1 replacement(s), 0 review, 0 hash-like skipped, 0 array-like changed lines
   L147 [va-identifier] 140599150 -> 1405991F0 | // Rows 270..273 of the scene constant buffer as the composer (FUN_140599150) writes them for this camera (B): the
 == src/d3d11/vr_occlusion_eye_core.h: 55 replacement(s), 7 review, 0 hash-like skipped, 0 array-like changed lines
@@ -2311,12 +2311,12 @@ retarget log: 2026-12-15 05:38:54  mode=apply  files scanned=1787  map=3451 extr
   L29965 [0x-rva] 0x597733 -> 0x5977D3 | "rows 270..273 equal the composed rows of: camera 0x241DF6D0BB0 (kind 5) caller +0x597733, +0x5977CB, +0x597901, 3 call(s) n=9/10/11, view 0x241DD00E0
   L29965 [0x-rva] 0x5977CB -> 0x59786B | "rows 270..273 equal the composed rows of: camera 0x241DF6D0BB0 (kind 5) caller +0x597733, +0x5977CB, +0x597901, 3 call(s) n=9/10/11, view 0x241DD00E0
   L29965 [0x-rva] 0x597901 -> 0x5979A1 | "rows 270..273 equal the composed rows of: camera 0x241DF6D0BB0 (kind 5) caller +0x597733, +0x5977CB, +0x597901, 3 call(s) n=9/10/11, view 0x241DD00E0
-  L29967 [0x-rva] 0x597733 -> 0x5977D3 | "the pass's chosen rows (bound block yes) equal the view axes (as they are) of: camera 0x241DF6D0BB0 (kind 5) caller +0x597733, +0x5977CB, +0x597901, 
-  L29967 [0x-rva] 0x5977CB -> 0x59786B | "the pass's chosen rows (bound block yes) equal the view axes (as they are) of: camera 0x241DF6D0BB0 (kind 5) caller +0x597733, +0x5977CB, +0x597901, 
-  L29967 [0x-rva] 0x597901 -> 0x5979A1 | "the pass's chosen rows (bound block yes) equal the view axes (as they are) of: camera 0x241DF6D0BB0 (kind 5) caller +0x597733, +0x5977CB, +0x597901, 
-  L29971 [0x-rva] 0x597733 -> 0x5977D3 | "the pass's chosen rows (bound block no) equal the view axes (transposed) of: camera 0x241DC2E2960 (kind 3) caller +0x597733, +0x5977CB, +0x597901, 5 
-  L29971 [0x-rva] 0x5977CB -> 0x59786B | "the pass's chosen rows (bound block no) equal the view axes (transposed) of: camera 0x241DC2E2960 (kind 3) caller +0x597733, +0x5977CB, +0x597901, 5 
-  L29971 [0x-rva] 0x597901 -> 0x5979A1 | "the pass's chosen rows (bound block no) equal the view axes (transposed) of: camera 0x241DC2E2960 (kind 3) caller +0x597733, +0x5977CB, +0x597901, 5 
+  L29967 [0x-rva] 0x597733 -> 0x5977D3 | "the pass's chosen rows (bound block yes) equal the view axes (as they are) of: camera 0x241DF6D0BB0 (kind 5) caller +0x597733, +0x5977CB, +0x597901,
+  L29967 [0x-rva] 0x5977CB -> 0x59786B | "the pass's chosen rows (bound block yes) equal the view axes (as they are) of: camera 0x241DF6D0BB0 (kind 5) caller +0x597733, +0x5977CB, +0x597901,
+  L29967 [0x-rva] 0x597901 -> 0x5979A1 | "the pass's chosen rows (bound block yes) equal the view axes (as they are) of: camera 0x241DF6D0BB0 (kind 5) caller +0x597733, +0x5977CB, +0x597901,
+  L29971 [0x-rva] 0x597733 -> 0x5977D3 | "the pass's chosen rows (bound block no) equal the view axes (transposed) of: camera 0x241DC2E2960 (kind 3) caller +0x597733, +0x5977CB, +0x597901, 5
+  L29971 [0x-rva] 0x5977CB -> 0x59786B | "the pass's chosen rows (bound block no) equal the view axes (transposed) of: camera 0x241DC2E2960 (kind 3) caller +0x597733, +0x5977CB, +0x597901, 5
+  L29971 [0x-rva] 0x597901 -> 0x5979A1 | "the pass's chosen rows (bound block no) equal the view axes (transposed) of: camera 0x241DC2E2960 (kind 3) caller +0x597733, +0x5977CB, +0x597901, 5
   REVIEW L18347 [build number in a comment with no moved address on the line: kept (read or measured on 337337)] 337337 | r"(?=\[AMC\+0x321\] \S+ \[AMC\+0x322\]|\[AMC\+0x329\] \S+ \[AMC\+0x32A\])"   # the flag bytes' pair of one build: 334925 or 337337, never mixed
   REVIEW L23768 [build number in a comment with no moved address on the line: kept (read or measured on 337337)] 337337 | # The 334925 builds wrote the flag bytes as [AMC+0x321] / [AMC+0x322] (337337: +0x329 / +0x32A); both read, a line naming one of each does not.
 == tools/elite_oculus.py: 59 replacement(s), 0 review, 0 hash-like skipped, 0 array-like changed lines
@@ -2718,7 +2718,7 @@ retarget log: 2026-12-15 05:38:54  mode=apply  files scanned=1787  map=3451 extr
   REVIEW L1784 [all-digit bare RVA (may be decimal): not replaced] 999999 | check(constrained.ok && restored.ok && nf::ikDot(constrained.reference, restored.reference) > 0.999999 &&
 == tools/native_frame_test/s1_checks.h: 0 replacement(s), 8 review, 0 hash-like skipped, 0 array-like changed lines
   REVIEW L526 [all-digit bare RVA (may be decimal): not replaced] 999999 | w.t.qualified = w.t.noS = w.t.notOptical = w.t.leftAim = w.t.idle = w.t.fovFromBare = w.t.jitterNone = w.t.jitterOther = 999999;
-  REVIEW L528 [all-digit bare RVA (may be decimal): not replaced] 999999 | w.d.applied = w.d.qualifying = w.d.dispatched = w.d.noop = w.d.noS = w.d.staleC = w.d.openSight = w.d.notOptical = w.d.leftAim = w.d.depthUnavailable = w.d.formatRefused 
+  REVIEW L528 [all-digit bare RVA (may be decimal): not replaced] 999999 | w.d.applied = w.d.qualifying = w.d.dispatched = w.d.noop = w.d.noS = w.d.staleC = w.d.openSight = w.d.notOptical = w.d.leftAim = w.d.depthUnavailable = w.d.formatRefused
   REVIEW L529 [all-digit bare RVA (may be decimal): not replaced] 999999 | for (uint32_t k = 0; k < sz::kLensGapBuckets; ++k) w.d.seqGap[k] = 999999;
   REVIEW L530 [all-digit bare RVA (may be decimal): not replaced] 999999 | for (uint32_t k = 0; k < sz::kMarkPaths; ++k) w.d.markPath[k] = 999999;
   REVIEW L531 [all-digit bare RVA (may be decimal): not replaced] 999999 | for (uint32_t k = 0; k < sz::kMarkComposites; ++k) w.d.markComposite[k] = 999999;
@@ -2828,7 +2828,7 @@ retarget log: 2026-12-15 05:38:54  mode=apply  files scanned=1787  map=3451 extr
   L111 [0x-rva] 0x43A8A72 -> 0x43A8D52 | check(int64_t(0x43A8A72)+directDisplacement==int64_t(0x43AF1A0),"exact direct rel32 independently resolves to 43AF1A0");
   L111 [0x-rva] 0x43AF1A0 -> 0x43AF480 | check(int64_t(0x43A8A72)+directDisplacement==int64_t(0x43AF1A0),"exact direct rel32 independently resolves to 43AF1A0");
   L111 [bare-rva] 43AF1A0 -> 43AF480 | check(int64_t(0x43A8A72)+directDisplacement==int64_t(0x43AF1A0),"exact direct rel32 independently resolves to 43AF1A0");
-  L113 [0x-rva] 0x43A8A60 -> 0x43A8D40 | check(!edvr::ObjectRecordWriterProbe::ownershipOpcodeWindowMatchesForTest(0x43A8A60,wrongTarget.data(),wrongTarget.size()),"stale direct rel32 target 
+  L113 [0x-rva] 0x43A8A60 -> 0x43A8D40 | check(!edvr::ObjectRecordWriterProbe::ownershipOpcodeWindowMatchesForTest(0x43A8A60,wrongTarget.data(),wrongTarget.size()),"stale direct rel32 target
   L116 [0x-rva] 0x43A8A60 -> 0x43A8D40 | check(!edvr::ObjectRecordWriterProbe::ownershipOpcodeWindowMatchesForTest(0x43A8A60,wrongVirtual.data(),wrongVirtual.size()),"wrong virtual slot is re
   L130 [0x-rva] 0x370D751 -> 0x370EEF1 | auto a=p.beginLookupRvaForTest(0x370D751,reinterpret_cast<uintptr_t>(stack.data()),dictionary,reinterpret_cast<uintptr_t>(keyBytes.data()),c);
   L132 [ident-rva] 370d751 -> 370eef1 | check(p.recordsForTest().back().writer=="direct_370d751"&&p.recordsForTest().back().record.data[7]==uint8_t(1+7*3),"direct writer captures caller-stac
@@ -2947,10 +2947,10 @@ retarget log: 2026-12-15 05:38:54  mode=apply  files scanned=1787  map=3451 extr
   L378 [0x-identity] 0x6B18149Du -> 0x6B1F1CCFu | found(hook.find("constexpr uintptr_t kInterfaceVtableRva = 0x55C9500;")) && found(hook.find("constexpr uint32_t kStamp = 0x6B18149Du, kImageSize = 0x6
   L463 [0x-rva] 0x372CBC0 -> 0x372E360 | const bool pinned = found(hook.find("constexpr uintptr_t kSlotRva = 0x372CBC0;")) && found(hook.find("constexpr uintptr_t kSlotVtableRva = 0x55B17F8;"
   L463 [0x-rva] 0x55B17F8 -> 0x55B1A88 | const bool pinned = found(hook.find("constexpr uintptr_t kSlotRva = 0x372CBC0;")) && found(hook.find("constexpr uintptr_t kSlotVtableRva = 0x55B17F8;"
-  L704 [decimal-identity] 337337 -> 337574 | check(wiredSlotCamera(module, anchorHook, mathText), "camera mode: a zero setter offset and no yield, the slot hook pinned to build 337337 and quiet, 
+  L704 [decimal-identity] 337337 -> 337574 | check(wiredSlotCamera(module, anchorHook, mathText), "camera mode: a zero setter offset and no yield, the slot hook pinned to build 337337 and quiet,
   L711 [0x-rva] 0x372CBC0 -> 0x372E360 | check(!wiredSlotCamera(module, replaced(anchorHook, "constexpr uintptr_t kSlotRva = 0x372CBC0;", "constexpr uintptr_t kSlotRva = 0x372CBD0;"), mathTex
   L711 [0x-rva] 0x372CBD0 -> 0x372E370 | check(!wiredSlotCamera(module, replaced(anchorHook, "constexpr uintptr_t kSlotRva = 0x372CBC0;", "constexpr uintptr_t kSlotRva = 0x372CBD0;"), mathTex
-  REVIEW L349 [build number in a comment with no moved address on the line: kept (read or measured on 337337)] 337337 | // reversed and the placement holding our offset; the shutdown shuts the gates. The setter hook: build 337337's identity, its prologue and the vtables; its callback ADDS 
+  REVIEW L349 [build number in a comment with no moved address on the line: kept (read or measured on 337337)] 337337 | // reversed and the placement holding our offset; the shutdown shuts the gates. The setter hook: build 337337's identity, its prologue and the vtables; its callback ADDS
   REVIEW L451 [build number in a comment with no moved address on the line: kept (read or measured on 337337)] 337337 | // on and reversed); the slot hook is pinned to build 337337 (the stamp and size, the RVA, the slot vtable, the 21 prologue bytes) and records only (no logging, no alloca
 == tools/stellar_motion_test/opacity_replay.h: 0 replacement(s), 2 review, 0 hash-like skipped, 0 array-like changed lines
   REVIEW L11 [build number in a comment with no moved address on the line: kept (read or measured on 337337)] 337337 | // b1 at the build 337337 rows (the original declares 293 and reads row 290; 294 and 291 on 334925): a 337337 ring pixel shader.
@@ -2964,10 +2964,10 @@ retarget log: 2026-12-15 05:38:54  mode=apply  files scanned=1787  map=3451 extr
 == tools/terrain_checkerboard_test/terrain_checkerboard_test.cpp: 0 replacement(s), 1 review, 0 hash-like skipped, 0 array-like changed lines
   REVIEW L1019 [build number in a comment with no moved address on the line: kept (read or measured on 337337)] 337337 | // The files as the game writes them, with BloomQuality (the real stock values: Low 0, Mid 1, High 2, Ultra 3, every VR preset 0; read from build 337337's OptionDefaults)
 == tools/terrain_cover_fixture.log: 4 replacement(s), 0 review, 0 hash-like skipped, 0 array-like changed lines
-  L1 [0x-rva] 0x44CC3A0 -> 0x44CC680 | [10:00:02.000] terrain cull cover: hook live at exe+0x44CC3A0 (PE stamp 1796740253 and image size 105758720 are build 337337's; the callee's head and 
-  L1 [decimal-identity] 1796740253 -> 1797201103 | [10:00:02.000] terrain cull cover: hook live at exe+0x44CC3A0 (PE stamp 1796740253 and image size 105758720 are build 337337's; the callee's head and 
-  L1 [decimal-identity] 337337 -> 337574 | [10:00:02.000] terrain cull cover: hook live at exe+0x44CC3A0 (PE stamp 1796740253 and image size 105758720 are build 337337's; the callee's head and 
-  L1 [0x-rva] 0x44E3B7D -> 0x44E3E5D | [10:00:02.000] terrain cull cover: hook live at exe+0x44CC3A0 (PE stamp 1796740253 and image size 105758720 are build 337337's; the callee's head and 
+  L1 [0x-rva] 0x44CC3A0 -> 0x44CC680 | [10:00:02.000] terrain cull cover: hook live at exe+0x44CC3A0 (PE stamp 1796740253 and image size 105758720 are build 337337's; the callee's head and
+  L1 [decimal-identity] 1796740253 -> 1797201103 | [10:00:02.000] terrain cull cover: hook live at exe+0x44CC3A0 (PE stamp 1796740253 and image size 105758720 are build 337337's; the callee's head and
+  L1 [decimal-identity] 337337 -> 337574 | [10:00:02.000] terrain cull cover: hook live at exe+0x44CC3A0 (PE stamp 1796740253 and image size 105758720 are build 337337's; the callee's head and
+  L1 [0x-rva] 0x44E3B7D -> 0x44E3E5D | [10:00:02.000] terrain cull cover: hook live at exe+0x44CC3A0 (PE stamp 1796740253 and image size 105758720 are build 337337's; the callee's head and
 == tools/terrain_cover_test/terrain_cover_test.cpp: 48 replacement(s), 0 review, 0 hash-like skipped, 0 array-like changed lines
   L273 [0x-rva] 0x44CC3A0 -> 0x44CC680 | // The known build's layout: the builder at 0x44CC3A0, the 0.5 at 0x4E90D78, the call site at 0x44E3B7D (E8 at 0x44E3BA7).
   L273 [0x-rva] 0x44E3B7D -> 0x44E3E5D | // The known build's layout: the builder at 0x44CC3A0, the 0.5 at 0x4E90D78, the call site at 0x44E3B7D (E8 at 0x44E3BA7).
@@ -3014,7 +3014,7 @@ retarget log: 2026-12-15 05:38:54  mode=apply  files scanned=1787  map=3451 extr
   L589 [decimal-identity] 337337 -> 337574 | check(lines().size() == 1 && lines()[0].rfind("terrain cull cover: inert: the PE stamp 1796740253 and image size 105758720 are build 337337's, but the
   L589 [0x-rva] 0x44CC3A0 -> 0x44CC680 | check(lines().size() == 1 && lines()[0].rfind("terrain cull cover: inert: the PE stamp 1796740253 and image size 105758720 are build 337337's, but the
   L592 [0x-rva] 0x44CC3A0 -> 0x44CC680 | s.base[0x44CC3A0 + 7] ^= 1;
-  L608 [decimal-identity] 337337 -> 337574 | std::snprintf(want, sizeof(want), "terrain cull cover: hook live at exe+0x9000 (found by signature scan: the one call site at exe+0x%X reaches it; PE 
+  L608 [decimal-identity] 337337 -> 337574 | std::snprintf(want, sizeof(want), "terrain cull cover: hook live at exe+0x9000 (found by signature scan: the one call site at exe+0x%X reaches it; PE
   L620 [decimal-identity] 337337 -> 337574 | check(lines().size() == 1 && lines()[0].find("terrain cull cover: inert: the PE stamp 777777 is not build 337337's and the signature scan") == 0 && li
   L732 [0x-rva] 0x44CC3A0 -> 0x44CC680 | check(occurrences(built, "hook live at exe+0x44CC3A0") == 1 && occurrences(built, "terrain cull cover: first call: ") == 1 && occurrences(built, "terr
 == tools/ui_holo_test/frosted_cases.h: 0 replacement(s), 1 review, 0 hash-like skipped, 0 array-like changed lines
@@ -3112,7 +3112,7 @@ retarget log: 2026-12-15 05:38:54  mode=apply  files scanned=1787  map=3451 extr
   REVIEW L1300 [build number in a comment with no moved address on the line: kept (read or measured on 337337)] 337337 | // The executable, when it is here and is build 337337.
 == tools/vehicle_rig_test/vehicle_rig_test.cpp: 1 replacement(s), 1 review, 0 hash-like skipped, 0 array-like changed lines
   L51 [0x-rva] 0x564DB90 -> 0x564DDF0 | constexpr uint64_t kVtable = 0x140000000ull + 0x564DB90;
-  REVIEW L2 [build number in a comment with no moved address on the line: kept (read or measured on 337337)] 337337 | // showed (R = *(I+0x318) on build 337337, *(I+0x2F0) on 334925; the record array at *(R+0x280), count at *(R+0x298), stride 0x2F0). No DLL and no game. `--self-test` is 
+  REVIEW L2 [build number in a comment with no moved address on the line: kept (read or measured on 337337)] 337337 | // showed (R = *(I+0x318) on build 337337, *(I+0x2F0) on 334925; the record array at *(R+0x280), count at *(R+0x298), stride 0x2F0). No DLL and no game. `--self-test` is
 == tools/vertex_resync_test/mutants.py: 2 replacement(s), 0 review, 0 hash-like skipped, 0 array-like changed lines
   L81 [0x-rva] 0x523BB0u -> 0x523C50u | M("rva-moved", "V2", "core", [("constexpr uintptr_t kFlushIaRva = 0x523BB0u;", "constexpr uintptr_t kFlushIaRva = 0x522A51u;")], "the hook aims one by
   L111 [decimal-identity] 337337 -> 337574 | "a function whose prologue is not build 337337's is patched"),
@@ -3268,10 +3268,10 @@ retarget log: 2026-12-15 05:38:54  mode=apply  files scanned=1787  map=3451 extr
   L2207 [0x-rva] 0x597733 -> 0x5977D3 | const uint32_t callers3[3] = {0x597733, 0x5977CB, 0x597901};
   L2207 [0x-rva] 0x5977CB -> 0x59786B | const uint32_t callers3[3] = {0x597733, 0x5977CB, 0x597901};
   L2207 [0x-rva] 0x597901 -> 0x5979A1 | const uint32_t callers3[3] = {0x597733, 0x5977CB, 0x597901};
-  L2255 [0x-rva] 0x597733 -> 0x5977D3 | w.callers[0] = {0x597733, 13895}; w.callers[1] = {0x5977CB, 13895}; w.callers[2] = {0x597901, 13895}; w.callers[3] = {0x590743, 103}; w.callerCount = 
-  L2255 [0x-rva] 0x5977CB -> 0x59786B | w.callers[0] = {0x597733, 13895}; w.callers[1] = {0x5977CB, 13895}; w.callers[2] = {0x597901, 13895}; w.callers[3] = {0x590743, 103}; w.callerCount = 
-  L2255 [0x-rva] 0x597901 -> 0x5979A1 | w.callers[0] = {0x597733, 13895}; w.callers[1] = {0x5977CB, 13895}; w.callers[2] = {0x597901, 13895}; w.callers[3] = {0x590743, 103}; w.callerCount = 
-  L2255 [0x-rva] 0x590743 -> 0x5907E3 | w.callers[0] = {0x597733, 13895}; w.callers[1] = {0x5977CB, 13895}; w.callers[2] = {0x597901, 13895}; w.callers[3] = {0x590743, 103}; w.callerCount = 
+  L2255 [0x-rva] 0x597733 -> 0x5977D3 | w.callers[0] = {0x597733, 13895}; w.callers[1] = {0x5977CB, 13895}; w.callers[2] = {0x597901, 13895}; w.callers[3] = {0x590743, 103}; w.callerCount =
+  L2255 [0x-rva] 0x5977CB -> 0x59786B | w.callers[0] = {0x597733, 13895}; w.callers[1] = {0x5977CB, 13895}; w.callers[2] = {0x597901, 13895}; w.callers[3] = {0x590743, 103}; w.callerCount =
+  L2255 [0x-rva] 0x597901 -> 0x5979A1 | w.callers[0] = {0x597733, 13895}; w.callers[1] = {0x5977CB, 13895}; w.callers[2] = {0x597901, 13895}; w.callers[3] = {0x590743, 103}; w.callerCount =
+  L2255 [0x-rva] 0x590743 -> 0x5907E3 | w.callers[0] = {0x597733, 13895}; w.callers[1] = {0x5977CB, 13895}; w.callers[2] = {0x597901, 13895}; w.callers[3] = {0x590743, 103}; w.callerCount =
   L2307 [0x-rva] 0x597733 -> 0x5977D3 | cam5Line(world.ptr, 0x597733, eyeView[0], eyeCam[0], VrCensusTone::None, 19, false, 0, 1);
   L2311 [0x-rva] 0x597901 -> 0x5979A1 | cam5Line(auxPtr, 0x597901, auxView, auxEye, VrCensusTone::After, 97, true, 8209, firstOnFoot);
   L2312 [0x-rva] 0x597733 -> 0x5977D3 | for (int e = 0; e < 2; ++e) cam5Line(eyePtr[e], 0x597733, eyeView[e], eyeCam[e], VrCensusTone::After, 103 + 3 * e, true, 8210 + static_cast<uint32_t>(
@@ -3287,7 +3287,7 @@ retarget log: 2026-12-15 05:38:54  mode=apply  files scanned=1787  map=3451 extr
   L2550 [0x-rva] 0x590743 -> 0x5907E3 | w.callers[0] = {0x597733, 3150}; w.callers[1] = {0x5977CB, 3150}; w.callers[2] = {0x597901, 3150}; w.callers[3] = {0x590743, 1350}; w.callerCount = 4;
   L2591 [0x-rva] 0x597733 -> 0x5977D3 | // A hex literal (0x241dc2e2960, +0x597733, fl=0x1C) is text, not a number.
   L2668 [0x-rva] 0x597901 -> 0x5979A1 | check(built.find(" kind=5 caller=+0x597901 draw=8212 tone=after inj=0 role=- ") != std::string::npos && built.find(" trigger=key-on ") != std::string:
-  L2680 [0x-rva] 0x597901 -> 0x5979A1 | built.find(" inj=0 role=aux ") != std::string::npos && built.find(" kind=5 caller=+0x597901 draw=8212 tone=after inj=0 role=- ") != std::string::npos 
+  L2680 [0x-rva] 0x597901 -> 0x5979A1 | built.find(" inj=0 role=aux ") != std::string::npos && built.find(" kind=5 caller=+0x597901 draw=8212 tone=after inj=0 role=- ") != std::string::npos
 == tools/vr_occlusion_eye_test/vr_occlusion_eye_test.cpp: 37 replacement(s), 3 review, 0 hash-like skipped, 0 array-like changed lines
   L160 [decimal-identity] 337337 -> 337574 | check(vo::locate(pe.buf.data(), pe.buf.size(), &loc), "C3 valid build 337337 image passes all 14 pins");
   L191 [0x-va] 0x14288A778ull -> 0x14288B1D8ull | const uintptr_t fallthrough = 0x14288A778ull;
