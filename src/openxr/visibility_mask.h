@@ -121,7 +121,7 @@ inline bool projectHiddenMask(const NativeHiddenMask& mask,const RawFov& fov,
     // of its two offset lines, and leave a fully interior vertex in place.
     double nx=0,ny=0;
     unsigned boundary=0;
-    double shortest=std::numeric_limits<double>::max();
+    double shortest=(std::numeric_limits<double>::max)();
     for(const auto& [q,direction]:corner.edges) {
       if(!direction)continue;
       if(std::abs(direction)!=1){boundary=3;break;}
