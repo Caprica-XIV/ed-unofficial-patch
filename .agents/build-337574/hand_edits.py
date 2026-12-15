@@ -164,5 +164,21 @@ def _phrases(s):
     return s
 for _f in sorted(_glob.glob('src/**/*.h', recursive=True) + _glob.glob('src/**/*.cpp', recursive=True)):
     edit(_f, _phrases)
+# The job-run thunks (0x436C950, 0x436C9E0, 0x436CC20, 0x436CC10 on 337337) are IDENTICAL by the map but kinematic_eval_hook.cpp is the only file retarget.py
+# lets move them; the CPU profiler's RVA table, its self-test and the probe's comments name them too.  A census sample at 0x4341D00 lay inside the
+# old census window [0x4341C20, +0x1000) and is 0x4341FE0 in the new one; the call-site window's last included byte is entry+0xF.
+_THUNK = {'436c950': '436cc30', '436c9e0': '436ccc0', '436cc20': '436cf00', '436cc10': '436cef0'}
+_THUNK_RE = _re.compile(r'(?<![0-9A-Fa-f])(' + '|'.join(_THUNK) + r')(?![0-9A-Fa-f])', _re.I)
+def _thunks(s):
+    def one(m):
+        new = _THUNK[m.group(1).lower()]
+        return new.upper() if m.group(1).isupper() else new   # the original's case: 436C950 or 436c950
+    return _THUNK_RE.sub(one, s)
+for _f in ('tools/cpu_profile/Stacks.cs', 'tools/cpu_profile/SelfTests.cs', 'src/d3d11/kinematic_eval_probe.cpp'):
+    edit(_f, _thunks)
+sub('tools/cpu_profile/SelfTests.cs', [
+    ('0x4341D00', '0x4341FE0', 3), ('0x4341d00', '0x4341fe0', 2),
+    ('Matches("call_site_43a8d5f", 0x431DE8E)', 'Matches("call_site_43a8d5f", 0x43A8D6E)', 1),
+    ('!Matches("call_site_43a8d5f", 0x431DE8F)', '!Matches("call_site_43a8d5f", 0x43A8D6F)', 1)])
 subprocess.run([sys.executable, '-I', '-B', '.agents/build-337574/pin_tables.py', '--fix'], check=True)   # native_on_foot_f87.h's two stale pins
 print('hand edits applied')
