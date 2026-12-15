@@ -66,7 +66,7 @@ public:
     static constexpr uint64_t kPanel=0xF8B8F9BD03EE64A5ull,kScreen=0xE262B84818F23EF6ull;
     static constexpr uint64_t kVscreen=0x354FFA688F456FB6ull,kVscreenPs=0xCFE84157BC76E921ull;
     static constexpr uint64_t kScene=0x07A6C49334B64D81ull;
-    static constexpr uint64_t kNight=0xFCF7BD2896751D96ull,kNightPs=0xF786D34B5E118D5Eull;
+    static constexpr uint64_t kNight=0xFCF7BD2896751D96ull,kNightPs=0x74FE3DE912E6354Dull;
     // Exact rifle bolt pair from the armed eye dump. Retain its existing
     // draw-time streams only; this is visual shader geometry, not collision.
     static constexpr uint64_t kBoltVs=0x1F17BF54DB6EE407ull,kBoltPs=0xA75C1DB6562B8CA7ull;
@@ -98,7 +98,7 @@ public:
     // Their affine VS placement is outside the rigid t33 pool. Capture the
     // actual draw's constants/vertices, never substitute atmosphere matrices.
     static bool planetSurface(uint64_t vs) {
-        return vs==0x71DD9863DCFC0986ull || vs==0x8EEE713148717129ull;
+        return vs==0x753E92EE407A5E9Aull || vs==0x8EEE713148717129ull;
     }
     // 13:07:14 / 13:10:25: solar surface, corona and arc draws. These are
     // not the planet shader or the rigid instance pool. Keep their actual
@@ -219,7 +219,7 @@ public:
         case 0xE6DB93C0029BF73Bull: // sphere draw using cb0[9..11], cb1[269..272]
         case 0x1B7E16923ECBAB2Full: // planetary pipeline, including the surface
         case 0x9FFA5D5E79F04873ull:
-        case 0x71DD9863DCFC0986ull:
+        case 0x753E92EE407A5E9Aull:
         case 0x8EEE713148717129ull:
         case 0x2943865EDBA6E60Dull:
         case 0xB83C108DD3EECC4Bull:

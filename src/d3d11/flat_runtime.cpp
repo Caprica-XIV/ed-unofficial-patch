@@ -4769,6 +4769,7 @@ void flatRuntimePresent(IDXGISwapChain* swap, uint64_t frame, HRESULT hr, UINT f
     // never ran still prints its line, with every count zero.
     flatStarGlowFrame(frame + 1, s.frameLive);
     flatDofBlurFrame(frame + 1);
+    flatMonoResolveFrame(frame + 1);
     s.untrusted.pollMask(s.context.Get());
     if(frame && frame%300==0 &&
        (s.untrustedAccepted || s.untrustedRefused || s.untrustedTreated || s.untrustedWorldExcluded)) {
@@ -5191,7 +5192,7 @@ void flatRuntimePresent(IDXGISwapChain* swap, uint64_t frame, HRESULT hr, UINT f
                 0xB38FE3C0DB06E947ull,0xB75A6FF2CA9FA5D6ull,0xCCA13AFCA326AE80ull,
                 0xADDFAD4A6ABE2A97ull,0xBA25E5C3C5001497ull};
             constexpr uint64_t unknownPs[]={0x2DB678B6B558B604ull,0x1F64463B15189104ull,
-                0x6EF82262EB12A037ull,0xD3DFF7ED9AD76FB3ull,0xEEAAC839A9F09448ull,
+                0x6EF82262EB12A037ull,0xD3DFF7ED9AD76FB3ull,0x8E88218C7D01FB3Aull,
                 0xCAB49794BB439D03ull,0xCFABD28247E7DA9Eull,0x8085AE8DD1906CDCull,
                 0xC49F999F7D3C801Dull,0x6EAA86EFE135B2D4ull};
             for(uint32_t i=0;i<10;++i){captureFlatProbeShader('v',unknownVs[i]);captureFlatProbeShader('p',unknownPs[i]);}
@@ -5412,7 +5413,7 @@ void flatRuntimePresent(IDXGISwapChain* swap, uint64_t frame, HRESULT hr, UINT f
             Log::get().note("flat vehicle frame 30s: gate=%s rig=\"%s\" sphereR=%.3f asked=%llu with-frame=%llu from-older-rig=%llu no-frame[missing=%llu not-adjacent=%llu changed=%llu]%s",
                 vframe::gateName(g_vehicleGateSeen),vw.rigKnown?vw.name:"none",vw.rigKnown?vw.sphereRadius:0.0f,(unsigned long long)vw.asked,(unsigned long long)vw.with,(unsigned long long)vw.fromOlder,
                 (unsigned long long)vw.missing,(unsigned long long)vw.notAdjacent,(unsigned long long)vw.changed,
-                !vw.live?" hook=not-installed(a build other than 337337, or the SetTarget signature or a data address did not resolve; see the vehicle_rig: not installed line: no frame can exist)":"");
+                !vw.live?" hook=not-installed(a build other than 337574, or the SetTarget signature or a data address did not resolve; see the vehicle_rig: not installed line: no frame can exist)":"");
             }
         }
         {
@@ -6745,6 +6746,9 @@ void flatProducerServe(State& s, ID3D11DeviceContext* context, FlatRuntimeDraw& 
         FlatComputeInternalScope guard;
         flatcpu::Scope engine(flatcpu::kEngineDraw);
         producer = engineVelocityFlatBeginDraw(context, &gameHadTarget6);
+        // F2: as the VR instanced thunks do, the substituted draw lists its instance window for the frame's pose table.
+        if (producer && (kind == 'N' || kind == 'X'))
+            engineVelocityNoteSkinDraw(context, offscreenArgs.startInstance, instances);
     }
     if (flatUiLayerOn()) flatUiLayerNoteSceneDraw(context, count, instances, kind);
     flatOffscreenRecord(s, d, pair, offscreenArgs, auditing, false, offscreenTargetsBefore, offscreenUncertainBefore);
@@ -7846,6 +7850,9 @@ FlatRuntimeDrawScope::FlatRuntimeDrawScope(ID3D11DeviceContext* context, uint32_
         // wrapper's D3D state calls are counted where they are made.
         flatcpu::Scope engine(flatcpu::kEngineDraw);
         producer = engineVelocityFlatBeginDraw(ctx, &gameHadTarget6);
+        // F2: as the VR instanced thunks do, the substituted draw lists its instance window for the frame's pose table.
+        if (producer && (kind == 'N' || kind == 'X'))
+            engineVelocityNoteSkinDraw(ctx, startInstance, instances);
     }
     // The earlier capture preserves original game CBs and shader identities.
     // Motion is sampled only after the producer has attached its actual MRT6,
@@ -8303,7 +8310,7 @@ FlatRuntimeDrawScope::FlatRuntimeDrawScope(ID3D11DeviceContext* context, uint32_
     }
     Ptr<ID3D11ShaderResourceView> engineSlots, enginePool, outputView, engineSkin; Ptr<ID3D11Buffer> nowCb, prevCb;
     engineSlots.Attach(f.engine.slots); enginePool.Attach(f.engine.pool); nowCb.Attach(f.engine.sceneNow); prevCb.Attach(f.engine.scenePrev);
-    engineSkin.Attach(f.engine.skin);   // (null in the flat profile, which has no target 7; released with the rest)
+    engineSkin.Attach(f.engine.skin);   // (the flat source eye's target 7, null until a skinned draw wrote it this frame; released with the rest)
     // The weapon on the copy route (flatWeaponRoute == Copy, flat_copy_structure.h): a frame that is mixed-camera (the model's cohort
     // in it, or a first-person draw the domain planned: flatCopyMixedCamera, above) asks the same foreground contract the HDR route asks
     // at its trigger, here at the final copy, and the resolver takes a qualified map or refuses. EDVR's TAA is never asked (the call
@@ -8705,7 +8712,7 @@ void FlatRuntimeDrawScope::treatHdr(const FlatMonoFrame& selected, uint32_t srvS
     }
     Ptr<ID3D11ShaderResourceView> engineSlots, enginePool, outputView, engineSkin; Ptr<ID3D11Buffer> nowCb, prevCb;
     engineSlots.Attach(f.engine.slots); enginePool.Attach(f.engine.pool); nowCb.Attach(f.engine.sceneNow); prevCb.Attach(f.engine.scenePrev);
-    engineSkin.Attach(f.engine.skin);   // (null in the flat profile, which has no target 7; released with the rest)
+    engineSkin.Attach(f.engine.skin);   // (the flat source eye's target 7, null until a skinned draw wrote it this frame; released with the rest)
     // The foreground contract of a mixed-camera frame (the copy route's final copy asks the same, below its engine source views).
     FlatForegroundMotion::Output foregroundOutput;
     foregroundContractAtH(s,ctx,selected,f,foregroundOutput);

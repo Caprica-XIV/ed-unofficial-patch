@@ -37,9 +37,9 @@ namespace {
 
 namespace vr = vrig;
 
-constexpr uint32_t kSetTargetRva = 0x10C15E0u;
+constexpr uint32_t kSetTargetRva = 0x10C18A0u;
 constexpr uint32_t kRigTokenRva = 0x5FCB3ACu;     // *(u32*) = the IKinematicRig token
-constexpr uint32_t kRigVtableRva = 0x564DB90u;    // the concrete IKinematicRig vtable
+constexpr uint32_t kRigVtableRva = 0x564DDF0u;    // the concrete IKinematicRig vtable
 // mov [rsp+10h],rbx; push rdi; sub rsp,20h; mov rdi,rcx; mov rbx,rdx
 constexpr uint8_t kPrologue[16] = {0x48, 0x89, 0x5C, 0x24, 0x10, 0x57, 0x48, 0x83, 0xEC, 0x20, 0x48, 0x8B, 0xF9, 0x48, 0x8B, 0xDA};
 constexpr size_t kRelayBytes = 44, kOriginalLiteral = 36;
@@ -553,17 +553,17 @@ void vehicleRigInstall() {
     const bool identityRead = gameBuildIdentity(nullptr, nullptr);
     const uintptr_t at = identityRead ? gameRva(kSetTargetRva) : 0;
     if (!identityRead || !gameBuildKnown()) {
-        // The handle, rig and record offsets (vehicle_rig_core.h) are build 337337's and no signature can find them: on any other build nothing is read.
-        Log::get().note("vehicle_rig: not installed: %s is not build 337337; the offsets this reads through are that build's, so it reads nothing and patches "
+        // The handle, rig and record offsets (vehicle_rig_core.h) are build 337574's and no signature can find them: on any other build nothing is read.
+        Log::get().note("vehicle_rig: not installed: %s is not build 337574; the offsets this reads through are that build's, so it reads nothing and patches "
                         "nothing (SetTarget %s by signature).", gameBuildText(), at ? "was found" : "was not found");
         return;
     }
     if (!at) {
-        Log::get().note("vehicle_rig: not installed: SetTarget (0x10C15E0) did not resolve to exactly one site; nothing patched.");
+        Log::get().note("vehicle_rig: not installed: SetTarget (0x10C18A0) did not resolve to exactly one site; nothing patched.");
         return;
     }
     if (!gameRva(kRigTokenRva) || !gameRva(kRigVtableRva)) {
-        Log::get().note("vehicle_rig: not installed: the IKinematicRig token or vtable (0x5FCB3AC, 0x564DB90) was not found by signature; nothing patched.");
+        Log::get().note("vehicle_rig: not installed: the IKinematicRig token or vtable (0x5FCB3AC, 0x564DDF0) was not found by signature; nothing patched.");
         return;
     }
     g_rigTokenAddr = g_base + gameRva(kRigTokenRva);
@@ -596,7 +596,7 @@ void vehicleRigInstall() {
     kinematicEvalSetVehicleRigTap(&emitTap);
     g_vehicleRigCaptureTap.store(&captureTap, std::memory_order_release);
     g_gate.store(1, std::memory_order_release);
-    Log::get().note("vehicle_rig: installed: SetTarget (0x10C15E0, found by signature at 0x%llX) forwards first and returns the game's result unchanged; reads only (SEH-guarded reads, no writes into the "
+    Log::get().note("vehicle_rig: installed: SetTarget (0x10C18A0, found by signature at 0x%llX) forwards first and returns the game's result unchanged; reads only (SEH-guarded reads, no writes into the "
                     "game). The cockpit rig's root pose is taken at the emit, which only runs while the game's evaluator gate is open for engine motion (temporal AA on); pose lines come at "
                     "\"flat pixels: copied\".", static_cast<unsigned long long>(at));
 }

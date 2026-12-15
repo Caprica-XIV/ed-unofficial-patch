@@ -870,6 +870,7 @@ python tools\compile_cache.py --prune --keep thunks.obj --keep weapon_ui_getter_
     "src\d3d11\luma_probe.cpp" ^
     "src\d3d11\sky_ring.cpp" ^
     "src\d3d11\terrain_cull_cover_hook.cpp" ^
+    "src\d3d11\vr_occlusion_eye_hook.cpp" ^
     "src\d3d11\carrier_door_occlusion_hook.cpp" ^
     "src\d3d11\dlaa.cpp" ^
     "src\d3d11\fsr3_engine.cpp" "src\d3d11\dittosr_engine.cpp" ^
@@ -2475,6 +2476,20 @@ if errorlevel 1 ( echo [edup] ERROR: terrain_cover_test build failed & exit /b 1
 "%OBJ%\terraincover\terrain_cover_test.exe" --self-test "%ROOT%" || exit /b 1
 exit /b 0
 
+:rig_vr_occlusion_eye_test
+echo [edup] === VR right-eye occlusion slot fix: selection, tagging, slot/Proj8 rules, byte pins, live stubs ===
+if not exist "%OBJ%\vroccleye" mkdir "%OBJ%\vroccleye"
+%CC% /nologo /O2 /MT /std:c++17 /EHsc /W4 ^
+    /DWIN32_LEAN_AND_MEAN /DNOMINMAX /D_CRT_SECURE_NO_WARNINGS /DUNICODE /D_UNICODE /DEDVR_VR_OCCLUSION_EYE_TEST /I"src\d3d11" /I"src\common" ^
+    /Fo"%OBJ%\vroccleye"\ /Fe"%OBJ%\vroccleye\vr_occlusion_eye_test.exe" ^
+    "tools\vr_occlusion_eye_test\vr_occlusion_eye_test.cpp" "src\d3d11\vr_occlusion_eye_hook.cpp" ^
+    "src\common\code_hook.cpp" "src\common\guard.cpp" "src\common\log.cpp" "src\common\config.cpp" ^
+    /link /INCREMENTAL:NO kernel32.lib user32.lib
+if errorlevel 1 ( echo [edup] ERROR: vr_occlusion_eye_test build failed & exit /b 1 )
+"%OBJ%\vroccleye\vr_occlusion_eye_test.exe" --dry-run || exit /b 1
+"%OBJ%\vroccleye\vr_occlusion_eye_test.exe" --self-test "%ROOT%" || exit /b 1
+exit /b 0
+
 :rig_carrier_door_occlusion_test
 echo [edup] === Fleet Carrier bulkhead doorway occlusion exemption: identity, matcher, activation, rule, live CodeHook ===
 if not exist "%OBJ%\carrierdoorocc" mkdir "%OBJ%\carrierdoorocc"
@@ -2914,6 +2929,7 @@ if not exist "%OBJ%\optimizedstation" mkdir "%OBJ%\optimizedstation"
     /link /INCREMENTAL:NO kernel32.lib
 if errorlevel 1 ( echo [edup] ERROR: optimized station test build failed & exit /b 1 )
 "%BUILD%\optimized_station_test.exe" --self-test || exit /b 1
+python "tools\test_concourse_back_pair.py" --self-test || exit /b 1
 exit /b 0
 
 :rig_game_build_test
@@ -3131,6 +3147,19 @@ if not exist "%OBJ%\xessfgdebug" mkdir "%OBJ%\xessfgdebug"
     /link /INCREMENTAL:NO
 if errorlevel 1 ( echo [edup] ERROR: XeSS-FG debug view test build failed & exit /b 1 )
 "%OBJ%\xessfgdebug\xess_fg_debug_test.exe" --self-test || exit /b 1
+exit /b 0
+
+:rig_display_refresh_test
+REM Display refresh monitor fallback (src\d3d11\display_refresh.h, perf_monitor.cpp perfMonitorNoteSwapChain): direct DXGI output first,
+REM then MonitorFromWindow fallback via bridged window or swap-chain OutputWindow, feeding one GetMonitorInfoW + EnumDisplaySettingsW readout.
+if not exist "%OBJ%\displayrefresh" mkdir "%OBJ%\displayrefresh"
+%CC% /nologo /O2 /MT /std:c++17 /EHsc /W4 /DWIN32_LEAN_AND_MEAN /DNOMINMAX ^
+    /D_CRT_SECURE_NO_WARNINGS /Fo"%OBJ%\displayrefresh\\" ^
+    /Fe"%OBJ%\displayrefresh\display_refresh_test.exe" "tools\display_refresh_test\display_refresh_test.cpp" ^
+    /link /INCREMENTAL:NO
+if errorlevel 1 ( echo [edup] ERROR: display refresh test build failed & exit /b 1 )
+"%OBJ%\displayrefresh\display_refresh_test.exe" --dry-run || exit /b 1
+"%OBJ%\displayrefresh\display_refresh_test.exe" --self-test || exit /b 1
 exit /b 0
 
 :rig_xess_fg_hud_motion_test
@@ -3991,6 +4020,19 @@ if errorlevel 1 ( echo [edup] ERROR: engine velocity test build failed & exit /b
 "%OBJ%\enginevelocity\engine_velocity_test.exe" --dry-run || exit /b 1
 "%OBJ%\enginevelocity\engine_velocity_test.exe" --self-test || exit /b 1
 python "tools\engine_velocity_test\mutants.py" --self-test || exit /b 1
+exit /b 0
+
+:rig_engine_velocity_counters_test
+echo [edup] === engine_velocity_counters_test.exe ===
+REM Portable wrapper-counter drain and clearLocked fold gate (src\d3d11\engine_velocity_counters.h, engine_velocity.cpp).
+if not exist "%OBJ%\evcounters" mkdir "%OBJ%\evcounters"
+%CC% /nologo /O2 /MT /std:c++17 /EHsc /W4 /DWIN32_LEAN_AND_MEAN /DNOMINMAX ^
+    /D_CRT_SECURE_NO_WARNINGS /Fo"%OBJ%\evcounters\\" ^
+    /Fe"%OBJ%\evcounters\engine_velocity_counters_test.exe" "tools\engine_velocity_counters_test\engine_velocity_counters_test.cpp" ^
+    /link /INCREMENTAL:NO
+if errorlevel 1 ( echo [edup] ERROR: engine_velocity_counters_test build failed & exit /b 1 )
+"%OBJ%\evcounters\engine_velocity_counters_test.exe" --dry-run || exit /b 1
+"%OBJ%\evcounters\engine_velocity_counters_test.exe" --self-test || exit /b 1
 exit /b 0
 
 :rig_flat_origin_witness_test
@@ -4987,7 +5029,7 @@ REM frame is declined is counted; the rays read back give the reference march's 
 REM Built outside build\ so its device is System32's; runs at the repo root (the scans read sources).
 if not exist "%OBJ%\scopezoom" mkdir "%OBJ%\scopezoom"
 %CC% /I"%GEN%" /nologo /O2 /MT /std:c++17 /EHsc /W4 ^
-    /DWIN32_LEAN_AND_MEAN /DNOMINMAX /D_CRT_SECURE_NO_WARNINGS /utf-8 ^
+    /DWIN32_LEAN_AND_MEAN /DNOMINMAX /D_CRT_SECURE_NO_WARNINGS /DEDVR_SCOPE_ZOOM_RIG /utf-8 ^
     /Fo"%OBJ%\scopezoom\\" /Fe"%OBJ%\scopezoom\scope_zoom_test.exe" ^
     "tools\scope_zoom_test\scope_zoom_test.cpp" "src\d3d11\scope_zoom.cpp" ^
     "src\common\config.cpp" "src\common\log.cpp" "src\common\guard.cpp" ^

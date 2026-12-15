@@ -652,7 +652,7 @@ SelectorProbe probeSelector(uintptr_t selector) noexcept {
     p.ownerReadOk = guardedRead(selector + nofoot::kOwnerOffset, &p.owner, sizeof(p.owner));
     return p;
 }
-// Valid iff the selector's vtable is the setter's (image base + 0x539EE68), its owner is non-null, and owner+0x60 is the selector.
+// Valid iff the selector's vtable is the setter's (image base + 0x539EFC8), its owner is non-null, and owner+0x60 is the selector.
 bool selectorValid(uintptr_t selector, const SelectorProbe& p) noexcept {
     return nofoot::selectorShapeOk(p.vtReadOk ? p.vt : 0, g_base + nofoot::kSetterVtableRva, p.ownerReadOk ? p.owner : 0, selector);
 }
@@ -667,7 +667,7 @@ bool checkIdentity(uintptr_t base, const char** why) noexcept {
         return false;
     }
     if (!nofoot::identityMatches(timestamp, imageSize)) {
-        *why = "the PE timestamp or image size is not build 337337's";
+        *why = "the PE timestamp or image size is not build 337574's";
         return false;
     }
     return true;
@@ -838,19 +838,19 @@ void installOnce() {
     // The vtable slot must hold the setter before anything is patched: the same function the build's vtable calls.
     uintptr_t slot = 0;
     if (!guardedRead(base + nofoot::kSetterVtableRva + nofoot::kSetterSlotOffset, &slot, sizeof(slot))) {
-        refuse("slot mismatch: the vtable slot at EliteDangerous64.exe+0x539EE68 could not be read");
+        refuse("slot mismatch: the vtable slot at EliteDangerous64.exe+0x539EFC8 could not be read");
         return;
     }
     if (slot != base + nofoot::kSetterRva) {
         char b[360];
-        std::snprintf(b, sizeof(b), "slot mismatch: slot 5 of the vtable at EliteDangerous64.exe+0x539EE68 holds 0x%llX, not the setter at +0x%llX",
+        std::snprintf(b, sizeof(b), "slot mismatch: slot 5 of the vtable at EliteDangerous64.exe+0x539EFC8 holds 0x%llX, not the setter at +0x%llX",
                       static_cast<unsigned long long>(slot - base), static_cast<unsigned long long>(nofoot::kSetterRva));
         refuse(b);
         return;
     }
     if (!bytesMatch(base + nofoot::kSetterRva, nofoot::kPrologue, nofoot::kPrologueBytes)) {
         char b[256];
-        std::snprintf(b, sizeof(b), "prologue mismatch: the %zu bytes at EliteDangerous64.exe+0x%llX are not build 337337's setter prologue",
+        std::snprintf(b, sizeof(b), "prologue mismatch: the %zu bytes at EliteDangerous64.exe+0x%llX are not build 337574's setter prologue",
                       nofoot::kPrologueBytes, static_cast<unsigned long long>(nofoot::kSetterRva));
         refuse(b);
         return;
@@ -901,7 +901,7 @@ void installOnce() {
                                                       "setter call replaces it",
                           seedValue, seedHmd ? "HMD: native stereo on foot may engage at once" : "not an HMD mode: native stereo on foot waits for the game's next setter call");
     }
-    Log::get().note("native on foot: installed%s -- the render-mode setter at EliteDangerous64.exe+0x%llX (vtable +0x%llX slot 5, build 337337), "
+    Log::get().note("native on foot: installed%s -- the render-mode setter at EliteDangerous64.exe+0x%llX (vtable +0x%llX slot 5, build 337574), "
                     "stolen=%zu bytes, prologue %zu bytes verified, relay at 0x%llX; every setter call is logged from here, whatever "
                     "fix.native_on_foot says%s.",
                     late ? " after the switch to the VR profile" : "",
@@ -1945,11 +1945,11 @@ void drainEvents() {
 }
 
 // ---- the gate byte (F2, method gate; frame thread) ---------------------------------------------------------------------------------
-// The requester at 0x28CF320 keeps the cinema partner mode only while the byte at EliteDangerous64.exe+0x5F4AE26 is non-zero (verified,
+// The requester at 0x28CFD80 keeps the cinema partner mode only while the byte at EliteDangerous64.exe+0x5F4AE32 is non-zero (verified,
 // builds 332841 and 334925; the design doc). At 0 it falls back to the base HMD mode, so the game requests HMD itself and nothing is substituted in
 // the setter. The byte is written only after the identity check passes and only when it reads 1, and it is put back to 1 when the want
 // ends. A refusal is logged once per reason.
-constexpr uintptr_t kGateByteRva = 0x5F4AE26;
+constexpr uintptr_t kGateByteRva = 0x5F4AE32;
 
 void refuseGate(const std::string& why) {
     if (why == g_gateRefusalText) return;   // the same reason: already said
@@ -1985,7 +1985,7 @@ void gateByteTick(bool wantByte, const char* restoreReason) {
         }
         g_gateWritten = true;
         g_gateRefusalText.clear();
-        Log::get().note("native on foot: gate byte EliteDangerous64.exe+0x5F4AE26 1 -> 0 (method gate)");
+        Log::get().note("native on foot: gate byte EliteDangerous64.exe+0x5F4AE32 1 -> 0 (method gate)");
         return;
     }
     if (!g_gateWritten) {
@@ -1995,13 +1995,13 @@ void gateByteTick(bool wantByte, const char* restoreReason) {
     if (!writableByte(address) || !guardedWriteByte(address, 1)) {
         if (!g_gateRestoreFailedNoted) {
             g_gateRestoreFailedNoted = true;
-            Log::get().note("native on foot: gate byte EliteDangerous64.exe+0x5F4AE26 could not be put back to 1 (%s); retrying each frame.", restoreReason);
+            Log::get().note("native on foot: gate byte EliteDangerous64.exe+0x5F4AE32 could not be put back to 1 (%s); retrying each frame.", restoreReason);
         }
         return;
     }
     g_gateWritten = false;
     g_gateRestoreFailedNoted = false;
-    Log::get().note("native on foot: gate byte EliteDangerous64.exe+0x5F4AE26 0 -> 1 (restored: %s)", restoreReason);
+    Log::get().note("native on foot: gate byte EliteDangerous64.exe+0x5F4AE32 0 -> 1 (restored: %s)", restoreReason);
 }
 
 // The avatar census (F1, log only): the local third-person avatar's parts and view masks, from the head-hiding capture (native_on_foot_hooks.cpp), read-only.
@@ -2283,8 +2283,8 @@ void avatarCensusLine(uint64_t nowMs) {
 }
 
 // ---- F8: the first-person HUD override (TEMPORARY; approved by Sean 2026-10-13) ----------------------------------------------------
-// While native stereo is on foot, fix.native_on_foot_hud is on, and the identity check passes, the int32 at EliteDangerous64.exe+0x5F4AE30
-// is written from -1 (auto) to 1: the first-person HUD's enable input, which the requester at 0x28CF975 reads (the design doc). It is put
+// While native stereo is on foot, fix.native_on_foot_hud is on, and the identity check passes, the int32 at EliteDangerous64.exe+0x5F4AE3C
+// is written from -1 (auto) to 1: the first-person HUD's enable input, which the requester at 0x28D03D5 reads (the design doc). It is put
 // back to -1 when any of those stops holding, at shutdown, or when a check fails. It is written only while it reads -1, and put back only
 // while it reads our 1; any other value is someone else's and is left alone. The write is four bytes (guardedWriteDword).
 bool g_hudOverrideHeld = false;                 // frame thread only: EDVR holds the override at 1 and owes the game a -1 back
@@ -2584,8 +2584,8 @@ void codePatchTick(CodePatch& p, bool want, const char* reason) {
 }
 
 // ---- F11: the two mesh patches (TEMPORARY; approved by Sean 2026-10-14) ------------------------------------------------------------
-// fix.native_on_foot_hud_mesh: the HRC creation gate, 80 -> 78 at +0x1A52EE8 (verify FF 90 80 00 00 00 at +0x1A52EE6).
-// F34: the world placement A/B (74 -> EB at +0x1A755A3) is removed with its key.
+// fix.native_on_foot_hud_mesh: the HRC creation gate, 80 -> 78 at +0x1A537E8 (verify FF 90 80 00 00 00 at +0x1A537E6).
+// F34: the world placement A/B (74 -> EB at +0x1A75EA3) is removed with its key.
 // Each is applied only while native stereo is on foot and the first-person HUD override is held. Its bytes are verified before the write
 // (refused and logged otherwise), and the original byte is restored only while the verified bytes still read as this patch left them.
 struct MeshSite {
@@ -2603,7 +2603,7 @@ struct MeshSite {
     bool restoreNoted = false;
     uint64_t restoreSerial = 0; // frame thread only; advances only after our original byte was written back
 };
-MeshSite g_meshCreate{"hud mesh", 0x1A52EE6, 6, nofoot::kMeshSite2Expect, nofoot::kMeshSite2Patched, 0x1A52EE8,
+MeshSite g_meshCreate{"hud mesh", 0x1A537E6, 6, nofoot::kMeshSite2Expect, nofoot::kMeshSite2Patched, 0x1A537E8,
                       0x80, 0x78, "80 -> 78"};
 // F70d: the authored weapon UI attachment basis is kept while native on-foot VR is active, independent of the HUD override.
 MeshSite g_weaponUiPatch{"weapon UI attachment basis", nofoot::kWeaponUiVerifyRva, nofoot::kWeaponUiVerifyLen,
@@ -2932,7 +2932,7 @@ void weaponUiGetterCallTick(bool want) {
         weaponUiGetterPatchRefuse("the relay is outside rel32 range or the verified call is not E8");
         return;
     }
-    g_weaponUiGetterTarget = g_base + 0x31D9450;
+    g_weaponUiGetterTarget = g_base + 0x31DAB70;
     uint8_t current[8] = {};
     if (!guardedRead(address, current, sizeof(current)) || !nofoot::patchBytesMatch(current, p.original, sizeof(current))) {
         weaponUiGetterPatchRefuse("the call bytes changed before installation");
@@ -2967,9 +2967,9 @@ WeaponUiPartRead weaponUiFindPart(uintptr_t renderer, uintptr_t inst, WeaponUiPa
     uintptr_t base = g_base, rendererVt = 0, provider = 0, providerVt = 0, storage = 0;
     uint64_t count = 0, capacity = 0;
     const uintptr_t max = (std::numeric_limits<uintptr_t>::max)();
-    if (!base || base > max - 0x52AC330 || !weaponUiReadAt(renderer, 0, &rendererVt, sizeof(rendererVt)) || rendererVt != base + 0x52AC330 ||
+    if (!base || base > max - 0x52AC430 || !weaponUiReadAt(renderer, 0, &rendererVt, sizeof(rendererVt)) || rendererVt != base + 0x52AC430 ||
         !weaponUiReadAt(renderer, 0x170, &provider, sizeof(provider)) || provider < 0x10000 ||
-        !weaponUiReadAt(provider, 0, &providerVt, sizeof(providerVt)) || base > max - 0x52AB9A0 || providerVt != base + 0x52AB9A0 ||
+        !weaponUiReadAt(provider, 0, &providerVt, sizeof(providerVt)) || base > max - 0x52ABAA0 || providerVt != base + 0x52ABAA0 ||
         !weaponUiReadAt(renderer, 0x1F0, &count, sizeof(count)) || !weaponUiReadAt(renderer, 0x1F8, &capacity, sizeof(capacity)) ||
         !weaponUiReadAt(renderer, 0x200, &storage, sizeof(storage))) return kWeaponUiPartRefused;
     if (!capacity || capacity > 256 || (capacity & (capacity - 1)) || count > capacity || storage < 0x10000) return kWeaponUiPartRefused;
@@ -3055,7 +3055,7 @@ void weaponUiGetterObserve(const WeaponUiGetterObservation* observation) noexcep
 }
 void f85bTagSubmit(uintptr_t inst, const WeaponUiPartSample& sample) noexcept;   // F85b: defined with the marker tag (after f44Assign)
 void weaponUiObserveSubmit(uintptr_t inst, uint32_t callerRva) noexcept {
-    if (!g_weaponUiSubmitGate.load(std::memory_order_relaxed) || (callerRva != 0x1A52D9D && callerRva != 0x1A52E0D) || !nativeOnFootActive() ||
+    if (!g_weaponUiSubmitGate.load(std::memory_order_relaxed) || (callerRva != 0x1A5369D && callerRva != 0x1A5370D) || !nativeOnFootActive() ||
         !g_weaponUiPatchLive.load(std::memory_order_relaxed)) return;
     const uintptr_t renderer = g_weaponUiRendererTls;
     if (!renderer) { g_weaponUiNoTls.fetch_add(1, std::memory_order_relaxed); return; }
@@ -3895,7 +3895,7 @@ void spreadTick(bool want, float spread, const char* reason) {
 }
 
 // ---- F17: the HUD element scale (a user setting, live) ----------------------------------------------------------------------------------
-// RE (the layout routine 0x1AF4110, branch at 0x1AF4171): when the byte at +0x603D3A1 is non-zero, the layout scale S is the float at +0x5F42AEC
+// RE (the layout routine 0x1AF4A10, branch at 0x1AF4A71): when the byte at +0x603D3A1 is non-zero, the layout scale S is the float at +0x5F42AEC
 // (1.0 in the file); when it is zero, S = min(1, aspect / 1.7222). S multiplies every part's scale and its spread around the centre. While the setting
 // is 0.30..2.00 (0 leaves the game's own scale: nothing is written), native stereo is on foot and the HUD mesh patch is in, the float is written k
 // first and the byte 1 second; the layout re-send (layoutResendTick) then applies it. Put back (the byte 0, then the float 1.0) when the setting goes
@@ -3989,7 +3989,7 @@ void elemScaleTick(bool want, float k, const char* reason) {
     Log::get().note("native on foot hud element scale: restored to the game's own (1.0, byte 0; %s)", reason);
 }
 
-// LAYOUT HOOK (F14 probe; F16 writer). EliteDangerous64.exe+0x1A4C150 (args rcx = HRC, rdx = float out[2], r8 = &rec; rec+0 = const char* part name), called
+// LAYOUT HOOK (F14 probe; F16 writer). EliteDangerous64.exe+0x1A4CA50 (args rcx = HRC, rdx = float out[2], r8 = &rec; rec+0 = const char* part name), called
 // once per HUD part per layout re-send. The prologue is verified (the first five bytes are mov [rsp+0x20],rbx: no rip-relative operand, no
 // branch). The original runs first; then the fields are read under SEH and one line is queued for the frame thread. Six arguments are forwarded.
 struct F14Line {
@@ -4176,7 +4176,7 @@ uint64_t __fastcall layoutHooked(void* hrc, void* out, void* rec, uint64_t a4, u
 }
 
 // RETICLE INDICATOR PROBE (read only, except the reticle's key while native stereo is on foot, F16-F18; F191: that key is the one marker type 1001 uses, slot 10 only until a type 1001 call is seen). The stub below calls this with rcx = the instance and rdx = the node of the marker component's call at
-// EliteDangerous64.exe+0x1A53B84 (the call to 0x43DC580, preceded by mov rcx,[rsi+0x60]). It writes nothing except the reticle's key: its translation x and y are zeroed (F18), so the reticle sits on the aim axis. F127 removed
+// EliteDangerous64.exe+0x1A54484 (the call to 0x43DC860, preceded by mov rcx,[rsi+0x60]). It writes nothing except the reticle's key: its translation x and y are zeroed (F18), so the reticle sits on the aim axis. F127 removed
 // the head placement (F17) and the game's own (F21) with their setting.
 
 struct F14Key {
@@ -4980,13 +4980,13 @@ void __fastcall reticleWorldPost(void* node) noexcept {
 // The stub: push rdx; sub rsp,0x20; mov rdx,rsi; mov rax,probe; call rax; add rsp,0x20; pop rdx; mov rcx,[rsi+0x60]; call real; post; ret
 // (F25: the real call is now a call, so the post-call can write the instance; rax is kept across both.)
 // The probe gets rcx (the instance, as the game passed it) and rdx = rsi (the node); rdx is preserved for the real function.
-constexpr uintptr_t kReticleCallRva = 0x1A53B84;      // the 5-byte call E8 rel32
-constexpr uintptr_t kReticleLoadRva = 0x1A53B80;      // mov rcx,[rsi+0x60] (48 8B 4E 60), the 4 bytes before the call
-constexpr uintptr_t kReticleFnRva = 0x43DC580;        // the real function the call targets
-const uint8_t kReticleExpect[9] = {0x48, 0x8B, 0x4E, 0x60, 0xE8, 0xF7, 0x89, 0x98, 0x02};
+constexpr uintptr_t kReticleCallRva = 0x1A54484;      // the 5-byte call E8 rel32
+constexpr uintptr_t kReticleLoadRva = 0x1A54480;      // mov rcx,[rsi+0x60] (48 8B 4E 60), the 4 bytes before the call
+constexpr uintptr_t kReticleFnRva = 0x43DC860;        // the real function the call targets
+const uint8_t kReticleExpect[9] = {0x48, 0x8B, 0x4E, 0x60, 0xE8, 0xD7, 0x83, 0x98, 0x02};
 uint8_t* g_reticleStub = nullptr;                     // frame thread only: the stub page (kept after a restore)
 bool g_reticleInstalled = false;                      // frame thread only: the call points at the stub
-int32_t g_reticleOrigRel = 0;                         // the original rel32 (0x029889F7 on 337337)
+int32_t g_reticleOrigRel = 0;                         // the original rel32 (0x029883D7 on 337574)
 bool g_reticleRefusalNoted = false;                   // frame thread only
 
 __declspec(noinline) bool guardedStoreDword(uintptr_t address, uint32_t value) noexcept {
@@ -4997,7 +4997,7 @@ __declspec(noinline) bool guardedStoreDword(uintptr_t address, uint32_t value) n
         return false;
     }
 }
-// A single 4-byte store to the rel32 at call+1. The rel32 lies within one 64-byte cache line (its bytes are 0x1A53B85..0x1A53B88), so one
+// A single 4-byte store to the rel32 at call+1. The rel32 lies within one 64-byte cache line (its bytes are 0x1A54485..0x1A54488), so one
 // store is single-copy atomic on x86; the instruction is not torn for a thread that is executing it.
 bool storeRel32(uintptr_t address, int32_t rel) noexcept {
     DWORD old = 0;
@@ -5031,7 +5031,7 @@ void reticleTick(bool want, const char* reason) {
             return;
         }
         if (std::memcmp(cur, kReticleExpect, sizeof(cur)) != 0) {
-            refuseReticle("the bytes at +0x1A53B80 are not mov rcx,[rsi+0x60] and call 0x43DC580");
+            refuseReticle("the bytes at +0x1A54480 are not mov rcx,[rsi+0x60] and call 0x43DC860");
             return;
         }
         int32_t origRel = 0;
@@ -5104,7 +5104,7 @@ void reticleTick(bool want, const char* reason) {
 }
 
 // F16: the game re-sends the HUD layout only when its own margins or [HRC+0x290] say so (RE: the byte is set to 1 again after the re-send, at
-// 0x1AF467B). When the on-state, a group offset or the spread changes, one re-send is asked for by writing 0 to [HRC+0x290] (guarded). The hook above
+// 0x1AF4F7B). When the on-state, a group offset or the spread changes, one re-send is asked for by writing 0 to [HRC+0x290] (guarded). The hook above
 // then applies the offsets, or their absence, to the new layout.
 struct LayoutStamp {
     bool on = false;
@@ -5235,12 +5235,12 @@ void f116VerifyOnce(uintptr_t base) {
     const char* why = nullptr;
     char slotWhy[160] = {};
     if (!g_f9Armed[1]) why = "the HRC submit probe (P2) is not installed";
-    else if (!bytesMatch(base + f116::kGateSiteRva, f116::kGateSitePin, sizeof(f116::kGateSitePin))) why = "the gate's call site (+0x1A52ED7) is not build 337337's";
-    else if (!bytesMatch(base + f116::kTestRva, f116::kTestPin, sizeof(f116::kTestPin))) why = "the HUD meshes' test (+0x1ACDFB0) is not build 337337's";
-    else if (!bytesMatch(base + f116::kPushRva, f116::kPushPin, sizeof(f116::kPushPin))) why = "the counter's push (+0x1A87BB0) is not build 337337's";
-    else if (!bytesMatch(base + f116::kPopRva, f116::kPopPin, sizeof(f116::kPopPin))) why = "the counter's pop (+0x1ACF940) is not build 337337's";
-    else if (!bytesMatch(base + f116::kSiblingPushRva, f116::kSiblingPushPin, sizeof(f116::kSiblingPushPin))) why = "the sibling's push (+0x1A87DD0) is not build 337337's";
-    else if (!bytesMatch(base + f116::kSiblingPopRva, f116::kSiblingPopPin, sizeof(f116::kSiblingPopPin))) why = "the sibling's pop (+0x1ACFE10) is not build 337337's";
+    else if (!bytesMatch(base + f116::kGateSiteRva, f116::kGateSitePin, sizeof(f116::kGateSitePin))) why = "the gate's call site (+0x1A537D7) is not build 337574's";
+    else if (!bytesMatch(base + f116::kTestRva, f116::kTestPin, sizeof(f116::kTestPin))) why = "the HUD meshes' test (+0x1ACE8B0) is not build 337574's";
+    else if (!bytesMatch(base + f116::kPushRva, f116::kPushPin, sizeof(f116::kPushPin))) why = "the counter's push (+0x1A884B0) is not build 337574's";
+    else if (!bytesMatch(base + f116::kPopRva, f116::kPopPin, sizeof(f116::kPopPin))) why = "the counter's pop (+0x1AD0240) is not build 337574's";
+    else if (!bytesMatch(base + f116::kSiblingPushRva, f116::kSiblingPushPin, sizeof(f116::kSiblingPushPin))) why = "the sibling's push (+0x1A886D0) is not build 337574's";
+    else if (!bytesMatch(base + f116::kSiblingPopRva, f116::kSiblingPopPin, sizeof(f116::kSiblingPopPin))) why = "the sibling's pop (+0x1AD0710) is not build 337574's";
     else {
         for (size_t i = 0; i < f116::kSlotCount && !why; ++i) {
             uint64_t q = 0;
@@ -5425,7 +5425,7 @@ struct F9ProbeSpec {
 bool installF9ProbeInto(F9Probe& pr, const F9ProbeSpec& s, uintptr_t base, size_t* stolenOut, std::string* whyOut) {
     const uintptr_t target = base + s.rva;
     if (!bytesMatch(target, s.prologue, s.prologueBytes)) {
-        *whyOut = "the prologue bytes are not build 337337's";
+        *whyOut = "the prologue bytes are not build 337574's";
         return false;
     }
     size_t covered = 0;
@@ -6138,7 +6138,7 @@ uint64_t __fastcall f114bOwnerXformHooked(void* owner, void* out, uint64_t c, ui
     return result;
 }
 
-// F154: the screen-space pick mesh owner's transform (the owner's vtable +0x10 at exe+0x47C7B30, rcx the owner, rdx the output block), VR only, installed on the first
+// F154: the screen-space pick mesh owner's transform (the owner's vtable +0x10 at exe+0x47C7F30, rcx the owner, rdx the output block), VR only, installed on the first
 // VR frame after F111's hooks were tried. After the game's function filled its block, the lever it applied (rho = out scale / the entry's scale, and q' =
 // the position after it) is kept per owner with the native frame, for the placement that follows (panelCursorApply), and the fov fields the game computed rho
 // from are read once a frame as a cross-check. Nothing is written.
@@ -6196,7 +6196,7 @@ void installF154Once() {
         g_f154Armed.store(true, std::memory_order_release);
     }
     const bool armed = g_f154Armed.load(std::memory_order_acquire);
-    Log::get().note("panel lever (F154): lever hook %s at EliteDangerous64.exe+0x%llX (the screen-space pick mesh owner's vtable +0x10, build 337337, "
+    Log::get().note("panel lever (F154): lever hook %s at EliteDangerous64.exe+0x%llX (the screen-space pick mesh owner's vtable +0x10, build 337574, "
                     "prologue and slot verified; the lever and the fields it comes from are read, nothing is written), profile vr%s%s",
                     armed ? "armed" : "NOT armed", static_cast<unsigned long long>(y::kOwnerRva), armed ? "" : ": ", armed ? "" : why.c_str());
 }
@@ -6246,11 +6246,11 @@ void installF111Once() {
             if (n > 0) at += static_cast<size_t>(n);
         }
     }
-    Log::get().note("panel pointer (F111): hooks armed %zu of 4 (update +0x%llX, placement +0x%llX, ray hit +0x%llX, cursor window +0x%llX, build 337337, "
+    Log::get().note("panel pointer (F111): hooks armed %zu of 4 (update +0x%llX, placement +0x%llX, ray hit +0x%llX, cursor window +0x%llX, build 337574, "
                     "prologues and vtable slots verified; read only, open on foot: native stereo in VR, the journal in flat)%s%s",
                     armed, static_cast<unsigned long long>(p::kUpdateRva), static_cast<unsigned long long>(p::kPlaceRva),
                     static_cast<unsigned long long>(p::kRayHitRva), static_cast<unsigned long long>(p::kWindowRva), at ? ": " : "", why);
-    // F114b: the pick mesh owner's transform (vtable +0x10 of the owner's vtable at 0x5693FC0), behind its slot and prologue.
+    // F114b: the pick mesh owner's transform (vtable +0x10 of the owner's vtable at 0x5694220), behind its slot and prologue.
     namespace q = nofoot::f114b;
     const F9ProbeSpec ownerSpec{"native-on-foot-pick-owner-transform", q::kOwnerXformRva, q::kOwnerXformPrologue, sizeof(q::kOwnerXformPrologue),
                                 q::kOwnerXformStolen, reinterpret_cast<void*>(&f114bOwnerXformHooked), "owner transform"};
@@ -6263,7 +6263,7 @@ void installF111Once() {
         g_f114bProbe.gate.store(0, std::memory_order_seq_cst);
         g_f114bArmed = true;
     }
-    Log::get().note("panel pointer (F114b): owner transform hook %s at EliteDangerous64.exe+0x%llX (the pick mesh owner's vtable +0x10, build 337337, "
+    Log::get().note("panel pointer (F114b): owner transform hook %s at EliteDangerous64.exe+0x%llX (the pick mesh owner's vtable +0x10, build 337574, "
                     "prologue and slot verified; read only), profile %s%s%s",
                     g_f114bArmed ? "armed" : "NOT armed", static_cast<unsigned long long>(q::kOwnerXformRva), runtimeFlatProfile() ? "flat" : "vr",
                     g_f114bArmed ? "" : ": ", g_f114bArmed ? "" : w.c_str());
@@ -6505,21 +6505,21 @@ void f111Tick(uint64_t now) {
 // ---- F22: the training load wait (read only), camera rig probes A and B (read only), and look to aim -----------------------------------
 // Every hook here follows the F9 probe pattern: the prologue bytes are verified before any write, a near relay carries the callback, and an
 // install refusal is logged with its reason and leaves the game as it was. Addresses are build 334925's (Steam exe checked offline, 2026-10-23; retargeted from 332841, Epic exe checked 2026-10-14).
-constexpr uintptr_t kLoadWaitRva = 0x2655310;   // the load pipeline's wait condition: vtable slot 3 of +0x534D710; false = waiting on ReadyToAllocIDs
+constexpr uintptr_t kLoadWaitRva = 0x2655D70;   // the load pipeline's wait condition: vtable slot 3 of +0x534D870; false = waiting on ReadyToAllocIDs
 const uint8_t kLoadWaitPrologue[10] = {0x48, 0x89, 0x5C, 0x24, 0x20, 0x57, 0x48, 0x83, 0xEC, 0x20};
-constexpr uintptr_t kLookUpdateRva = 0x19D5390; // PlayerHumanoidControlActivity update: act in rcx; reads rotate-abs at [[act+0x190]+0x18]
+constexpr uintptr_t kLookUpdateRva = 0x19D5C90; // PlayerHumanoidControlActivity update: act in rcx; reads rotate-abs at [[act+0x190]+0x18]
 const uint8_t kLookUpdatePrologue[32] = {0x48, 0x8B, 0xC4, 0x48, 0x89, 0x58, 0x10, 0x48, 0x89, 0x70, 0x18, 0x48, 0x89, 0x78, 0x20, 0x55,
                                          0x41, 0x54, 0x41, 0x55, 0x41, 0x56, 0x41, 0x57, 0x48, 0x8D, 0xA8, 0x08, 0xFF, 0xFF, 0xFF, 0x48};
-constexpr uintptr_t kAdsActionReadRva = 0x19D5C11;
+constexpr uintptr_t kAdsActionReadRva = 0x19D6511;
 const uint8_t kAdsActionReadBytes[31] = {0x48, 0x8B, 0x8E, 0x88, 0x00, 0x00, 0x00, 0x48, 0x8B, 0x01, 0x4C, 0x8B, 0x80, 0x30, 0x01, 0x00,
                                          0x00, 0x48, 0x8B, 0x86, 0xC0, 0x01, 0x00, 0x00, 0x0F, 0xB6, 0x50, 0x24, 0x41, 0xFF, 0xD0};
-constexpr uintptr_t kLookProcRva = 0x1ADD130;  // the processor: comp in rcx, dt in xmm1; its yaw delta is stored at comp+0x624
+constexpr uintptr_t kLookProcRva = 0x1ADDA30;  // the processor: comp in rcx, dt in xmm1; its yaw delta is stored at comp+0x624
 const uint8_t kLookProcPrologue[5] = {0x48, 0x8B, 0xC4, 0x55, 0x56};
 constexpr uintptr_t kLookUpdPitchOff = 0x198, kLookUpdRotOff = 0x190, kLookActValueOff = 0x18;   // act+0x190 and +0x198 are the action pointers
 // F109 (RE analysis\decomp\verify_20261025_onfoot_look_input.txt, build 334925): the right stick's look is its own pair of actions, read by the same update
-// (act+0x180 yaw, act+0x188 pitch, value +0x18; 0x19D54C9 / 0x19D54AD), curved and handed to the sink beside the mouse's; the processor adds it as
+// (act+0x180 yaw, act+0x188 pitch, value +0x18; 0x19D5DC9 / 0x19D5DAD), curved and handed to the sink beside the mouse's; the processor adds it as
 // dt * rate * stick. The springs' rates (comp+0x770 / +0x78C, critically damped, their velocities at +0x780 / +0x79C) enter the sum as dt * yaw rate and
-// -dt * pitch rate (0x1ADD677 / 0x1ADD691); the aim takes the whole delta in the call (0x193A560 on comp+0x7B8). F109b: the float at comp+0x7B8 itself does
+// -dt * pitch rate (0x1ADDF77 / 0x1ADDF91); the aim takes the whole delta in the call (0x193AEC0 on comp+0x7B8). F109b: the float at comp+0x7B8 itself does
 // not follow the aim (the F109 flight read +0.00 deg where the game applied 5-35 deg), so the avatar's turn is the summed delta (g_f109TotalYaw), not that field.
 constexpr uintptr_t kLookUpdStickYawOff = 0x180, kLookUpdStickPitchOff = 0x188;
 constexpr uintptr_t kCompSpringYawRateOff = 0x780, kCompSpringPitchRateOff = 0x79C;
@@ -6549,10 +6549,10 @@ uint64_t g_lookHeadMs = 0;       // under g_f9Lock: when g_lookHead was read
 std::atomic<uint32_t> g_lookUpdCalls{0}, g_lookProcCalls{0};
 
 // ---- F23 (Part E, TEMPORARY, read only): the load pipeline's stage timers ("load stages:") ---------------------------------------------
-// The dispatcher (EliteDangerous64.exe+0x1CE6650, a virtual): rdx = pipeline node, obj = rdx - 0x20 (rdx 0 is skipped), rcx unused, xmm2 = dt,
+// The dispatcher (EliteDangerous64.exe+0x1CE6F70, a virtual): rdx = pipeline node, obj = rdx - 0x20 (rdx 0 is skipped), rcx unused, xmm2 = dt,
 // returns al. Pre-hook only: the observation reads the state the previous call left, then the original runs and its result is returned unchanged.
 // The relay uses RAX only, so rdx and xmm2 reach the callback and the original intact (the same check as the processor hook).
-constexpr uintptr_t kStageDispatchRva = 0x1CE6650;
+constexpr uintptr_t kStageDispatchRva = 0x1CE6F70;
 const uint8_t kStageDispatchPrologue[16] = {0x40, 0x55, 0x41, 0x54, 0x48, 0x83, 0xEC, 0x38, 0x45, 0x33, 0xE4, 0x0F, 0x29, 0x74, 0x24, 0x20};
 constexpr uintptr_t kStageTableRva = 0x5F43810;   // 21 entries, stride 0x30; entry+0 is a char* into .rdata (the stage name)
 constexpr size_t kStageCount = 21, kStageEntryStride = 0x30, kStageNameMax = 48;
@@ -6746,7 +6746,7 @@ void loadStagesFrameTick(uint64_t nowMs) {
 // shim that moves xmm2 to xmm1 and jumps to the trampoline: the same move the thunk makes, so the original sees what the game gave it. The shim's jump
 // target is a slot written after the install (before the gate opens). Prologues verified before writing (F9Probe install). No hook writes a line per call.
 namespace f28 {
-constexpr uintptr_t kStartRva = 0x1DC2630, kDtorRva = 0x1D50700, kCtorRva = 0x1D3C7C0, kStateRva = 0x1DBD640, kRirRva = 0x656470, kDeactRva = 0x8349D0;
+constexpr uintptr_t kStartRva = 0x1DC2F50, kDtorRva = 0x1D51020, kCtorRva = 0x1D3D0E0, kStateRva = 0x1DBDF60, kRirRva = 0x656510, kDeactRva = 0x834A90;
 const uint8_t kStartB[9] = {0x40, 0x53, 0x48, 0x83, 0xEC, 0x30, 0x48, 0x8B, 0xD9};
 const uint8_t kDtorB[10] = {0x48, 0x89, 0x5C, 0x24, 0x08, 0x57, 0x48, 0x83, 0xEC, 0x20};
 const uint8_t kCtorB[16] = {0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x6C, 0x24, 0x10, 0x48, 0x89, 0x74, 0x24, 0x18, 0x57};
@@ -6754,7 +6754,7 @@ const uint8_t kStateB[13] = {0x48, 0x89, 0x5C, 0x24, 0x18, 0x57, 0x48, 0x81, 0xE
 const uint8_t kRirB[8] = {0x48, 0x81, 0x79, 0x18, 0x00, 0x10, 0x00, 0x00};
 const uint8_t kDeactB[9] = {0x40, 0x53, 0x48, 0x83, 0xEC, 0x20, 0x48, 0x8B, 0xD9};
 // The owner's ActivitySet Remove. Prologue read from the Epic exe: whole instructions, no calls or RIP-relative operands in the stolen bytes.
-constexpr uintptr_t kRemoveRva = 0x4D3FCD0;
+constexpr uintptr_t kRemoveRva = 0x4D3FEB0;
 const uint8_t kRemoveB[19] = {0x48, 0x89, 0x5C, 0x24, 0x08, 0x57, 0x48, 0x83, 0xEC, 0x30, 0x48, 0x8B, 0xF9, 0x48, 0x8B, 0xDA, 0x48, 0x8B, 0xCA};
 enum { kStart, kDtor, kCtor, kState, kRir, kDeact, kRemove, kCount };
 const char* const kNames[kCount] = {"Start", "Dtor", "Ctor", "State", "RIR", "Deact", "Remove"};
@@ -6801,13 +6801,13 @@ void f28Untrack(uint64_t act) {
 // only when the destroyed CTSA had not reached sessions (state at the destroy not 10) and it came within 10 s of the destroy (f30DestroyNote,
 // the Deactivate hook); a cycle ends (g_f30Dead cleared) when it is recovered, declined, gives up, or 10 s pass with no Deactivate.
 // B (recover, f30RecoverTick, from the owner AM's Update after the original returns): after a CTSA is destroyed and a load is pending (a Deactivate
-//   after the destroy), with the IDProvider link down, the owner AM gets a new CTSA the game's way (+0x4D3E6E0, +0x4D40980, +0x4D3FB40, +0x4D3EC40),
-//   and StartPending (+0x4D40D70) once if no Start follows within 1 s. Two attempts per pending load. The AM owns the objects: nothing here frees one.
+//   after the destroy), with the IDProvider link down, the owner AM gets a new CTSA the game's way (+0x4D3E8C0, +0x4D40B60, +0x4D3FD20, +0x4D3EE20),
+//   and StartPending (+0x4D40F50) once if no Start follows within 1 s. Two attempts per pending load. The AM owns the objects: nothing here frees one.
 namespace f30 {
 constexpr uint64_t kFirstAttemptMs = 8000, kRecoverQuietMs = 10000, kStartWaitMs = 1000;
 constexpr uint32_t kAttempts = 2;
-constexpr uintptr_t kUpdateRva = 0x4D3F080, kSetInitRva = 0x4D3E6E0, kSetInsertRva = 0x4D40980, kInstantiateRva = 0x4D3FB40,
-                    kSetFreeRva = 0x4D3EC40, kStartPendingRva = 0x4D40D70, kTypeKeyRva = 0x6046A38;
+constexpr uintptr_t kUpdateRva = 0x4D3F260, kSetInitRva = 0x4D3E8C0, kSetInsertRva = 0x4D40B60, kInstantiateRva = 0x4D3FD20,
+                    kSetFreeRva = 0x4D3EE20, kStartPendingRva = 0x4D40F50, kTypeKeyRva = 0x6046A38;
 const uint8_t kUpdateB[11] = {0x41, 0x56, 0x48, 0x83, 0xEC, 0x60, 0x48, 0x89, 0x5C, 0x24, 0x70};
 const uint8_t kSetInitB[6] = {0x40, 0x53, 0x48, 0x83, 0xEC, 0x20};
 const uint8_t kSetInsertB[8] = {0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x74};
@@ -7063,7 +7063,7 @@ void f30RecoverTick(void* am, uint64_t ms) {
     if (!g_f30StartPendingDone && ms - g_f30AttemptMs >= f30::kStartWaitMs && g_f30StartSeq.load() == g_f30AttemptStart) {
         g_f30StartPendingDone = true;
         const bool ok = f30StartPendingSafe(g_f30Base, am);
-        Log::get().note("connection retry: no Start within 1 s of attempt %u: StartPending (+0x4D40D70) on the owner AM %s",
+        Log::get().note("connection retry: no Start within 1 s of attempt %u: StartPending (+0x4D40F50) on the owner AM %s",
                         static_cast<unsigned>(g_f30Attempts), ok ? "returned" : "FAULTED (SEH)");
     }
     const bool timedOut = ms - g_f30AttemptMs >= f30::kRecoverQuietMs;
@@ -7203,7 +7203,7 @@ bool __fastcall loadWaitHooked(void* self, void* a2, void* a3, void* a4) {
     return r;
 }
 
-// Probe B (read only), called from the P1 callback for each AMC. The root getter is the game's own call at 0x3E622EF (rcx = [AMC+0x208], vt+0x20).
+// Probe B (read only), called from the P1 callback for each AMC. The root getter is the game's own call at 0x3E625EF (rcx = [AMC+0x208], vt+0x20).
 using F22RootFn = float* (__fastcall*)(void*);
 __declspec(noinline) bool callRootGetter(uintptr_t fn, uintptr_t obj, uintptr_t* outMatrix) noexcept {
     __try {
@@ -7256,7 +7256,7 @@ void rigProbeB(void* amc, uint64_t now) {
 }
 
 // ---- F24 Part F, F34: the marker entry (probes 1 to 3 are removed; the marker entry stays, always on in VR, for the same-call head read) ----
-constexpr uintptr_t kMarkerRva = 0x1A532C0;     // the marker render entry: rcx = this, rdx = list A, r8 = list B
+constexpr uintptr_t kMarkerRva = 0x1A53BC0;     // the marker render entry: rcx = this, rdx = list A, r8 = list B
 const uint8_t kMarkerPrologue[19] = {0x40, 0x55, 0x56, 0x57, 0x41, 0x54, 0x41, 0x55, 0x41, 0x56, 0x41, 0x57,
                                      0x48, 0x81, 0xEC, 0xF0, 0x02, 0x00, 0x00};
 F9Probe g_f24Marker;   // the marker entry's relay (the name is historical)
@@ -7656,8 +7656,8 @@ void f83ObserveNativeSelection(void* activity) noexcept {
     if (in.activityValid) in.sinkRead = guardedRead(a + 0x88, &sink, sizeof(sink)) && sink >= 0x10000 && sink <= UINTPTR_MAX - 0x1C0;
     in.sink = in.sinkRead ? sink : 0;
     bool codeOk = false;
-    if (in.sinkRead && g_base && guardedRead(sink, &vtable, sizeof(vtable)) && vtable == g_base + 0x52ADDA8 &&
-        guardedRead(vtable + 0x1B0, &getter, sizeof(getter)) && getter == g_base + 0x1A83110) {
+    if (in.sinkRead && g_base && guardedRead(sink, &vtable, sizeof(vtable)) && vtable == g_base + 0x52ADEA8 &&
+        guardedRead(vtable + 0x1B0, &getter, sizeof(getter)) && getter == g_base + 0x1A83A10) {
         const uint8_t expected[7] = {0x8B, 0x81, 0x80, 0x01, 0x00, 0x00, 0xC3};
         uint8_t got[7] = {};
         codeOk = guardedRead(getter, got, sizeof(got)) && std::memcmp(got, expected, sizeof(got)) == 0;
@@ -8711,7 +8711,7 @@ void f109TurnTick(uint64_t now, bool headStep, double dYaw, int ySign) noexcept 
         t.secMs = now;
         return;
     }
-    // F109b: the avatar's turn is the game's own look delta summed (comp+0x624, every call of the local processor: the aim takes it whole, RE 0x193A566). F109 read
+    // F109b: the avatar's turn is the game's own look delta summed (comp+0x624, every call of the local processor: the aim takes it whole, RE 0x193AEC6). F109 read
     // comp+0x7B8, which did not follow the aim (the F109 flight: +0.00 deg in seconds where the game applied the head aim's 5-35 deg), so every smooth second read as
     // the player's own turn being the asks' opposite. A tick counts only when the view's rows are fresh in it and in the tick before, so a rows gap's turn is
     // neither the view's (a stale base) nor the avatar's (the F109 flight: a 67 deg turn landed in the next second as -146 deg against -79).
@@ -9904,14 +9904,14 @@ std::string f9HrcValues(const F9HrcState& s) {
 }
 
 // ---- F18 (TEMPORARY), probe P1: the eye against the body --------------------------------------------------------------------------------
-// EliteDangerous64.exe+0x3E2ED00 is the avatar visibility job: rcx = the AMC, rdx = the job context, whose floats [rdx+0..8] are the camera position
+// EliteDangerous64.exe+0x3E2F000 is the avatar visibility job: rcx = the AMC, rdx = the job context, whose floats [rdx+0..8] are the camera position
 // the visibility code subtracts from the AMC origin. Read-only (F95c's head class swap around the game's call is native_on_foot_hooks.cpp's, nativeOnFootHeadShadowBegin
 // and End). The callback samples the local third-person AMC (amcLocal(), the same match as the
 // fade hook) once a second, under SEH, BEFORE it forwards to the game with its own arguments. The camera is read from [rdx]; the AMC's world matrix
 // comes from its transform call (origin at +0x30, rows 0-2 the basis); the body coordinates are (p - origin) dotted with each basis row. The head is
 // the neck census's head joint (avatar-root model space) taken through the same world matrix: that mapping is the assumption this probe tests.
 using F9Fn2 = uint64_t(__fastcall*)(void*, void*);
-constexpr uintptr_t kEyeProbeRva = 0x3E2ED00;
+constexpr uintptr_t kEyeProbeRva = 0x3E2F000;
 constexpr size_t kEyeProbeStolen = 5;   // mov [rsp+0x10],rdx (48 89 54 24 10); the next instructions are push, push, push, sub: no relative operand
 const uint8_t kEyeProbePrologue[32] = {0x48, 0x89, 0x54, 0x24, 0x10, 0x53, 0x57, 0x41, 0x56, 0x48, 0x81, 0xEC, 0xC0, 0x00, 0x00, 0x00,
                                        0x80, 0xA1, 0x2B, 0x03, 0x00, 0x00, 0xFD, 0x48, 0x8D, 0x81, 0xB8, 0x17, 0x00, 0x00, 0x48, 0x8B};
@@ -10061,7 +10061,7 @@ void eyeSample(void* amcPtr, void* jobPtr, uint64_t now) noexcept {
 // stepped 0.90..1.17 m along the body's up row for about 4 frames while the camera moved its usual 7-10 cm; the pin's 0.8 m cap tripped, F69a's crouch weight
 // went to 1 and the left hand missed its grip by 3-4 cm. Whether the RENDERER draws the body with that matrix is open, and it decides the fix (F86). This
 // trace records, per 3P game frame (the P1 frame index joins the sites): M3P and the camera in the model (the 3P P1 call), the FP root (the FP P1 call), the
-// body's world translation as the renderer packs it (the AMC submit job 0x3E2DE60 hands its records to 0x4D33990 from +0x3E2E2C2; read at the job's end,
+// body's world translation as the renderer packs it (the AMC submit job 0x3E2E160 hands its records to 0x4D33B70 from +0x3E2E5C2; read at the job's end,
 // after the body shift), the pin's demand and what it applied (pinRecord), and the hand error after the solve (the reach publication). Each site posts into its
 // own ring under a sequence count and never waits; the frame thread joins the frames older than the newest 3P frame (so every site has posted), steps the
 // tracker (native_on_foot_f85.h: four triggers, 16 frames before and 24 after, at most 8 events a minute) and prints.
@@ -10104,11 +10104,11 @@ F85Ring<F85Rec, kF85Ring> g_f85Rec3;
 F85Ring<F85Pin, kF85Ring> g_f85Pin;
 F85Ring<F85Hand, kF85Ring> g_f85Hand;
 std::atomic<uint32_t> g_f85LatestP1{0};   // the newest 3P game-frame index posted (the writer job joins under it)
-// F86b: the first-person half of the trace is gone (the FP AMC's submit job never calls 0x4D33990, the MGMC hook saw no submits on 334925): its record and
+// F86b: the first-person half of the trace is gone (the FP AMC's submit job never calls 0x4D33B70, the MGMC hook saw no submits on 334925): its record and
 // weapon sites, rings and fields were removed; the log says so once.
 std::atomic<uint64_t> g_f85P1Posts{0}, g_f85FpPosts{0}, g_f85JobsSeen{0}, g_f85RecPosts{0}, g_f85PinPosts{0}, g_f85HandPosts{0},
     g_f85JobCalls{0}, g_f85JobNoRecord{0};
-// The AMC submit job (0x3E2DE60) in flight on this thread: the 0x4D33990 calls made inside it (the AMC writer, from +0x3E2E2C2) leave their record pointers here.
+// The AMC submit job (0x3E2E160) in flight on this thread: the 0x4D33B70 calls made inside it (the AMC writer, from +0x3E2E5C2) leave their record pointers here.
 struct F85Job {
     uintptr_t amc = 0, recs = 0, stride = 0;
     uint32_t calls = 0, records = 0, firstCount = 0;
@@ -10118,7 +10118,7 @@ void f85JobBegin(uintptr_t amc) noexcept {
     t_f85Job = F85Job{};
     if (nativeOnFootActive()) t_f85Job.amc = amc;
 }
-// Inside the job: one 0x4D33990 call from the AMC writer (f54::recSubmitNote). The first call's pointer is the one read at the job's end.
+// Inside the job: one 0x4D33B70 call from the AMC writer (f54::recSubmitNote). The first call's pointer is the one read at the job's end.
 void f85JobRecord(uint64_t recs, uint64_t stride, uint64_t count) noexcept {
     F85Job& j = t_f85Job;
     if (!j.amc) return;
@@ -10465,8 +10465,8 @@ void f85Drain(uint64_t nowMs) noexcept {
                 char t[40];
                 f85TrigText(r.trig, t, sizeof(t));
                 Log::get().note("pin step (F85a): event %u starts at P1 frame %u (trigger %s; M3P up-step %+.1f cm, camera in the model moved %.1f cm, vy %+.2f m/s, hand lag %.2f cm, pin caps v%s h%s): %d frames "
-                                "before, this one and %d after, one line each; \"record\" is the body's world translation as the renderer packs it (the AMC writer's 0x4D33990 call from "
-                                "+0x3E2E2C2, read at the submit job's end), M3P the matrix G and the pin use; lengths in cm; the pose carry's line (F86a) follows each frame's",
+                                "before, this one and %d after, one line each; \"record\" is the body's world translation as the renderer packs it (the AMC writer's 0x4D33B70 call from "
+                                "+0x3E2E5C2, read at the submit job's end), M3P the matrix G and the pin use; lengths in cm; the pose carry's line (F86a) follows each frame's",
                                 r.eventNo, f, t, static_cast<double>(sf.stepUp) * 100.0, static_cast<double>(sf.camMoveCm), static_cast<double>(sf.vy), static_cast<double>(sf.handLagCm),
                                 sf.vClamp ? " TRIPPED" : " ok", sf.hClamp ? " TRIPPED" : " ok", r.nPre, StepTracker::kPost);
                 for (int i = 0; frameLines && i < r.nPre; ++i) {
@@ -10487,7 +10487,7 @@ void f85Drain(uint64_t nowMs) noexcept {
     StepSecond& s = d.tracker.sec;
     if (!d.saidFpGone) {   // F86b: said once
         d.saidFpGone = true;
-        Log::get().note("pin step (F85a): the first-person half is gone from this trace (F86b): the FP AMC's submit job never calls 0x4D33990 (the jobs 'without a record' of the F85 flight were all "
+        Log::get().note("pin step (F85a): the first-person half is gone from this trace (F86b): the FP AMC's submit job never calls 0x4D33B70 (the jobs 'without a record' of the F85 flight were all "
                         "its) and the MGMC hook saw no submit on 334925, so 'FP record minus F_root' and 'FP weapon record minus F_root' are no longer measured; the FP root of the FP P1 call "
                         "stays (the pose carry's F_i)");
     }
@@ -11033,7 +11033,7 @@ void bodyOffsetRead(float d[3]) noexcept {
 }
 std::atomic<uint64_t> g_bodyCalls{0};
 
-// The third-person AMC's render records (F35, from the static RE of the submit job 0x3E2DE60): 54 blocks of 0x680 bytes; each block holds four
+// The third-person AMC's render records (F35, from the static RE of the submit job 0x3E2E160): 54 blocks of 0x680 bytes; each block holds four
 // 0x150-byte records, the masks right after them. The offsets are the RE's; the flight checks them (the skipped count and the eye dump).
 namespace bodyrec {
 constexpr uintptr_t kRecBase = 0x1270;      // record k of block idx: AMC + kRecBase + idx*kStride + k*kRecSize
@@ -11053,7 +11053,7 @@ static_assert(kRecBase - kInstBase == 0xA0, "the instance pointers sit 0xA0 befo
 
 // The submit job's prologue (the post-hook's steal is its first 8 bytes: mov rax,rsp; mov [rax+8],rcx; push rbx). The whole 32 bytes are
 // verified at install: a mismatch refuses the hook with a line.
-constexpr uintptr_t kBodyShiftRva = 0x3E2DE60;
+constexpr uintptr_t kBodyShiftRva = 0x3E2E160;
 const uint8_t kBodyShiftPrologue[31] = {0x48, 0x8B, 0xC4, 0x48, 0x89, 0x48, 0x08, 0x53, 0x48, 0x81, 0xEC, 0x00, 0x01, 0x00, 0x00, 0xF6,
                                         0x81, 0x2B, 0x03, 0x00, 0x00, 0x02, 0x48, 0x8B, 0xD9, 0x0F, 0x84, 0xCF, 0x04, 0x00, 0x00};
 F9Probe g_bodyShift;
@@ -11418,11 +11418,11 @@ F94TargetPub f94TargetRead() noexcept {
 }
 // ---- F87p (TEMPORARY, read only): the interaction prompt's anchor -----------------------------------------------------------------------------------------
 // The prompt's point is the interactable model's `Root!Ui_interact` node, else the centre of the model's bounding box (analysis\onfoot_prompt_anchor_334925.txt). The
-// game hands it to the marker interface (vtable 0x52BC358 of the marker component) with SetMarker (slot +0x50) from three call sites and UpdateMarker (+0x60), and
+// game hands it to the marker interface (vtable 0x52BC458 of the marker component) with SetMarker (slot +0x50) from three call sites and UpdateMarker (+0x60), and
 // the label's indicator with UpdateIndicator (+0x48). F86f's key list was an atlas slot list, not an identity (keys 1 and 45..50 caught the waypoints); the role is
 // the call site. These probes change nothing: three vtable slots are swapped for trampolines that count, record the arguments and jump to the game's function, and
 // three call sites of the point's getters are swapped for stubs that record the point before and after and, once per entity, ask the model for its node and box
-// through the game's own calls (the sequence of 0x195AEC0, under SEH) and work out the box's front-face point. Gated on native stereo on foot and
+// through the game's own calls (the sequence of 0x195B820, under SEH) and work out the box's front-face point. Gated on native stereo on foot and
 // fix.native_on_foot_marker_fix. The render thread prints the lines; the hooks only count and post.
 namespace f87p {
 using nofoot::f87::Role;
@@ -11489,7 +11489,7 @@ struct PreRec {
 thread_local PreRec t_pre;
 
 __declspec(noinline) bool readP(uint64_t ptr, float out[4]) noexcept { return ptr && guardedRead(static_cast<uintptr_t>(ptr), out, 16); }
-// The model query, the sequence of 0x195AEC0 (pinned at install): the entity reference -> the entity -> its component table -> the model component -> FindNode, then
+// The model query, the sequence of 0x195B820 (pinned at install): the entity reference -> the entity -> its component table -> the model component -> FindNode, then
 // the bounds and the world matrix. Under SEH: a fault is a failed probe, not a crash.
 __declspec(noinline) void querySeh(uint64_t ref, uint32_t typeId, const char* name, Query* q) noexcept {
     __try {
@@ -11569,7 +11569,7 @@ void __fastcall markerRecord(uint64_t slot, uint64_t ret, const uint64_t* regs, 
     if (role == nofoot::f87::kRoleNearby) g_nearbyMask.fetch_or(1ull << (key >= 0 && key < 63 ? key : 63), std::memory_order_relaxed);
     // nothing is focused by the focus prompt: it clears only a key it set itself (F92c: the focus indicator's key is the label owner's and stays)
     if (role == nofoot::f87::kRoleFocusHidden) focusEvent(nofoot::f87::kFocusEvPromptHidden, -1);
-    // F92c: the indicator owner's SetMarker. Its caller (0x1AE7E10's own return address, 0x68 above the stack at the call) says the type: 1000 the focused
+    // F92c: the indicator owner's SetMarker. Its caller (0x1AE8710's own return address, 0x68 above the stack at the call) says the type: 1000 the focused
     // interactable's indicator (the label's owner), 1001 another interactable's.
     bool indicatorFocus = false;
     if (role == nofoot::f87::kRoleIndicator) {
@@ -11729,7 +11729,7 @@ void tick(bool want, const char* reason) {
         for (uint32_t i = 0; i < f87::kPinCount; ++i) {
             const f87::Pin& pin = f87::kPins[i];
             if (!bytesMatch(g_base + pin.rva, pin.bytes, pin.len)) {
-                refuse(std::string("the bytes of ") + pin.name + " at +0x" + [&] { char b[16]; std::snprintf(b, sizeof(b), "%X", pin.rva); return std::string(b); }() + " are not build 337337's");
+                refuse(std::string("the bytes of ") + pin.name + " at +0x" + [&] { char b[16]; std::snprintf(b, sizeof(b), "%X", pin.rva); return std::string(b); }() + " are not build 337574's");
                 return;
             }
         }
@@ -11801,8 +11801,8 @@ void tick(bool want, const char* reason) {
         }
         g_installed = true;
         g_refusalLast.clear();
-        Log::get().note("prompt anchor (F87p): slots +0x48/+0x50/+0x60 hooked, bytes verified (%u pins; vtable EliteDangerous64.exe+0x52BC358 slots -> counting trampolines; getter calls "
-                        "+0x1AE806F, +0x1ADC71D, +0x1AE30B8 -> read-only stubs); nothing is written to the game's data", f87::kPinCount);
+        Log::get().note("prompt anchor (F87p): slots +0x48/+0x50/+0x60 hooked, bytes verified (%u pins; vtable EliteDangerous64.exe+0x52BC458 slots -> counting trampolines; getter calls "
+                        "+0x1AE896F, +0x1ADD01D, +0x1AE39B8 -> read-only stubs); nothing is written to the game's data", f87::kPinCount);
         return;
     }
     if (!g_installed) return;
@@ -12252,7 +12252,7 @@ void f86CarryEnd(uintptr_t amc) noexcept {
 uint64_t __fastcall bodyShiftHooked(uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t s5, uint64_t s6, uint64_t s7, uint64_t s8) {
     const F35Fn original = reinterpret_cast<F35Fn>(g_bodyShift.original);
     if (!original) return 0;
-    f85JobBegin(static_cast<uintptr_t>(a1));   // F85a: the 0x4D33990 calls made inside this job leave their record pointers
+    f85JobBegin(static_cast<uintptr_t>(a1));   // F85a: the 0x4D33B70 calls made inside this job leave their record pointers
     const uint64_t r = original(a1, a2, a3, a4, s5, s6, s7, s8);
     g_bodyCalls.fetch_add(1, std::memory_order_relaxed);
     const bool local = a1 && a1 == localAmcPointer();
@@ -16520,46 +16520,46 @@ void installBodyShiftOnce() {
     size_t stolen = 0;
     std::string why;
     if (installF9ProbeInto(g_bodyShift, spec, base, &stolen, &why))
-        Log::get().note("native on foot body shift: installed at EliteDangerous64.exe+0x3E2DE60, stolen=%zu bytes, prologue %zu bytes verified (post-hook: "
+        Log::get().note("native on foot body shift: installed at EliteDangerous64.exe+0x3E2E160, stolen=%zu bytes, prologue %zu bytes verified (post-hook: "
                         "the local third-person AMC's render records, only in body mode)", stolen, sizeof(kBodyShiftPrologue));
     else
-        Log::get().note("native on foot body shift: NOT installed at EliteDangerous64.exe+0x3E2DE60 -- %s. The body mode is off; the game was not touched.",
+        Log::get().note("native on foot body shift: NOT installed at EliteDangerous64.exe+0x3E2E160 -- %s. The body mode is off; the game was not touched.",
                         why.c_str());
 }
 
 // ---- F54 (TEMPORARY): the held weapon, the MotionGraphModelComponent records ----------------------------------------------------------
-// The static RE (build 332841, the same code in 334925): the held weapon is most likely a MotionGraphModelComponent (MGMC). Its submit job 0x447B4A0 (reached only
-// through the thunk 0x44455EA; rcx = the MGMC) skips an object whose view mask [obj+0x380] is zero, else writes ONE 0x150-byte record at
+// The static RE (build 332841, the same code in 334925): the held weapon is most likely a MotionGraphModelComponent (MGMC). Its submit job 0x447B780 (reached only
+// through the thunk 0x44458CA; rcx = the MGMC) skips an object whose view mask [obj+0x380] is zero, else writes ONE 0x150-byte record at
 // obj+0x230, its position at obj+0x240..0x248 and a copy at obj+0x354..0x35C, rewritten from the instance's matrix every run (an add after
-// the job is not cumulative), and hands the record's pointer to 0x4D33990, which the renderer reads later (deferred, as the AMC's 0x3E2DE60).
+// the job is not cumulative), and hands the record's pointer to 0x4D33B70, which the renderer reads later (deferred, as the AMC's 0x3E2E160).
 // The viewmodel byte is obj+0x1C8. MEASURE (always on in VR, read only; lines once a second while native stereo is on foot): a post-hook on
 // the job tables each MGMC with a non-zero mask (pointer, the byte, the mask, the record position, its distance to the FP and 3P handAttach
-// joints); a pre-hook on 0x4D33990 tallies its callers by return address (the AMC's excluded) with the record nearest an FP handAttach joint.
+// joints); a pre-hook on 0x4D33B70 tallies its callers by return address (the AMC's excluded) with the record nearest an FP handAttach joint.
 // (F66: the shift of the local FP weapon with the FP raise, fix.native_on_foot_body_raise_fp, is gone: the hooks only measure.)
 // Inside both hooks: no allocation, logging or locks (one try-flag that skips, never waits); every read and write under SEH. The frame thread
 // publishes the joints (seqlock) and drains the counters and tables once a second.
 namespace f54 {
-constexpr uintptr_t kMgmcRva = 0x447B4A0;
+constexpr uintptr_t kMgmcRva = 0x447B780;
 const uint8_t kMgmcPrologue[35] = {0x48, 0x8B, 0xC4, 0x48, 0x89, 0x70, 0x20, 0x57, 0x48, 0x81, 0xEC, 0xC0, 0x00, 0x00, 0x00, 0x48, 0x8D, 0xB1,
                                    0x80, 0x03, 0x00, 0x00, 0x48, 0x8B, 0xF9, 0x48, 0x83, 0x3E, 0x00, 0x0F, 0x84, 0xE9, 0x03, 0x00, 0x00};
 constexpr size_t kMgmcStolen = 8;   // mov rax,rsp; mov [rax+0x20],rsi; push rdi (no RIP-relative operand; the relay enters before they run)
-constexpr uintptr_t kRecRva = 0x4D33990;
+constexpr uintptr_t kRecRva = 0x4D33B70;
 const uint8_t kRecPrologue[24] = {0x4C, 0x8B, 0xDC, 0x4D, 0x89, 0x4B, 0x20, 0x4D, 0x89, 0x43, 0x18, 0x55,
                                   0x56, 0x57, 0x41, 0x55, 0x41, 0x56, 0x41, 0x57, 0x48, 0x83, 0xEC, 0x68};
 constexpr size_t kRecStolen = 7;    // mov r11,rsp; mov [r11+0x20],r9
 constexpr uintptr_t kOffViewFlag = 0x1C8, kOffPos = 0x240, kOffPosCopy = 0x354, kOffMask = 0x380;
-constexpr uintptr_t kRecPosInRecord = 0x10;   // a record's position (every 0x4D33990 caller's records share the AMC layout)
-constexpr uint32_t kRetAmc = 0x3E2E2C2;
-constexpr uint32_t kRecScanCap = 256;           // records scanned per 0x4D33990 call for the nearest to the FP hand
+constexpr uintptr_t kRecPosInRecord = 0x10;   // a record's position (every 0x4D33B70 caller's records share the AMC layout)
+constexpr uint32_t kRetAmc = 0x3E2E5C2;
+constexpr uint32_t kRecScanCap = 256;           // records scanned per 0x4D33B70 call for the nearest to the FP hand
 constexpr uint32_t kNoBest = 0xFFFFFFFFu;
 struct KnownCaller {
     uint32_t ret;
     const char* name;
 };
-// The 0x4D33990 call sites the RE found (E8 calls: the return address is the call plus 5).
-const KnownCaller kKnown[] = {{0x3E2E2C2, "AMC"},           {0x447B8A4, "MGMC"},           {0x43DB155, "GUI mesh"},
-                              {0x240BD89, "root 0x240BBA0"}, {0x3250AC0, "root 0x3250930"}, {0x379F851, "root 0x379F340"},
-                              {0x3D27FD3, "root 0x3D277E0"}, {0x3F0214D, "root 0x3F01F80"}};
+// The 0x4D33B70 call sites the RE found (E8 calls: the return address is the call plus 5).
+const KnownCaller kKnown[] = {{0x3E2E5C2, "AMC"},           {0x447BB84, "MGMC"},           {0x43DB435, "GUI mesh"},
+                              {0x240C749, "root 0x240C560"}, {0x32521E0, "root 0x3252050"}, {0x37A1031, "root 0x37A0B20"},
+                              {0x3D282B3, "root 0x3D27AC0"}, {0x3F0244D, "root 0x3F02280"}};
 const char* knownName(uint32_t rva) noexcept {
     for (const KnownCaller& k : kKnown)
         if (k.ret == rva) return k.name;
@@ -16663,7 +16663,7 @@ void mgmcAfterSubmit(uint64_t obj) noexcept {
     s->calls.fetch_add(1, std::memory_order_relaxed);
 }
 
-// The 0x4D33990 callers, by return address (image RVA; 0xFFFFFFFF outside the image). The nearest record's details are written under a try-flag.
+// The 0x4D33B70 callers, by return address (image RVA; 0xFFFFFFFF outside the image). The nearest record's details are written under a try-flag.
 constexpr uint32_t kCallers = 32;
 struct CallerSlot {
     std::atomic<uint32_t> rva{0};   // 0 = free
@@ -16776,10 +16776,10 @@ void installOnce() noexcept {
                             reinterpret_cast<void*>(&mgmcSubmitHooked), "F54 MGMC submit"};
     if (installF9ProbeInto(g_mgmcHook, mspec, base, &stolen, &why)) {
         g_armedMgmc = true;
-        Log::get().note("native on foot weapon (F54): MGMC submit post-hook installed at EliteDangerous64.exe+0x447B4A0, stolen=%zu bytes, prologue %zu "
+        Log::get().note("native on foot weapon (F54): MGMC submit post-hook installed at EliteDangerous64.exe+0x447B780, stolen=%zu bytes, prologue %zu "
                         "bytes verified (measures every MGMC with a non-zero mask; read only)", stolen, sizeof(kMgmcPrologue));
     } else {
-        Log::get().note("native on foot weapon (F54): MGMC submit post-hook NOT installed at EliteDangerous64.exe+0x447B4A0 -- %s. The weapon is "
+        Log::get().note("native on foot weapon (F54): MGMC submit post-hook NOT installed at EliteDangerous64.exe+0x447B780 -- %s. The weapon is "
                         "not measured; the game was not touched.", why.c_str());
     }
     why.clear();
@@ -16788,10 +16788,10 @@ void installOnce() noexcept {
                             reinterpret_cast<void*>(&recSubmitHooked), "F54 record submit"};
     if (installF9ProbeInto(g_recHook, rspec, base, &stolen, &why)) {
         g_armedRec = true;
-        Log::get().note("native on foot weapon (F54): record submit pre-hook installed at EliteDangerous64.exe+0x4D33990, stolen=%zu bytes, prologue %zu "
-                        "bytes verified (read only: its callers by return address, the AMC's +0x3E2E2C2 excluded)", stolen, sizeof(kRecPrologue));
+        Log::get().note("native on foot weapon (F54): record submit pre-hook installed at EliteDangerous64.exe+0x4D33B70, stolen=%zu bytes, prologue %zu "
+                        "bytes verified (read only: its callers by return address, the AMC's +0x3E2E5C2 excluded)", stolen, sizeof(kRecPrologue));
     } else {
-        Log::get().note("native on foot weapon (F54): record submit pre-hook NOT installed at EliteDangerous64.exe+0x4D33990 -- %s. The game was not "
+        Log::get().note("native on foot weapon (F54): record submit pre-hook NOT installed at EliteDangerous64.exe+0x4D33B70 -- %s. The game was not "
                         "touched.", why.c_str());
     }
 }
@@ -17006,7 +17006,7 @@ void tick(uint64_t now) noexcept {
     }
     if (nRows > kRowLines)
         Log::get().note("native on foot weapon (F54): %u more MGMCs with mask != 0 not listed (farther from the hands)", nRows - kRowLines);
-    Log::get().note("native on foot weapon (F54): 0x4D33990 calls %llu this second: AMC (+0x3E2E2C2, excluded) %llu, %u other callers%s",
+    Log::get().note("native on foot weapon (F54): 0x4D33B70 calls %llu this second: AMC (+0x3E2E5C2, excluded) %llu, %u other callers%s",
                     static_cast<unsigned long long>(recCalls), static_cast<unsigned long long>(amcCalls), nCallers,
                     callerFull ? " (some calls lost: the caller table is full)" : "");
     for (uint32_t i = 0; i < nCallers; ++i) {
@@ -17026,13 +17026,13 @@ void tick(uint64_t now) noexcept {
 }  // namespace f54
 
 // ---- F49 (TEMPORARY): the pose freeze: the frAnim Animate post-hook---------------------------------------------------------------
-// The Animate handler 0x7444E0 (vtable 0x51C0060 slot +8; rcx unused, rdx = the job; job[0] = the evaluator X) runs on frAnim worker threads.
+// The Animate handler 0x744580 (vtable 0x51C0060 slot +8; rcx unused, rdx = the job; job[0] = the evaluator X) runs on frAnim worker threads.
 // After the original returns, for the local avatar's X only (pfz::g_localX, the census's plan): the output span ([job+0x28] when [X+0x210] is 0,
-// else [[X+0x1F0]+0xA0] when count-1 < [[X+0x1F0]+0xE0]; 0x44893C0 is never called), the frozen set's rest chain anchored at the hips' animated
+// else [[X+0x1F0]+0xA0] when count-1 < [[X+0x1F0]+0xE0]; 0x44896A0 is never called), the frozen set's rest chain anchored at the hips' animated
 // matrix, the probe's statistics and the span snapshot; with the key on and the frame thread's weight above 0, the frozen set's matrices are
 // written (blended toward the rest chain). Inside the hook: no allocation, no logging, no locks (one try-flag that skips, never waits), every read
 // and write under SEH. The frame thread names each failure once and prints the statistics every 5 s.
-constexpr uintptr_t kPfzAnimateRva = 0x7444E0;
+constexpr uintptr_t kPfzAnimateRva = 0x744580;
 const uint8_t kPfzAnimatePrologue[15] = {0x48, 0x83, 0xEC, 0x38, 0x4C, 0x8B, 0xD2, 0x48, 0x83, 0xC2, 0x08, 0x49, 0x8B, 0x42, 0x38};
 constexpr size_t kPfzAnimateStolen = 7;   // sub rsp,0x38; mov r10,rdx (no RIP-relative operand)
 F9Probe g_pfzHook;
@@ -24379,11 +24379,11 @@ void pfzInstallOnce() {
     std::string why;
     if (installF9ProbeInto(g_pfzHook, spec, base, &stolen, &why)) {
         g_pfzArmed = true;
-        Log::get().note("native on foot pose freeze: Animate post-hook installed at EliteDangerous64.exe+0x7444E0, stolen=%zu bytes, prologue %zu bytes "
+        Log::get().note("native on foot pose freeze: Animate post-hook installed at EliteDangerous64.exe+0x744580, stolen=%zu bytes, prologue %zu bytes "
                         "verified (the local avatar's X only; writes only with fix.native_on_foot_pose_freeze = on or the arm IK; F55: the FP X's snapshot "
                         "for the arm IK)", stolen, sizeof(kPfzAnimatePrologue));
     } else {
-        Log::get().note("native on foot pose freeze: NOT installed at EliteDangerous64.exe+0x7444E0 -- %s. The game was not touched.", why.c_str());
+        Log::get().note("native on foot pose freeze: NOT installed at EliteDangerous64.exe+0x744580 -- %s. The game was not touched.", why.c_str());
     }
 }
 
@@ -26555,7 +26555,7 @@ void installEyeProbeOnce() {
     size_t stolen = 0;
     std::string why;
     if (installF9ProbeInto(g_eyeProbe, spec, base, &stolen, &why)) {
-        Log::get().note("native on foot eye vs body: hook installed at EliteDangerous64.exe+0x3E2ED00, stolen=%zu bytes, prologue 32 bytes verified "
+        Log::get().note("native on foot eye vs body: hook installed at EliteDangerous64.exe+0x3E2F000, stolen=%zu bytes, prologue 32 bytes verified "
                         "(P1 reads only; F95c gives the local avatar's head parts the shadow-only class for the length of the game's call).", stolen);
     } else {
         Log::get().note("native on foot eye vs body: hook NOT installed -- %s. The game was not touched by it.", why.c_str());
@@ -26564,9 +26564,9 @@ void installEyeProbeOnce() {
 
 // ---- F141: the game's ADS sight point (since F143 the source of the ADS eye's shift), and the weapon readout's anchor ----------------------------------------------
 // native_on_foot_f141.h holds build 334925's addresses and the pure parts. Two hooks, installed once (VR, behind the identity check, with fix.native_on_foot on): the bend
-// 0x1944170 (HumanoidWeaponAiming's per-frame ADS bend; the detour reads the eye's aim dir, calls the game, then reads what the bend used: the eye matrix from
+// 0x1944AD0 (HumanoidWeaponAiming's per-frame ADS bend; the detour reads the eye's aim dir, calls the game, then reads what the bend used: the eye matrix from
 // memory where its getter points, and the ADS fraction, the sight handle's validity, its local position and the point transform through the same game calls
-// with the same arguments the bend makes) and the aim 0x19433F0 (the eye's aim dir at the shot, and the shot's world dir after it). Both only forward outside
+// with the same arguments the bend makes) and the aim 0x1943D50 (the eye's aim dir at the shot, and the shot's world dir after it). Both only forward outside
 // EDVR's ADS state (engaged or releasing, g_f141Want) and while native on foot is active. Every read is guardedRead, every call is under SEH with its target inside the game's
 // image; a fault drops the field and is counted, and the third fault inside one of the game's functions stands the hook down for the session (F147: a fault in game code may have
 // left a lock or a half-written cache behind, and the call was repeated every frame; the sight line then falls back to F139's table, one line says so). The point S is asked for
@@ -26743,7 +26743,7 @@ void f141AfterBend(uintptr_t act, uintptr_t ifaceIn, const float aimIn[4], bool 
         fault = fault || !s.in.wOk || !s.in.okRead;
         // F147: S only at an ADS fraction of 1.0 (the game fetches it no earlier), and not once a call has taken the hook down
         if (s.in.okRead && ok && s.in.wOk && s.in.w >= 1.0f && !g_f141Down.load(std::memory_order_relaxed)) {
-            // S = [act+0x68]->vt+0x38(out, 0x31D8EB0(act+0x198, tmp)), the bend's own sequence; 16-byte aligned as the game's stack slots are
+            // S = [act+0x68]->vt+0x38(out, 0x31DA5D0(act+0x198, tmp)), the bend's own sequence; 16-byte aligned as the game's stack slots are
             alignas(16) float tmp[16] = {};
             alignas(16) float in4[4] = {};
             alignas(16) float out[16] = {};
@@ -27255,7 +27255,7 @@ void f141RawULog(const WeaponUiPartSample& row, const char* item) noexcept {
     g_f141RawUKeys[g_f141RawULines++] = static_cast<uint16_t>(row.nameId);
     char text[420];
     nofoot::f141::formatMat16(row.attachment, text, sizeof(text));
-    Log::get().note("native on foot readout anchor (F141): raw floats, part %u (line %u of at most %u), item %s: U = %s (the weapon UI getter's 16 floats at 0x1AEFF40, in rows of "
+    Log::get().note("native on foot readout anchor (F141): raw floats, part %u (line %u of at most %u), item %s: U = %s (the weapon UI getter's 16 floats at 0x1AF0840, in rows of "
                     "four; its position is row 3, lanes 12..14, if the RE note is right, or column 3, lanes 3, 7 and 11)",
                     static_cast<unsigned>(row.nameId), g_f141RawULines, kF141RawCap, item, text);
 }
@@ -27380,13 +27380,13 @@ void installF14ProbesOnce() {
     if (!g_base) g_base = base;
     static const uint8_t kLayoutPrologue[32] = {0x48, 0x89, 0x5C, 0x24, 0x20, 0x55, 0x56, 0x57, 0x48, 0x8B, 0xEC, 0x48, 0x83, 0xEC, 0x40, 0x48,
                                                0x8B, 0xF9, 0x0F, 0x29, 0x74, 0x24, 0x30, 0x48, 0x8B, 0x89, 0xB8, 0x01, 0x00, 0x00, 0x48, 0x8B};
-    const F9ProbeSpec spec{"native-on-foot-hud-layout", 0x1A4C150, kLayoutPrologue, 32, 5, reinterpret_cast<void*>(&layoutHooked),
+    const F9ProbeSpec spec{"native-on-foot-hud-layout", 0x1A4CA50, kLayoutPrologue, 32, 5, reinterpret_cast<void*>(&layoutHooked),
                            "P4 (HUD layout)"};
     size_t stolen = 0;
     std::string why;
     if (installF9ProbeInto(g_f14Layout, spec, base, &stolen, &why)) {
         g_f14LayoutArmed = true;
-        Log::get().note("native on foot hud layout: hook installed at EliteDangerous64.exe+0x1A4C150, stolen=%zu bytes, prologue 32 bytes verified "
+        Log::get().note("native on foot hud layout: hook installed at EliteDangerous64.exe+0x1A4CA50, stolen=%zu bytes, prologue 32 bytes verified "
                         "(read only; temporary).", stolen);
     } else {
         Log::get().note("native on foot hud layout: hook NOT installed -- %s. The game was not touched by it.", why.c_str());
@@ -28710,22 +28710,22 @@ void f142Tick(uint64_t now) noexcept {
 }
 
 // ---- F20 (TEMPORARY): the game's own third-person model mode (fix.native_on_foot_body_mode = game | third) ----------------------------
-// HumanoidModelManager::SetMode (vtable slot 0x30 of the manager at EliteDangerous64.exe+0x52B51D0, build 334925) sets the model mode: 0 =
+// HumanoidModelManager::SetMode (vtable slot 0x30 of the manager at EliteDangerous64.exe+0x52B52D0, build 334925) sets the model mode: 0 =
 // first-person models, 1 = third-person models (the first-person avatar hidden, the third-person body and its weapon shown). It does not touch
 // the camera type, so the first-person view, the HUD gate and isFirstPerson stay as they are. Two hooks, both relays (avh::buildCallbackRelay):
 //   - a detour on SetMode: the game's requests for the local player are recorded and, while the body is wanted as third person, a request for
 //     0 (first-person models) is forwarded as 1, or as 0 while aiming down sights. EDVR's own calls go through the trampoline, never the detour.
-//   - an entry hook on the povCamera handler (EliteDangerous64.exe+0x19EC760, every humanoid, every frame): the original runs first, then the
+//   - an entry hook on the povCamera handler (EliteDangerous64.exe+0x19ED060, every humanoid, every frame): the original runs first, then the
 //     local player's mode is held at the desired value through the SetMode trampoline.
 // The hook threads never log: they queue events, and the frame boundary writes them.
 namespace {
-constexpr uintptr_t kModeSetRva = 0x1A4F800;                 // HumanoidModelManager::SetMode
-constexpr uintptr_t kModeVtableRva = 0x52B51D0;              // the manager's vtable; SetMode is its slot 0x30
+constexpr uintptr_t kModeSetRva = 0x1A50100;                 // HumanoidModelManager::SetMode
+constexpr uintptr_t kModeVtableRva = 0x52B52D0;              // the manager's vtable; SetMode is its slot 0x30
 constexpr uintptr_t kModeSetSlotOffset = 0x30;
 constexpr size_t kModeSetPrologueBytes = 22;
 constexpr uint8_t kModeSetPrologue[kModeSetPrologueBytes] = {0x40, 0x53, 0x48, 0x83, 0xEC, 0x20, 0x48, 0x8B, 0xD9, 0x39, 0x91,
                                                             0x30, 0x02, 0x00, 0x00, 0x75, 0x05, 0x45, 0x84, 0xC0, 0x74, 0x1F};
-constexpr uintptr_t kPovRva = 0x19EC760;                     // the povCamera joint handler, entered every frame for every humanoid
+constexpr uintptr_t kPovRva = 0x19ED060;                     // the povCamera joint handler, entered every frame for every humanoid
 constexpr size_t kPovPrologueBytes = 32;
 constexpr uint8_t kPovPrologue[kPovPrologueBytes] = {0x40, 0x53, 0x48, 0x83, 0xEC, 0x20, 0x48, 0x85, 0xD2, 0x48, 0x89, 0x74, 0x24, 0x30,
                                                     0x48, 0x8D, 0xB2, 0xB0, 0x01, 0x00, 0x00, 0xB8, 0xA0, 0x02, 0x00, 0x00, 0x48, 0x0F,
@@ -28922,15 +28922,15 @@ void installModeHooks() {
     }
     uintptr_t slot = 0;
     if (!guardedRead(base + kModeVtableRva + kModeSetSlotOffset, &slot, sizeof(slot)) || slot != base + kModeSetRva) {
-        modeRefuse("vtable slot 0x30 of the manager at EliteDangerous64.exe+0x52B51D0 is not SetMode at +0x1A4F800");
+        modeRefuse("vtable slot 0x30 of the manager at EliteDangerous64.exe+0x52B52D0 is not SetMode at +0x1A50100");
         return;
     }
     if (!bytesMatch(base + kModeSetRva, kModeSetPrologue, kModeSetPrologueBytes)) {
-        modeRefuse("the 22-byte prologue at EliteDangerous64.exe+0x1A4F800 is not build 337337's SetMode");
+        modeRefuse("the 22-byte prologue at EliteDangerous64.exe+0x1A50100 is not build 337574's SetMode");
         return;
     }
     if (!bytesMatch(base + kPovRva, kPovPrologue, kPovPrologueBytes)) {
-        modeRefuse("the 32-byte prologue at EliteDangerous64.exe+0x19EC760 is not build 337337's povCamera handler");
+        modeRefuse("the 32-byte prologue at EliteDangerous64.exe+0x19ED060 is not build 337574's povCamera handler");
         return;
     }
     g_base = base;
@@ -28951,7 +28951,7 @@ void installModeHooks() {
         modeRefuse(b);
         return;
     }
-    Log::get().note("native on foot body mode: installed -- SetMode at EliteDangerous64.exe+0x1A4F800 (vtable slot 0x30 of the manager at +0x52B51D0), "
+    Log::get().note("native on foot body mode: installed -- SetMode at EliteDangerous64.exe+0x1A50100 (vtable slot 0x30 of the manager at +0x52B52D0), "
                     "stolen=%zu bytes, prologue %zu bytes verified, relay at 0x%llX (thread %u)",
                     g_modeSetHook->stolenBytes(), kModeSetPrologueBytes, static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(g_modeSetRelay)),
                     static_cast<unsigned>(GetCurrentThreadId()));
@@ -28964,7 +28964,7 @@ void installModeHooks() {
         modeRefuse(b);
         return;
     }
-    Log::get().note("native on foot body mode: installed -- the per-frame hook at EliteDangerous64.exe+0x19EC760 (the povCamera handler), "
+    Log::get().note("native on foot body mode: installed -- the per-frame hook at EliteDangerous64.exe+0x19ED060 (the povCamera handler), "
                     "stolen=%zu bytes, prologue %zu bytes verified, relay at 0x%llX (thread %u)",
                     g_povHook->stolenBytes(), kPovPrologueBytes, static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(g_povRelay)),
                     static_cast<unsigned>(GetCurrentThreadId()));
@@ -30505,14 +30505,14 @@ V2Window g_v2W;
 
 uint8_t v2Family(uint64_t vs, uint64_t ps, int eye) {
     switch (vs) {
-        case 0x71DD9863DCFC0986ull: case 0xE409CC47AB266661ull: case 0x1B7E16923ECBAB2Full: case 0xC57D51F9B5CAC21Full: case 0x07A6C49334B64D81ull:
+        case 0x753E92EE407A5E9Aull: case 0xE409CC47AB266661ull: case 0x1B7E16923ECBAB2Full: case 0xC57D51F9B5CAC21Full: case 0x07A6C49334B64D81ull:
             return kV2Terrain;
         case 0xF8FA801F2CB1E27Cull: case 0x1F8D73118F42ED8Bull: return kV2Sky;
         case 0x41E245D488BFE83Eull: case 0x0A190932D6A6975Bull: case 0x1F148B1E2B0E3584ull: case 0x3424B5F5874AD629ull: return kV2Atmos;
         default: break;
     }
     switch (ps) {
-        case 0x43E5E6EB67AC751Bull: case 0x88D0953403630544ull: return kV2Terrain;
+        case 0xE36CA776858F585Dull: case 0x88D0953403630544ull: return kV2Terrain;
         case 0x41E245D488BFE83Eull: case 0x0A190932D6A6975Bull: case 0x1F148B1E2B0E3584ull: case 0x3424B5F5874AD629ull: return kV2Atmos;
         default: break;
     }

@@ -7,7 +7,7 @@ capture exception within the unchanged 64 MiB normal texture budget.
 Each draw preserves VS b0/b1/b2 and PS b2 at the draw, before buffer reuse.
 Solar surface/corona/arc families also retain their VS/PS bytecode and
 bounded unpacked geometry/layout for the first three watched frames.
-For night vision (FCF7BD2896751D96/F786D34B5E118D5E), buffer 1 holds
+For night vision (FCF7BD2896751D96/74FE3DE912E6354D), buffer 1 holds
 PS b1 instead of the unused VS b1: its actual screen/camera constants.
 Version 2 preserves draw start/base and bounded HUD/sprite VB0/VB1/IB
 payloads. Version 3 copies around the draw's base/start and records each
@@ -212,7 +212,7 @@ def read(path):
         total = 0
         for _ in range(ni):
             e = dict(zip(('draw', 'after', 'x', 'y', 'width', 'height', 'source_width', 'source_height', 'format', 'size'), unpack('<10I')))
-            night = e['draw'] < nd and (draws[e['draw']]['vs'], draws[e['draw']]['ps']) == (0xFCF7BD2896751D96, 0xF786D34B5E118D5E)
+            night = e['draw'] < nd and (draws[e['draw']]['vs'], draws[e['draw']]['ps']) == (0xFCF7BD2896751D96, 0x74FE3DE912E6354D)
             roi_family = version >= 10 and e['draw'] < nd and (
                 (draws[e['draw']]['vs'], draws[e['draw']]['ps']) == (0xD82FF0374080640D, 0x46F92DC71BF8DFA5) or
                 (version >= 14 and (draws[e['draw']]['vs'], draws[e['draw']]['ps']) ==
@@ -247,7 +247,7 @@ def read(path):
             raise ValueError('Invalid night sampling count')
         for _ in range(count):
             draw, mask, viewports = unpack('<3I')
-            if (draw >= nd or (draws[draw]['vs'],draws[draw]['ps']) != (0xFCF7BD2896751D96,0xF786D34B5E118D5E) or
+            if (draw >= nd or (draws[draw]['vs'],draws[draw]['ps']) != (0xFCF7BD2896751D96,0x74FE3DE912E6354D) or
                     mask > 3 or viewports > 16 or any(n['draw'] == draw for n in night_sampling)):
                 raise ValueError('Invalid night sampling descriptor')
             samplers = [list(unpack('<13I')) for _ in range(2)]
@@ -1545,7 +1545,7 @@ def self_test():
         else:
             raise AssertionError('Dangling geometry mesh reference accepted')
         def night_file(phase=6, size=128, mask=0, reference=0, vs=0xFCF7BD2896751D96):
-            d = struct.pack('<3Q9I',vs,0xF786D34B5E118D5E,3,7,17,ord('X'),6,1,0,16,16,0xffffffff)
+            d = struct.pack('<3Q9I',vs,0x74FE3DE912E6354D,3,7,17,ord('X'),6,1,0,16,16,0xffffffff)
             d += struct.pack('<QII',0,0,0)*4 + struct.pack('<Ii',0,0) + struct.pack('<5I',0,0,0,0,0)*3
             d += struct.pack('<4I',0xffffffff,0xffffffff,0xffffffff,0)
             header = b'EDVRDRW1'+struct.pack('<4I',7,1,0,0)
@@ -1780,7 +1780,7 @@ def main():
         assert night['version'] == 15 and night['failures'] == 0 and len(night['draws']) == 3
         assert len(night['effect_images']) == 14 and night['effect_image_declined'] == 0
         d = night['draws'][0]
-        assert d['vs'] == 0xFCF7BD2896751D96 and d['ps'] == 0xF786D34B5E118D5E
+        assert d['vs'] == 0xFCF7BD2896751D96 and d['ps'] == 0x74FE3DE912E6354D
         assert len(d['buffers'][1]['data']) == 192 and d['buffers'][1]['data'] == d['buffers'][3]['data'], 'Night-vision PS camera/settings were not copied at the draw'
         assert len(night['night_sampling']) == 2
         for eye in range(2):

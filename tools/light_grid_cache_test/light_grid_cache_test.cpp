@@ -60,7 +60,7 @@ struct Ctx {
 uint64_t ld64(const uint8_t* p) { uint64_t v; std::memcpy(&v, p, 8); return v; }
 void st64(uint8_t* p, uint64_t v) { std::memcpy(p, &v, 8); }
 
-// The game's vector (0x597DC0): capacity at +0, size at +0x10, data at +0x18; growth past the capacity reallocates, new 32-byte elements are filled with the default.
+// The game's vector (0x597E60): capacity at +0, size at +0x10, data at +0x18; growth past the capacity reallocates, new 32-byte elements are filled with the default.
 void vecResize(Heap& h, uint8_t* hdr, uint64_t newSize, size_t elem) {
     const uint64_t cap = ld64(hdr), size = ld64(hdr + 0x10);
     auto* data = reinterpret_cast<uint8_t*>(static_cast<uintptr_t>(ld64(hdr + 0x18)));
@@ -341,7 +341,7 @@ void testIdentityAndPin() {
     lg::Addresses known;   // build 337337: every address its constant
     known.builder = lg::kBuilderRva; known.refresh = lg::kRefreshRva; known.copy = lg::kCopyRva; known.overridePath = lg::kOverridePathRva; known.tile = lg::kTileRva;
     known.slices = lg::kSlicesRva; known.forceRebuild = lg::kForceRebuildRva; known.overrideNear = lg::kOverrideNearRva; known.overrideFar = lg::kOverrideFarRva;
-    check(lg::firstMissing(known) == nullptr && lg::installDecision(true, known, good, true) == lg::Install::kInstall, "build 337337's addresses and the builder's pin install");
+    check(lg::firstMissing(known) == nullptr && lg::installDecision(true, known, good, true) == lg::Install::kInstall, "build 337574's addresses and the builder's pin install");
     lg::Addresses moved9;   // an unknown build: every address found, none where it was
     moved9.builder = 0x59B250u; moved9.refresh = 0x4F40F0u; moved9.copy = 0x57B560u; moved9.overridePath = 0x5E83F7Eu; moved9.tile = 0x5E83F80u; moved9.slices = 0x5E83F90u;
     moved9.forceRebuild = 0x5F3A652u; moved9.overrideNear = 0x5E83F94u; moved9.overrideFar = 0x5E83F98u;
@@ -361,18 +361,18 @@ void testIdentityAndPin() {
     check(lg::installDecision(true, lg::Addresses{}, good, true) == lg::Install::kNotFound && lg::installDecision(true, lg::Addresses{}, nullptr, false) == lg::Install::kNotFound,
           "nothing found: refused as not found, whatever was read");
     check(lg::installDecision(false, lg::Addresses{}, good, true) == lg::Install::kUnreadable, "the header is judged before the addresses");
-    check(lg::kBuilderRva == 0x58DAB0u, "the builder's constant is build 337337's");
+    check(lg::kBuilderRva == 0x58DB50u, "the builder's constant is build 337574's");
     const uint8_t pin[16] = {0x48, 0x8B, 0xC4, 0x55, 0x53, 0x56, 0x57, 0x41, 0x54, 0x41, 0x56, 0x41, 0x57, 0x48, 0x8D, 0xA8};
     check(std::memcmp(pin, lg::kPrologue, 16) == 0, "the prologue is the sixteen bytes read from the exe");
     // the view-block refresh the glue may run ahead of the rows is pinned the same way
-    check(lg::kRefreshRva == 0x4F42B0u && lg::kCopyRva == 0x57CDA0u, "the refresh and copy constants are build 337337's");
+    check(lg::kRefreshRva == 0x4F4350u && lg::kCopyRva == 0x57CE40u, "the refresh and copy constants are build 337574's");
     const uint8_t refreshPin[16] = {0x48, 0x8B, 0xC4, 0x53, 0x48, 0x81, 0xEC, 0x80, 0x00, 0x00, 0x00, 0x0F, 0x29, 0x70, 0xE8, 0x48};
     check(std::memcmp(refreshPin, lg::kRefreshPrologue, 16) == 0, "the refresh pin is the sixteen bytes read from the exe");
     const uint8_t copyPin[16] = {0x48, 0x89, 0x5C, 0x24, 0x08, 0x57, 0x48, 0x83, 0xEC, 0x20, 0x0F, 0x10, 0x02, 0x48, 0x8B, 0xF9};
     check(std::memcmp(copyPin, lg::kCopyPrologue, 16) == 0, "the copy constructor's pin is the sixteen bytes read from the exe");
 }
 
-// The routine at 0x495AE08, transcribed instruction by instruction with the registers as variables (edx, eax, ecx, r8d), as an independent reading to hold the core's gameCeilf to.
+// The routine at 0x495AF88, transcribed instruction by instruction with the registers as variables (edx, eax, ecx, r8d), as an independent reading to hold the core's gameCeilf to.
 float asmCeilf(float xmm0) {
     uint32_t r8d = 0, edx, eax, ecx;
     std::memcpy(&edx, &xmm0, 4);   // movss [rsp+8], xmm0 / mov edx, [rsp+8]
@@ -448,7 +448,7 @@ void testGridCeil() {
         sameAsCeil = sameAsCeil && (a == std::ceil(x) || (a == 0.0f && std::ceil(x) == 0.0f));
         ++compared;
     }
-    check(compared > 100000 && same, "gameCeilf equals the transcription of 0x495AE08 on every quotient and 400000 bit patterns, bit for bit");
+    check(compared > 100000 && same, "gameCeilf equals the transcription of 0x495AF88 on every quotient and 400000 bit patterns, bit for bit");
     check(sameAsCeil, "and both equal ceilf (the routine is ceilf)");
     check(lg::gameCeilf(0.5f) == 1.0f && lg::gameCeilf(16.0f) == 16.0f && lg::gameCeilf(16.0001f) == 17.0f && lg::gameCeilf(-0.5f) == 0.0f && lg::gameCeilf(0.0f) == 0.0f,
           "spot values: 0.5 gives 1, 16 gives 16, 16.0001 gives 17, -0.5 gives -0, 0 gives 0");

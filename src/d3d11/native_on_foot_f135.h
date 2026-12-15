@@ -17,12 +17,12 @@ namespace nofoot {
 namespace f135 {
 
 enum Counter : int {
-    kUpdate = 0,       // the pointer controller's update (F111, +0x45DD160)
-    kPlace,            // the controller's placement on one panel (+0x45E78F0)
-    kRay,              // the panel's ray against its triangles (+0x45B8CE0)
-    kWindow,           // the panel's cursor window (+0x45CF3E0)
+    kUpdate = 0,       // the pointer controller's update (F111, +0x45DD440)
+    kPlace,            // the controller's placement on one panel (+0x45E7BD0)
+    kRay,              // the panel's ray against its triangles (+0x45B8FC0)
+    kWindow,           // the panel's cursor window (+0x45CF6C0)
     kOwner,            // the pick mesh owner's transform (F114b)
-    kPanelSubmit,      // P1: the panel submit (+0x19EEE60)
+    kPanelSubmit,      // P1: the panel submit (+0x19EF760)
     kInstSubmit,       // P3: the instance submit
     kBridgeUpdate,     // the menu bridge's update scopes opened (an armed capture only)
     kBridgePlace,      // the menu input's placement scopes opened (an armed capture only)

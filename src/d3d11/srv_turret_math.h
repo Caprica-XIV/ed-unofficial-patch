@@ -16,7 +16,7 @@
 // constants) and that a pass-through geometry shader can carry. Scorpion only: see Part 1.
 //
 // EXCLUDED, with the reason (from the fxc disassembly and the eye dump 145941154001):
-//   vs 2943865EDBA6E60D (ps D3DFF7ED9AD76FB3) and vs B83C108DD3EECC4B (ps EEAAC839A9F09448), the 5334-index shells: dp4 against cb0[4..7] of the mesh position, and cb0[7] in
+//   vs 2943865EDBA6E60D (ps D3DFF7ED9AD76FB3) and vs B83C108DD3EECC4B (ps 8E88218C7D01FB3A), the 5334-index shells: dp4 against cb0[4..7] of the mesh position, and cb0[7] in
 //     both Scorpion dumps (145941154001, 142608727001) read {unit xyz, +2.99e9 / +3.70e8 / +3.1e9}: they are bodies in the sky at gigametres. Their w is a view depth in metres, 3e8 to 3e9 of them,
 //     and no vertex of a shell can lie in a 1 to 4 m window, so a pass would only cost twelve 5334-index draws an eye.
 //   vs 65A104DD004F56B8 (ps 912477AEF6958379), the instanced glare sprite: its position is built in NDC (`mov r4.zw, l(0,0,0,1.0)`: z 0 and w a constant 1.0) and masked to
@@ -221,7 +221,7 @@ inline constexpr Family kFamilies[kFamilyCount] = {
     makeFamily(0x1989E6D3B405FDE0ull, 0xEAB8A1C95A13FFBEull, "1989E6D3", 0, Group::kPanels),
     makeFamily(0x0465548F9DE478A3ull, 0x59A23EE4E4F29063ull, "2CECEC30", 1, Group::kPanels),
     makeFamily(0xDF3503CD07F9B10Cull, 0x8C08EB252B0F6095ull, "DF3503CD", 2, Group::kRadar),
-    makeFamily(0x44DDCDEBAEA137D8ull, 0xCB53257EFE8B1696ull, "44DDCDEB", 3, Group::kRadar),
+    makeFamily(0x44DDCDEBAEA137D8ull, 0x1DDFB30B70E72A50ull, "44DDCDEB", 3, Group::kRadar),
     makeFamily(0x9B34C331902DC1EDull, 0x3B3433E4FEBBC37Bull, "9B34C331", 4, Group::kRadar),
     makeFamily(0x9611A454527F7FEBull, 0x1E1C49DC51C0E509ull, "9611A454", 5, Group::kRadar),
     makeFamily(0xB932058F26B76691ull, 0x65861AC394D51526ull, "B932058F", 6, Group::kRadar),
@@ -282,7 +282,7 @@ inline RadarAnchorOffset radarAnchorOffset(bool on, RadarAnchorMode mode, int ra
 }
 // ---- THE RADAR'S OWN CAMERA (experimental.srv_turret_radar_anchor = camera; srv_radar_anchor.cpp, the slot hook; flight fe0b2560) ------------------------------------------------------------
 // Camera mode leaves the schematic's placement to the game and hands each of the radar's schematic slots (the terrain disc's and the Scorpion icon's, in both lists: both eyes) a private
-// copy of the camera moved BACK by D, the radar-forward key, along the turret's forward, at the slot update's entry (0x372CBC0 in build 334925;
+// copy of the camera moved BACK by D, the radar-forward key, along the turret's forward, at the slot update's entry (0x372E360 in build 334925;
 // analysis\decomp\verify_20261101_srv_radar_slot_camera.txt). The slot's gate, window, quad and the picture's own camera all come from that camera and nothing else, so the schematic, about 0.44 m behind the
 // eye at the game's camera, is about D - 0.44 m in front of the picture's camera, which follows the camera every frame. The radar's own picture billboards then move forward by D through the regular
 // radar path (srv_turret.cpp), with the rest of the radar.
@@ -364,8 +364,8 @@ inline CameraBackFrom radarCameraBack(float backM, bool haveU, int64_t uAgeTicks
     return from;
 }
 
-// THE RADAR'S SLOTS (0x372CBC0's RCX). A slot is the radar's when one of the components registered at its index has its link (+0x388) on an object of the radar's interface vtable
-// (0x55C9500): the slot's vtable; its index (+0x258) and manager (+0x280); the manager's per-index component lists (+0xB0, 0x20 bytes each, +0xA8 of them), each a count (+0x10) and an
+// THE RADAR'S SLOTS (0x372E360's RCX). A slot is the radar's when one of the components registered at its index has its link (+0x388) on an object of the radar's interface vtable
+// (0x55C9760): the slot's vtable; its index (+0x258) and manager (+0x280); the manager's per-index component lists (+0xB0, 0x20 bytes each, +0xA8 of them), each a count (+0x10) and an
 // array of component pointers (+0x18); a component's placement mode at *(+0x50)+0x74 (4 the terrain host, 5 the vehicle icon); the slot's list at +0x288 (0 A, 2 B). Mirror slots
 // share index and manager, so both lists (both eyes) are caught. Read through `read` (SEH-guarded in the hook; a fake memory in the rig): 1 the radar's (out filled), 0 not, -1 a read
 // failed.
@@ -407,7 +407,7 @@ inline int radarSlotTest(uintptr_t slot, uintptr_t slotVtable, uintptr_t linkVta
     }
     return 0;
 }
-// The placement setter's rule (0x38D3F30 in build 334925; srv_radar_anchor.cpp). The game hands it P, a 4x4 of rows x, y, z and translation; P[12..14] is the hologram's place
+// The placement setter's rule (0x38D4090 in build 334925; srv_radar_anchor.cpp). The game hands it P, a 4x4 of rows x, y, z and translation; P[12..14] is the hologram's place
 // relative to the anchor in the anchor's axes (about (0, +1.96, 0) on the Scorpion: the first build REPLACED it and dropped the radar 1.96 m). The hook ADDS d to that translation
 // and never replaces it, and it never adds twice: a translation that is bit for bit the one this object last left the setter with is our own value fed back, which passes through
 // unchanged while d is unchanged and is re-based on the game's value it came from when d changes (a new key value, or d = 0: the game's own place back). Per object:

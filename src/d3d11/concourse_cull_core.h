@@ -173,7 +173,7 @@ constexpr uint64_t kPaneFamilyPs = 0x66B08F89E4926C01ull;
 constexpr uint32_t kBayIndexCount = 36;
 // The draws that come after the panes and paint over them: the plume and its 1024x1024 twin, named by their pixel shaders (EDVR swaps the plume's vertex
 // shader at draw time, so the vertex shader is not a stable name).
-constexpr uint64_t kPlumePs = 0x3B0B38CD96F53BC1ull;
+constexpr uint64_t kPlumePs = 0xA51D9F0C69EEEBCFull;
 constexpr uint64_t kTwinPs = 0x34A1475B2C790DFAull;
 
 // ---- The draws withheld while the cull is on: what is outside the room (smoke, volumetrics, ship lasers, engine trails, the planet) --------------------
@@ -195,10 +195,10 @@ struct WithheldFamily {
     bool skySide = false;
 };
 constexpr WithheldFamily kWithheldPs[] = {
-    {0x3B0B38CD96F53BC1ull, "plume", true},
+    {0xA51D9F0C69EEEBCFull, "plume", true},
     {0x34A1475B2C790DFAull, "plume twin", true},
     {0xD3DFF7ED9AD76FB3ull, "trail ribbon", true},
-    {0xEEAAC839A9F09448ull, "trail volume", true},
+    {0x8E88218C7D01FB3Aull, "trail volume", true},
     {0x73DCE520EC5A6DDFull, "trail haze", true},
     {0xA75C1DB6562B8CA7ull, "beams and bolts", true},
     {0xC5DF9CC943476289ull, "multicannon rounds", true},
@@ -208,7 +208,7 @@ constexpr WithheldFamily kWithheldPs[] = {
     {0x5BCB6B95BE7C0700ull, "atmosphere quad A", true, false, true},
     {0x97DBC87FCAA429C4ull, "atmosphere quad B", true, false, true},
     {0xCFABD28247E7DA9Eull, "flares"},
-    {0x43E5E6EB67AC751Bull, "planet surface", true, false, true},
+    {0xE36CA776858F585Dull, "planet surface", true, false, true},
     {0xA06033D8A3015744ull, "scatter", false, true},  // VS AFFEF018: fullscreen, additive, no depth test, reads only the depth
     {0x785E3419173BCDBDull, "particles A"},           // VS AFBCD3AD, 9F4BBCFC (docs\billboard-root-cause-2026-10-16.md)
     {0xA80A924286B9BEB2ull, "particles B"},           // VS 9AEC596A
@@ -225,7 +225,7 @@ constexpr WithheldFamily kWithheldVs[] = {
     {0x1B7E16923ECBAB2Full, "planetary pipeline", true, false, true},
     {0x9FFA5D5E79F04873ull, "planetary 2", true, false, true},
     {0x8EEE713148717129ull, "planetary 3", true, false, true},
-    {0x71DD9863DCFC0986ull, "planet surface vs", true, false, true},
+    {0x753E92EE407A5E9Aull, "planet surface vs", true, false, true},
     {0xC57D51F9B5CAC21Full, "terrain patch", true, false, true},
     {0xE6DB93C0029BF73Bull, "body sphere", true, false, true},
     {0x922068CF3AB866A7ull, "beside the bodies", true, false, true},
@@ -659,10 +659,10 @@ inline const char* camTestModeName(uint32_t m) noexcept {
 constexpr uint64_t kLightTestAllLights = ~0ull;
 constexpr uint64_t kLightTestLights[] = {0x7CECABDE34FFBE9Eull, 0xC6E6E419DA9F6FADull, 0x50364C9D994141D5ull, 0x3D8442D2FC1DCADDull, 0xAC3CE66FBAF0FA9Aull, 0x81812EF97FB4A361ull,
                                          0x70E6FCA6CF692D2Aull, 0x2DB678B6B558B604ull, 0xB98B140FC83B4448ull, 0x1F64463B15189104ull, 0x37649F54AD53319Cull};
-constexpr uint64_t kLightTestShaders[] = {0xAB7D6E15743E6F8Cull, 0x92FF8499ED345759ull, 0x095030F27D2C362Aull, 0xC5A5C7E8216CB9AFull, 0x8DEF46452FA459F5ull, 0x98337732C955AD01ull,
-                                          0x098C0764D28FC42Cull, 0x84965D3C050FB01Bull, 0x06332CA168B6DA63ull, 0x447F4426B84FDA59ull, 0xFCFAD73924BF45B9ull, 0x057F8E2778A5AAEDull,
-                                          0x7AA0441EE0E88667ull, 0x1AE6AB9A94C0456Eull, 0x66B08F89E4926C01ull, 0xAFED1D4B087E18A9ull, 0xB2DE0A41A4C2B4F5ull, 0xB71DF948F4B82D89ull,
-                                          0xEC45FFADDCCA40E1ull, 0x0A80DFD89B15A05Bull, 0xCC4E0188DB8E7300ull, 0x8F2036A036B24867ull, 0x4699FD1D4843BE5Cull, 0x2C3CB8F06C1CA6BCull,
+constexpr uint64_t kLightTestShaders[] = {0xAB7D6E15743E6F8Cull, 0x92FF8499ED345759ull, 0x095030F27D2C362Aull, 0xC5A5C7E8216CB9AFull, 0x8DEF46452FA459F5ull, 0x95FB5584E10F396Bull,
+                                          0x098C0764D28FC42Cull, 0x84965D3C050FB01Bull, 0x06332CA168B6DA63ull, 0x447F4426B84FDA59ull, 0xFCFAD73924BF45B9ull, 0xBDA252C98F57C13Cull,
+                                          0x98B178C1002F5CBCull, 0x4757660E153ACDE9ull, 0x66B08F89E4926C01ull, 0xAFED1D4B087E18A9ull, 0xB2DE0A41A4C2B4F5ull, 0xB71DF948F4B82D89ull,
+                                          0xEC45FFADDCCA40E1ull, 0x0A80DFD89B15A05Bull, 0xCC4E0188DB8E7300ull, 0x8F2036A036B24867ull, 0x4699FD1D4843BE5Cull, 0x5F46DE35B4E97DD1ull,
                                           0xDB899F4BD577F2E5ull, 0x72B92CF7CB0182D0ull, 0x25D5F73A4616093Bull, kLightTestAllLights};
 constexpr uint32_t kLightTestSteps = static_cast<uint32_t>(sizeof(kLightTestShaders) / sizeof(kLightTestShaders[0])) + 1;
 inline uint32_t lightTestNext(uint32_t step) noexcept { return (step + 1) % kLightTestSteps; }
@@ -681,7 +681,7 @@ inline bool lightTestLeavesOut(uint64_t test, uint64_t ps) noexcept {
 // The directions are the room's own axes (the anchor's: 0 is axes[2], 2 is axes[0], 4 is axes[1], up), so the same ones serve every visit to this room: 0 +a2, 1 -a2, 2 +a0, 3 -a0, 4 up.
 // Straight down is not one of them: Flight 24's look that way was stars through the floor, and no window faces it.
 constexpr uint32_t kBakeDirs = 5, kBakeTailTicks = 8, kBakeDirsAll = 0x1Fu;
-constexpr float kBakeFovRad = 1.5707963f;      // camera+0x260, the vertical field of view in radians (READ, 0x4F42B0): 90 degrees, so about 121 across at 16:9, of which the capture keeps the middle 90
+constexpr float kBakeFovRad = 1.5707963f;      // camera+0x260, the vertical field of view in radians (READ, 0x4F4350): 90 degrees, so about 121 across at 16:9, of which the capture keeps the middle 90
 // The bake frames' near plane (diag.concourse_bake_near) and the room's cut are two values (2026-11-08). The near plane was 50 m and was both: it kept the room out of the frames, and it
 // clipped what Elite draws close to the camera on purpose. H57, confirmed: a 50 m bake at a CraterPort had a navy sky, no stars, unlit walls and no ground, and a 5 m one had all of them
 // (Flight 48). So the frames are drawn at 5 m, and the room is kept out by identity (the look's judgement, and bakePeopleVs for the people the store never judges); what is left of it
@@ -895,6 +895,11 @@ inline float windowClearPercent(float shippedPercent, int distancePercent) noexc
 }
 constexpr uint64_t kBackdropLiftMs = 200;       // the cull is lifted this long before the capture frame is armed
 constexpr uint32_t kBackdropWaitFrames = 3;     // armed frames with no pane captured before the capture is given up
+
+// A published or abandoned back pair can be discarded once no bake or pane capture can still write it.
+inline bool backdropBackPairMayRelease(bool published, bool bakeArmed, bool bakeWatch, bool vrHoldsCube, bool captureArmed, bool abandoned = false) noexcept {
+    return (published || abandoned) && !bakeArmed && !bakeWatch && !vrHoldsCube && !captureArmed;
+}
 
 struct CubeTexel {
     uint32_t face = 0;   // 0 +X, 1 -X, 2 +Y, 3 -Y, 4 +Z, 5 -Z
