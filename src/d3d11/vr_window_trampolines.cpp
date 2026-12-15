@@ -9,7 +9,7 @@
 #include "vr_window_gate.h"  // vrWindowRewriteAllowed: the rewrite's profile gate (VR launch stays rewritten in Passthrough)
 
 #include "../common/code_hook.h"
-#include "../common/game_build.h"  // gameRva, gamePinMatches: build 337337's addresses, or an unknown build's by signature
+#include "../common/game_build.h"  // gameRva, gamePinMatches: build 337574's addresses, or an unknown build's by signature
 #include "../common/log.h"
 #include "../common/runtime_profile.h"  // runtimeScopeIncludesVr, runtimeProfileValue: the per-call rewrite gate
 #include "cross_profile_cost.h"         // the mode request's and the settings copy's cost while flat runs (log only)
@@ -37,7 +37,7 @@ constexpr uintptr_t kReqKindOff = 0x20;
 constexpr uint32_t kCopyRva = 0x2864D70;
 constexpr uint8_t kCopyBytes[11] = {0x4C, 0x8B, 0xDC, 0x53, 0x48, 0x81, 0xEC, 0xD0, 0x04, 0x00, 0x00};
 
-// A pinned entry: build 337337's RVA (gameRva places it in the running build) and its first bytes there.
+// A pinned entry: build 337574's RVA (gameRva places it in the running build) and its first bytes there.
 struct PinnedEntry {
     uint32_t rva;
     const uint8_t* bytes;

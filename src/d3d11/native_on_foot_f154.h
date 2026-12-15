@@ -31,7 +31,7 @@ namespace edvr {
 namespace nofoot {
 namespace f154 {
 
-// ---- the build's addresses (337337) ----
+// ---- the build's addresses (337574) ----
 // The hooked function is the screen-space pick mesh owner's transform (exe+0x47C7F30): mov r11,rsp; mov [r11+0x18],rbx; push rdi; sub rsp,0x140; ... Its slot is the
 // owner's vtable (exe+0x56C2010) +0x10. The first two instructions are 3 + 4 bytes: whole instructions covering the 5-byte patch. The hook's install checks the 16
 // prologue bytes, the slot and the identity: an armed hook is the pin.

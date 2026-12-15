@@ -273,7 +273,7 @@ __declspec(noinline) bool checkIdentity(uintptr_t base, const char** why) noexce
         std::memcpy(&timestamp, reinterpret_cast<const void*>(base + peOff + 8), 4);
         std::memcpy(&imageSize, reinterpret_cast<const void*>(base + peOff + 0x50), 4);
         if (timestamp != avh::kExpectedTimestamp || imageSize != avh::kExpectedImageSize) {
-            *why = "the PE timestamp or image size is not build 337337's";
+            *why = "the PE timestamp or image size is not build 337574's";
             return false;
         }
         return true;

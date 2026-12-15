@@ -1,5 +1,5 @@
 // The concourse camera test (TEMPORARY): see concourse_camera_test.h. This file is exact-build code (hook_signatures.py AUDIT_EXEMPT): it installs only when gameBuildKnown(),
-// so its RVAs are build 337337's and go through no resolver. Its relay is a copy of kinematic_eval_hook.cpp's (that file stays untouched).
+// so its RVAs are build 337574's and go through no resolver. Its relay is a copy of kinematic_eval_hook.cpp's (that file stays untouched).
 #include "concourse_camera_test.h"
 #include "../common/code_hook.h"
 #include "../common/game_build.h"

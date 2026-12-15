@@ -3,7 +3,7 @@
 // of the object (this+0x3C8, [this-8] and its owner's +0x10, +0x2C, +0x2F) under __try. It calls no Elite function and logs nothing; the tick
 // (the station's frame, on the render thread) prints. The relays are the store hook's: a gate word, closed means the original runs alone.
 //
-// Install: every reader found (build 337337's constants; on another build, by signature, src\common\game_build.h), then each reader's six-byte
+// Install: every reader found (build 337574's constants; on another build, by signature, src\common\game_build.h), then each reader's six-byte
 // prologue pin. A refusal logs one line and is final. The pure rules and the line texts are in pad_state_core.h.
 #include "pad_state_probe.h"
 

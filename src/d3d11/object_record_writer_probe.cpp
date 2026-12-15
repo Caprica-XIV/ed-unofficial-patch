@@ -10,7 +10,7 @@
 
 namespace edvr {
 namespace {
-// Build 337337's RVAs. Every one goes through the signature resolver (src\common\game_build.h): unchanged on that build, the address
+// Build 337574's RVAs. Every one goes through the signature resolver (src\common\game_build.h): unchanged on that build, the address
 // found by signature (or the same offset in the function found) on another, where the probe stands down unless all of kNeeded are found.
 constexpr uint32_t kManagementReturn=0x43DBE76u;
 constexpr uint32_t kWriterReturns[]={0x370EEF1u,0x4341DDFu,0x43429D5u,0x43A0BAAu,0x43DACA9u};
@@ -282,7 +282,7 @@ ObjectRecordWriterProbe::Pending ObjectRecordWriterProbe::beginLookupRvaForTest(
 ObjectRecordWriterProbe::Pending ObjectRecordWriterProbe::beginRvaLocked(
     uint64_t rva,uintptr_t callerRsp,uintptr_t dictionary,uintptr_t key,const CONTEXT& c,
     const OwnershipCandidate* ownership) {
-    // rva is the running build's (gameRva: build 337337's own RVAs there).
+    // rva is the running build's (gameRva: build 337574's own RVAs there).
     if(rva==gameRva(kManagementReturn)){++summary_.declinedManagement;return {};}
     bool known=false;for(size_t i=0;i<std::size(kWriterReturns);++i)known=known||rva==gameRva(kWriterReturns[i]);if(!known){++summary_.declinedUnknown;return {};}
     ++summary_.observed;

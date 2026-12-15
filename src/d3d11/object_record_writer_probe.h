@@ -44,7 +44,7 @@ public:
         uint64_t offset=0;
         std::vector<uint8_t> data;
     };
-    // Every *Offset below is from the running image's base (the capture's *_rva fields): build 337337's RVA on that build.
+    // Every *Offset below is from the running image's base (the capture's *_rva fields): build 337574's RVA on that build.
     struct Record {
         uint32_t id=0;uint64_t sequence=0,returnOffset=0;
         uint32_t threadId=0,observedFrame=0;uint64_t completionSequence=0;

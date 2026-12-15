@@ -667,7 +667,7 @@ bool checkIdentity(uintptr_t base, const char** why) noexcept {
         return false;
     }
     if (!nofoot::identityMatches(timestamp, imageSize)) {
-        *why = "the PE timestamp or image size is not build 337337's";
+        *why = "the PE timestamp or image size is not build 337574's";
         return false;
     }
     return true;
@@ -5425,7 +5425,7 @@ struct F9ProbeSpec {
 bool installF9ProbeInto(F9Probe& pr, const F9ProbeSpec& s, uintptr_t base, size_t* stolenOut, std::string* whyOut) {
     const uintptr_t target = base + s.rva;
     if (!bytesMatch(target, s.prologue, s.prologueBytes)) {
-        *whyOut = "the prologue bytes are not build 337337's";
+        *whyOut = "the prologue bytes are not build 337574's";
         return false;
     }
     size_t covered = 0;

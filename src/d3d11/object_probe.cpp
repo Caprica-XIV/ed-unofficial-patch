@@ -250,7 +250,7 @@ void armGateProbe() {
     g_gateGeoFrame = 0;
     const uintptr_t base = reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr));
     // The plane test and the visibility global through the signature resolver (src\common\game_build.h): build
-    // 337337's RVAs there; another build's only when both were found, or the probe stands down.
+    // 337574's RVAs there; another build's only when both were found, or the probe stands down.
     const uint32_t gateRvas[] = {static_cast<uint32_t>(CullGateProbe::kFrustumRva),
                                  static_cast<uint32_t>(CullGateProbe::kVisGlobalRva)};
     uint32_t missing = 0;

@@ -553,7 +553,7 @@ void vehicleRigInstall() {
     const bool identityRead = gameBuildIdentity(nullptr, nullptr);
     const uintptr_t at = identityRead ? gameRva(kSetTargetRva) : 0;
     if (!identityRead || !gameBuildKnown()) {
-        // The handle, rig and record offsets (vehicle_rig_core.h) are build 337337's and no signature can find them: on any other build nothing is read.
+        // The handle, rig and record offsets (vehicle_rig_core.h) are build 337574's and no signature can find them: on any other build nothing is read.
         Log::get().note("vehicle_rig: not installed: %s is not build 337574; the offsets this reads through are that build's, so it reads nothing and patches "
                         "nothing (SetTarget %s by signature).", gameBuildText(), at ? "was found" : "was not found");
         return;

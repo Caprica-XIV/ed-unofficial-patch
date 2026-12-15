@@ -36,7 +36,7 @@
 namespace edvr {
 namespace tcover {
 
-// ---- identity: build 337337 (the pair every build-keyed hook here checks) -----------------------------------------------------------------------------------------
+// ---- identity: build 337574 (the pair every build-keyed hook here checks) -----------------------------------------------------------------------------------------
 constexpr uint32_t kExpectedTimestamp = 1797201103u;
 constexpr uint32_t kExpectedImageSize = 105758720u;
 constexpr uint32_t kTargetRva = 0x44CC680u;   // 0x1444CC680: the cull-plane builder

@@ -35,7 +35,7 @@
 namespace edvr {
 namespace shop {
 
-// ---- build 337337's addresses and prologues ---------------------------------------------------------------------------------------------------------------------------------
+// ---- build 337574's addresses and prologues ---------------------------------------------------------------------------------------------------------------------------------
 constexpr uintptr_t kShowRva = 0x9C6A20, kCloseRva = 0x9C5360, kSetStateRva = 0xA268B0, kKioskStartRva = 0x19AF900, kKioskStopRva = 0x1952940;
 constexpr uintptr_t kSuitVtableRva = 0x5307A30, kWeaponsVtableRva = 0x5307730, kKioskVtableRva = 0x529A758;
 constexpr uintptr_t kLiveryVtableRva = 0x56CDE78, kWeaponLiveryVtableRva = 0x56CF270;   // F228: HumanoidLiveryActivity and HumanoidWeaponLiveryActivity (Show, IsOpen, Close and the byte +0x79 are the buy screens')

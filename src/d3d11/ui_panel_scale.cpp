@@ -1,5 +1,5 @@
 // fix.ui_quality -- the engine-side panel sizing. ui_panel_scale.h says what
-// and why; ui_sizing_math.h holds the arithmetic and build 337337's bytes,
+// and why; ui_sizing_math.h holds the arithmetic and build 337574's bytes,
 // shared with tools/ui_quality_test.
 #include "ui_panel_scale.h"
 
@@ -12,7 +12,7 @@
 #include "vr_ssaa_hold_math.h"  // ssaahold::kHeldValue
 #include "mode_watch.h"         // modeWatchHint: the setter is a hint for the 3D mode watch
 
-#include "../common/game_build.h"              // gameRva, gamePinMatches: build 337337's addresses, or an unknown build's by signature
+#include "../common/game_build.h"              // gameRva, gamePinMatches: build 337574's addresses, or an unknown build's by signature
 #include "../common/log.h"
 #include "../common/native_render_settings.h"  // edvrQueryNativeRenderSizing: W_out
 #include "../common/runtime_profile.h"         // runtimeFlatProfile: the flat profile's inputs
@@ -473,7 +473,7 @@ bool writeSlot(uint8_t* slot, uint64_t value) {
     return true;
 }
 
-// Called by apply() once the build is checked: both functions' bytes and both slots' values must be build 337337's (an unknown
+// Called by apply() once the build is checked: both functions' bytes and both slots' values must be build 337574's (an unknown
 // build: all four found by signature, the bytes outside the masked fields, and each slot holding the function found).
 void installLiveHooks(const uint8_t* base) {
     constexpr uint32_t kNeeded[4] = {kUiSsSetterRva, kUiSsGetterRva, kUiSsSetterSlotRva, kUiSsGetterSlotRva};

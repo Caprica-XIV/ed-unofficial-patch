@@ -35,7 +35,7 @@
 namespace edvr {
 namespace carrier_door {
 
-// ---- identity: build 337337 -----------------------------------------------------------------------------------------------------
+// ---- identity: build 337574 -----------------------------------------------------------------------------------------------------
 constexpr uint32_t kExpectedTimestamp = 1797201103u;
 constexpr uint32_t kExpectedImageSize = 105758720u;
 

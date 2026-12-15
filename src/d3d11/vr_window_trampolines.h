@@ -11,8 +11,8 @@
 // The DisplayConfig save (0x7FCEA0) is NOT held: its object's field layout is not proven (see the doc, "The save corruption").
 //
 // Build-gated: the caller first checks that the PE header reads and that the signature resolver (src\common\game_build.h) finds both
-// entries and the field witnesses of the fields they touch (vrSsaaGateStartup, vrWindowTrampolinesFound): build 337337's own addresses,
-// or an unknown build's found by signature. Each target's first bytes must then be build 337337's (on an unknown build, outside the
+// entries and the field witnesses of the fields they touch (vrSsaaGateStartup, vrWindowTrampolinesFound): build 337574's own addresses,
+// or an unknown build's found by signature. Each target's first bytes must then be build 337574's (on an unknown build, outside the
 // fields the signature masks), and CodeHook refuses any prologue it cannot relocate. A refusal is one line and the entry is not patched.
 #pragma once
 

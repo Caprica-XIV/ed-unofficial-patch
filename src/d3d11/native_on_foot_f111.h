@@ -22,7 +22,7 @@ namespace edvr {
 namespace nofoot {
 namespace f111 {
 
-// ---- the build's addresses (337337) ----
+// ---- the build's addresses (337574) ----
 constexpr uintptr_t kUpdateRva = 0x45DD440, kUpdateSlotRva = 0x5695000;     // the controller's update (its vtable +0x08)
 constexpr uintptr_t kPlaceRva = 0x45E7BD0, kPlaceSlotRva = 0x5695008;       // the controller's placement on one panel (its vtable +0x10)
 constexpr uintptr_t kRayHitRva = 0x45B8FC0, kRayHitSlotRva = 0x5694ED0;     // the panel's ray against its triangles (panel vtable +0x178)

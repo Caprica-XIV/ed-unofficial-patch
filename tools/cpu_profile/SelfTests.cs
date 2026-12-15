@@ -381,7 +381,7 @@ internal static class SelfTests
               "the census bracket is matched but is not part of the pipeline");
         Check(RvaTable.BoundRule(RvaTable.Classes[ClassId("census_bracket")]) ==
               "entry+0x1000 (assumed, no decompile)", "the assumed window is named as assumed");
-        Check(Matches("census_bracket", 0x4341D00) && !Matches("census_bracket", 0x4342F20),
+        Check(Matches("census_bracket", 0x4341FE0) && !Matches("census_bracket", 0x4342F20),
               "census bracket window edges");
         // A function whose decompile note carries a size ends at entry+size; the
         // 0x2000 guess is only a fallback, and only table_ba0 still needs one.
@@ -411,28 +411,28 @@ internal static class SelfTests
         // hand count saw under EDVR's d3d11 frames.
         Check(Matches("record_drain", 0x436D2E0), "0x436d2e0 is inside record_drain");
         Check(!Matches("record_drain", 0x42E2686), "record_drain ends at 134 bytes");
-        Check(!Matches("thunk_436c9e0", 0x436D2E0), "0x436d2e0 is not the earlier thunk");
+        Check(!Matches("thunk_436ccc0", 0x436D2E0), "0x436d2e0 is not the earlier thunk");
         // Edges come from the table entry, not a literal: a retarget that moves a
         // thunk once left a hand-typed last byte behind (0521f426 vs 0x42E220F).
-        var thunk = RvaTable.Classes[ClassId("thunk_436c9e0")];
+        var thunk = RvaTable.Classes[ClassId("thunk_436ccc0")];
         Check(thunk.Bound == thunk.Entry + 0x10, "a thunk takes 16 bytes");
-        Check(Matches("thunk_436c9e0", thunk.Entry + 0xF) && !Matches("thunk_436c9e0", thunk.Entry + 0x10) &&
-              !Matches("thunk_436c9e0", thunk.Entry - 1), "thunk window edges follow the table entry");
+        Check(Matches("thunk_436ccc0", thunk.Entry + 0xF) && !Matches("thunk_436ccc0", thunk.Entry + 0x10) &&
+              !Matches("thunk_436ccc0", thunk.Entry - 1), "thunk window edges follow the table entry");
         ClassNamesAgreeWithEntries();
         Check(Matches("reset_repopulate", 0x3713040) && !Matches("reset_repopulate", 0x36A3EFF),
               "reset_repopulate window edges");
         Check(!RvaTable.Classes[ClassId("reset_repopulate")].Pipeline,
               "reset_repopulate is matched but is not part of the pipeline");
         Check(RvaTable.Classes[ClassId("record_drain")].Pipeline, "record_drain is part of the pipeline");
-        Check(Matches("call_site_43a8d5f", 0x43A8D5F) && Matches("call_site_43a8d5f", 0x431DE8E) &&
-              !Matches("call_site_43a8d5f", 0x431DE8F), "call site matches only the 16 bytes after it");
+        Check(Matches("call_site_43a8d5f", 0x43A8D5F) && Matches("call_site_43a8d5f", 0x43A8D6E) &&
+              !Matches("call_site_43a8d5f", 0x43A8D6F), "call site matches only the 16 bytes after it");
         Check(Matches("scheduler_range", 0x5D961F) && Matches("scheduler_range", 0x5D93C0) &&
               !Matches("scheduler_range", 0x5D935D) && !Matches("scheduler_range", 0x5D99A0),
               "scheduler range edges");
         Check(!RvaTable.Classes[ClassId("scheduler_range")].Pipeline, "the job scheduler is not the pipeline");
         Check(RvaTable.Classes.Count(item => item.Pipeline) == 12, "twelve classes make up the pipeline");
         foreach (var item in RvaTable.Classes) Check(item.Bound > item.Entry, $"{item.Name} has a positive window");
-        Check(RvaTable.BoundRule(RvaTable.Classes[ClassId("thunk_436c9e0")]) == "entry+0x10 (thunk)",
+        Check(RvaTable.BoundRule(RvaTable.Classes[ClassId("thunk_436ccc0")]) == "entry+0x10 (thunk)",
               "the thunk bound rule is reported");
     }
 
@@ -825,7 +825,7 @@ internal static class SelfTests
         var submit = stacks.AddForTest(new StackInfo
         {
             ModuleIds = [nvidia, -1, systemD3d11, edvrD3d11, exe],
-            Addresses = [0x7FF200001000, 0x66600000, 0x7FF100002000, 0x7FF000003000, GameBase + 0x4341D00],
+            Addresses = [0x7FF200001000, 0x66600000, 0x7FF100002000, 0x7FF000003000, GameBase + 0x4341FE0],
             ClassIds = [ClassId("census_bracket")],
             Label = StackLabel.OtherModule,
             Census = true,
@@ -833,13 +833,13 @@ internal static class SelfTests
             AnySystemD3d11 = true,
             AnyNvidiaUserMode = true,
             AnyUnresolved = true,
-            GameTops = new GameTop(0x4341D00, 0, 0, 1),
+            GameTops = new GameTop(0x4341FE0, 0, 0, 1),
             Depth = 5,
             TopModuleId = nvidia,
         });
         Check(stacks.Signature(stacks[pipeline]) == "0x436d2e0 < 0x43a8d5f", "a game stack signs as its RVAs");
         Check(stacks.Signature(stacks[submit]) ==
-              "nvwgf2umx.dll < unresolved < d3d11.dll [system32] < d3d11.dll [edup] < 0x4341d00",
+              "nvwgf2umx.dll < unresolved < d3d11.dll [system32] < d3d11.dll [edup] < 0x4341fe0",
               "a mixed stack signs as modules and RVAs");
         Check(stacks.Signature(new StackInfo
         {
@@ -1074,7 +1074,7 @@ internal static class SelfTests
               "the innermost EDVR frame is reported as an RVA of our own DLL");
         var chains = (Dictionary<string, object?>[])submit["edvrChains"]!;
         Check(chains.Length == 1 && ((string[])chains[0]["chain"]!)[0] == "0x3000" &&
-              (string)chains[0]["gameCallSite"]! == "0x4341d00",
+              (string)chains[0]["gameCallSite"]! == "0x4341fe0",
               "the EDVR chain carries the game call site that entered it");
         var stacksInRegion = (Dictionary<string, object?>[])submit["topStacks"]!;
         Check(stacksInRegion.Length == 2 && Convert.ToInt64(stacksInRegion[0]["count"]) == 1,

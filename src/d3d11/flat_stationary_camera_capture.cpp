@@ -307,7 +307,7 @@ bool install(State& s) noexcept {
     const HMODULE game = GetModuleHandleW(L"EliteDangerous64.exe");
     if (!game) { s.waitReason = "game-module-unavailable"; return false; }
     const uintptr_t base = reinterpret_cast<uintptr_t>(game);
-    // The addresses in the running build (src\common\game_build.h): build 337337's own; on an unknown build each the signature
+    // The addresses in the running build (src\common\game_build.h): build 337574's own; on an unknown build each the signature
     // resolver found, and the capture stands down unless it found every one.
     uint32_t imageSize = 0, missing = 0;
     const bool identityRead = gameBuildIdentity(nullptr, &imageSize);
@@ -331,7 +331,7 @@ bool install(State& s) noexcept {
     }
     for (unsigned i = 0; i < stationcam::kGameAddresses; ++i) s.game.at[i] = gameAddress(base, gameRva(stationcam::kGameRvas[i]));
     s.mainViewCaller = gameAddress(base, gameRva(static_cast<uint32_t>(kMainViewCallerRva)));
-    // The bound on the RVAs the log prints: build 337337's, as it always was; another build's SizeOfImage.
+    // The bound on the RVAs the log prints: build 337574's, as it always was; another build's SizeOfImage.
     constexpr uintptr_t kKnownLogBound = 0x6000000;
     s.imageSize = knownBuild ? kKnownLogBound : imageSize;
     if (!s.game.found() || !s.mainViewCaller || !s.imageSize) { s.waitReason = "not-found-by-signature"; return false; }

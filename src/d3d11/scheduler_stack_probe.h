@@ -13,7 +13,7 @@
 // (the caller above the stub is then the scheduler); a named .text VA is a
 // scheduler candidate directly. READ-ONLY: no engine memory is written,
 // nothing is allocated on the capture path (fixed arrays only), and the
-// whole probe no-ops unless both hooked addresses are found (build 337337's
+// whole probe no-ops unless both hooked addresses are found (build 337574's
 // by its identity, another build's by signature, src\common\game_build.h)
 // and their prologues match (SHA-256 of build 337337 ab682e9a...26d229e).
 //
@@ -44,7 +44,7 @@ public:
     // Return addresses accepted in [imageBase+kRangeLo, imageBase+kRangeHi];
     // at the exe's preferred base 0x140000000 this is [0x140001000,
     // 0x144E64000] -- all of .text plus the callback tables' neighbourhood.
-    // That is build 337337's bound; the hook sets another build's from its own
+    // That is build 337574's bound; the hook sets another build's from its own
     // PE header (setScanHi, executableEndRva).
     static constexpr uintptr_t kRangeLo=0x1000u;
     static constexpr uintptr_t kRangeHi=0x4E64000u;
@@ -124,7 +124,7 @@ public:
     static const char* targetName(uint32_t target) noexcept;
 
     // The scan's upper bound, an RVA (the hook sets it before the probe goes
-    // active; it defaults to kRangeHi, build 337337's). Another build's
+    // active; it defaults to kRangeHi, build 337574's). Another build's
     // bound is executableEndRva() of its own PE header.
     void setScanHi(uintptr_t hiRva) noexcept{rangeHi_=hiRva;}
     // Pure parse of the PE headers in `headers` (the image's first page):

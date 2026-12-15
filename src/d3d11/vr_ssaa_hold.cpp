@@ -6,7 +6,7 @@
 #include "ui_panel_scale.h"  // uiPanelScaleEarlyHooks: the setter and getter hooks, installed at DLL load
 
 #include "../common/elite_graphics_folder.h"       // the Options\Graphics folder under %LOCALAPPDATA%
-#include "../common/game_build.h"                  // gameRva, gamePinMatches: build 337337's addresses, or an unknown build's by signature
+#include "../common/game_build.h"                  // gameRva, gamePinMatches: build 337574's addresses, or an unknown build's by signature
 #include "../common/log.h"
 #include "../common/native_render_settings.h"      // edvrQueryNativeRenderSizing: the runtime's live VR session (eye sizes valid)
 #include "../common/runtime_profile.h"             // runtimeFlatProfile, runtimeFeaturesAllowed
@@ -114,7 +114,7 @@ bool writeFloatGuarded(uintptr_t at, float v) {
 
 bool readFloatGuarded(uintptr_t at, float* out) { return readGame(reinterpret_cast<const uint8_t*>(at), out, sizeof(float)); }
 
-// The game build: its PE header readable, and the slot, the wrapper, the loader and the field witnesses found (gameRva: build 337337's
+// The game build: its PE header readable, and the slot, the wrapper, the loader and the field witnesses found (gameRva: build 337574's
 // own addresses; an unknown build's by signature).
 bool buildChecked(char* why, size_t whyLen) {
     if (!gameBuildIdentity(nullptr, nullptr)) {

@@ -34,7 +34,7 @@
 //
 // SAFETY. Build-keyed: the PE stamp and image size, both sites' 30 bytes,
 // the two functions' prologues and the three constants they read must be
-// build 337337's exactly, or nothing is written and one line says which
+// build 337574's exactly, or nothing is written and one line says which
 // check failed. The operands are swapped once, the first time the key is on
 // (all four or none, VirtualProtect and FlushInstructionCache as
 // vscreen_res.cpp does); after that only the floats change -- aligned data

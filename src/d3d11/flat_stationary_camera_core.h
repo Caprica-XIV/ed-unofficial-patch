@@ -291,7 +291,7 @@ inline bool pose(Read read, void* context, uintptr_t state, float out[16]) noexc
 inline uintptr_t rva(uintptr_t address, uintptr_t base, uintptr_t imageSize) noexcept {
     return address >= base && address - base < imageSize ? address - base : 0;
 }
-// The game addresses the decoder compares with (issue 124, src\common\game_build.h): kGameRvas holds them as build 337337's RVAs, a
+// The game addresses the decoder compares with (issue 124, src\common\game_build.h): kGameRvas holds them as build 337574's RVAs, a
 // Game in the running image, absolute. The glue (flat_stationary_camera_capture.cpp) fills each with base + gameRva(its RVA) once, a
 // rig with base + the RVA; a pure header does not resolve. 0 is an address the resolver did not find, and found() false: the capture
 // does not arm.

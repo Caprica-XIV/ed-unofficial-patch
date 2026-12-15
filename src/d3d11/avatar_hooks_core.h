@@ -16,7 +16,7 @@
 namespace edvr {
 namespace avh {
 
-// ---- identity: build 337337 ---------------------------------------------------------------------------------------------
+// ---- identity: build 337574 ---------------------------------------------------------------------------------------------
 constexpr uintptr_t kControllerRva = 0x2E3F8F0;   // VesselCameraMountControl's update (rcx = the controller), vtable only
 constexpr uintptr_t kAvatarFadeRva = 0x3E62480;   // AvatarModelComponent's per-frame dither fade (rcx = the component, void): the head hiding's hook
 constexpr uintptr_t kFadeModeRva = 0x5F66048;     // int, .data: the dither fade's mode, -1 = auto (the game's own); when not -1 every avatar gets

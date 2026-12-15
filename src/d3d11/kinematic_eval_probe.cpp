@@ -10,12 +10,12 @@ KinematicEvalProbe kinematicEvalProbe;
 
 namespace {
 const char* const kJobNames[KinematicEvalProbe::kJobCount]={
-    "Kinematic::UpdateRenderDataJob",   // body RVA 0x43AF480 (run thunk 0x436C950)
-    "Kinematic::RenderDataBatch",       // body RVA 0x43ADE80 (run thunk 0x436CC20)
-    "Kinematic::UpdatePhysicsObjectsJob",// body RVA 0x43B8DE0 (run thunk 0x436C9E0)
+    "Kinematic::UpdateRenderDataJob",   // body RVA 0x43AF480 (run thunk 0x436CC30)
+    "Kinematic::RenderDataBatch",       // body RVA 0x43ADE80 (run thunk 0x436CF00)
+    "Kinematic::UpdatePhysicsObjectsJob",// body RVA 0x43B8DE0 (run thunk 0x436CCC0)
     "Kinematic::PrePhysicsAdvanceJob",  // body RVA 0x436CC70 (run is the body)
     "Kinematic::PrePhysicsAdvanceCurveJob",// body RVA 0x436CDD0 (run is the body)
-    "Kinematic::Unnamed_BA0",           // body RVA 0x43AF350 (run thunk 0x436CC10)
+    "Kinematic::Unnamed_BA0",           // body RVA 0x43AF350 (run thunk 0x436CEF0)
 };
 }
 

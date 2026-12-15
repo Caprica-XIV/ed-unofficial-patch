@@ -38,7 +38,7 @@ namespace edvr {
 namespace nofoot {
 namespace f212 {
 
-// ---- build 337337's address, bytes and offsets ------------------------------------------------------------------------------------------------------------------------
+// ---- build 337574's address, bytes and offsets ------------------------------------------------------------------------------------------------------------------------
 constexpr uintptr_t kLeafRva = 0x1ACCE90;
 constexpr size_t kLeafBytes = 17;
 // movss [rcx+730h],xmm1 ; movss [rcx+74Ch],xmm2 ; ret. CodeHook steals the first instruction (eight bytes: no rip-relative operand), so the patch is one aligned eight-byte store.

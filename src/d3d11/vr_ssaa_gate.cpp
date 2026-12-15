@@ -65,7 +65,7 @@ double nowSeconds() {
 }
 
 // The game build: its PE header readable (gameBuildIdentity), and every address the trampolines this gate installs and the hold
-// need found (gameRva: build 337337's own; an unknown build's by signature). *missing: the first that was not, 0 when the header
+// need found (gameRva: build 337574's own; an unknown build's by signature). *missing: the first that was not, 0 when the header
 // was unreadable.
 bool gameBuildChecked(uint32_t* missing) {
     *missing = 0;

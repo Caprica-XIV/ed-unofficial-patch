@@ -12,7 +12,7 @@
 // tagged `init` (0x46010C2) or `change` (0x45FE205) and `colour` (0x285D729)
 // or `depth` (0x285D506); `glyph-cache` when it holds Scaleform's raster
 // cache's texture maker's returns, 0x31134A (init) or 0x313B80 (re-create);
-// `other` otherwise. Every RVA is EliteDangerous64.exe build 337337's; the
+// `other` otherwise. Every RVA is EliteDangerous64.exe build 337574's; the
 // DLL passes the verdict their places in the running build (gameRva,
 // src\common\game_build.h), and this header calls no resolver.
 #pragma once

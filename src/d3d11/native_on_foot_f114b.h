@@ -23,7 +23,7 @@ namespace edvr {
 namespace nofoot {
 namespace f114b {
 
-// ---- the build's addresses (337337) ----
+// ---- the build's addresses (337574) ----
 constexpr uintptr_t kOwnerXformRva = 0x45B4740, kOwnerXformSlotRva = 0x5694230;   // the pick mesh owner's vtable +0x10 (its vtable at 0x5694220)
 // mov [rsp+8],rbx; push rdi; sub rsp,0x60; movaps [rsp+0x50],xmm6; mov rbx,rcx; mov rcx,[rcx+0x20]; mov rdi,rdx
 constexpr uint8_t kOwnerXformPrologue[25] = {0x48, 0x89, 0x5C, 0x24, 0x08, 0x57, 0x48, 0x83, 0xEC, 0x60, 0x0F, 0x29, 0x74, 0x24, 0x50, 0x48, 0x8B,
