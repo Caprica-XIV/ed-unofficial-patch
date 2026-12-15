@@ -1,5 +1,5 @@
 SPECIAL-EDIT src/installer/probe.cpp: 1 match(es), expected 1: acfbf3b2e497bb93390756db -> ab682e9ac14c595729e260b7
-retarget log: 2026-12-15 05:35:13  mode=apply  files scanned=1787  map=3451 extra=0
+retarget log: 2026-12-15 05:36:36  mode=apply  files scanned=1787  map=3451 extra=0
 == src/common/desktop_window_math.h: 2 replacement(s), 0 review, 0 hash-like skipped, 0 array-like changed lines
   L363 [0x-rva] 0x28E9920 -> 0x28EA380 | // RVA 0x28E9920). Elite shows the LEFT eye only and reads no field of view. Its layout mode is picked by whether the headset was served a hidden-area
   L364 [0x-rva] 0x28BA540 -> 0x28BAFA0 | // RVA 0x28BA540): none is mode 7, the shape around the texture's centre (0.5, 0.5), the same as `center`; a mesh is mode 9, zoomed 1.32 times (the fl

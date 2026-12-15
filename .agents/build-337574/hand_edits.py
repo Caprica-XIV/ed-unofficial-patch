@@ -142,5 +142,17 @@ sub('src/d3d11/vr_occlusion_eye_core.h', [
 for _f in ('src/d3d11/vr_occlusion_eye_core.h', 'src/d3d11/vr_occlusion_eye_hook.h', 'src/d3d11/vr_occlusion_eye_hook.cpp',
            'tools/vr_occlusion_eye_test/vr_occlusion_eye_test.cpp'):
     edit(_f, lambda s: _re.sub(r'(?i)(build[ -])337337(?!\.md)', lambda m: m.group(1) + '337574', s))
+# Identity statements (refusal messages, "the build's addresses", section headings) that still named 337337 after the retarget: the code
+# they describe now checks 337574.  Phrases only, in src/: a comment that records a reading or measurement on 337337 keeps its number.
+import glob as _glob
+_PH = [("build 337337's", "build 337574's"), ("are not 337337's", "are not 337574's"), ("337337's RVAs", "337574's RVAs"),
+       ("identity: build 337337", "identity: build 337574"), ("the pose walk and the slot checks (build 337337)", "the pose walk and the slot checks (build 337574)"),
+       ("the build's addresses (337337)", "the build's addresses (337574)")]
+def _phrases(s):
+    for a, b in _PH:
+        s = s.replace(a, b)
+    return s
+for _f in sorted(_glob.glob('src/**/*.h', recursive=True) + _glob.glob('src/**/*.cpp', recursive=True)):
+    edit(_f, _phrases)
 subprocess.run([sys.executable, '-I', '-B', '.agents/build-337574/pin_tables.py', '--fix'], check=True)   # native_on_foot_f87.h's two stale pins
 print('hand edits applied')
