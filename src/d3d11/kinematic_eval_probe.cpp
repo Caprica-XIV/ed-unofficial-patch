@@ -10,12 +10,12 @@ KinematicEvalProbe kinematicEvalProbe;
 
 namespace {
 const char* const kJobNames[KinematicEvalProbe::kJobCount]={
-    "Kinematic::UpdateRenderDataJob",   // body RVA 0x43AF1A0 (run thunk 0x436C950)
-    "Kinematic::RenderDataBatch",       // body RVA 0x43ADBA0 (run thunk 0x436CC20)
-    "Kinematic::UpdatePhysicsObjectsJob",// body RVA 0x43B8B00 (run thunk 0x436C9E0)
-    "Kinematic::PrePhysicsAdvanceJob",  // body RVA 0x436C990 (run is the body)
-    "Kinematic::PrePhysicsAdvanceCurveJob",// body RVA 0x436CAF0 (run is the body)
-    "Kinematic::Unnamed_BA0",           // body RVA 0x43AF070 (run thunk 0x436CC10)
+    "Kinematic::UpdateRenderDataJob",   // body RVA 0x43AF480 (run thunk 0x436CC30)
+    "Kinematic::RenderDataBatch",       // body RVA 0x43ADE80 (run thunk 0x436CF00)
+    "Kinematic::UpdatePhysicsObjectsJob",// body RVA 0x43B8DE0 (run thunk 0x436CCC0)
+    "Kinematic::PrePhysicsAdvanceJob",  // body RVA 0x436CC70 (run is the body)
+    "Kinematic::PrePhysicsAdvanceCurveJob",// body RVA 0x436CDD0 (run is the body)
+    "Kinematic::Unnamed_BA0",           // body RVA 0x43AF350 (run thunk 0x436CEF0)
 };
 }
 
@@ -377,7 +377,7 @@ void KinematicEvalProbe::noteOwnership(uint32_t jobId,uintptr_t arg) noexcept {
     if(!active_.load(std::memory_order_acquire))return;
     std::lock_guard<std::mutex> lock(mutex_);
     bool ok=true;
-    // Job 0 (UpdateRenderDataJob body) takes the FUN_1443A8840 descriptor;
+    // Job 0 (UpdateRenderDataJob body) takes the FUN_1443A8B20 descriptor;
     // its +0x10 is the ADDRESS of collection+0x300. Job 1 (render-data
     // batch) takes the collection itself.
     const uint64_t collection=
@@ -419,7 +419,7 @@ void KinematicEvalProbe::noteRigLink(uintptr_t rig,uintptr_t poseCtx) noexcept {
     std::lock_guard<std::mutex> lock(mutex_);
     ++summary_.riglinkChecks;
     bool ok=true;
-    // FUN_1443A8840 param_1 IS the rig (decomp: state check at +0x3A8 first; +0x380 on build 334925).
+    // FUN_1443A8B20 param_1 IS the rig (decomp: state check at +0x3A8 first; +0x380 on build 334925).
     const uint64_t collection=read64(rig+0x370,ok); // rig's collection slot
     const uint32_t rigState=read32(rig+0x3A8,ok);   // 4 = render-ready
     if(!ok){++summary_.readFaults;return;}
@@ -727,7 +727,7 @@ void KinematicEvalProbe::writeJson(std::ostringstream& j) const {
      <<",\"max_items_per_call\":"<<bucketMaxItems_.load(std::memory_order_relaxed)
      <<"},\"bucket_items_direct\":[";
     {   // Names name the producer function; the fixture round-trips them verbatim.
-        static const char* const kNames[kDirectProducerCount]={"fun_1443a0620","fun_14370d280"};
+        static const char* const kNames[kDirectProducerCount]={"fun_1443a0900","fun_14370ea20"};
         for(uint32_t i=0;i<kDirectProducerCount;++i) {
             if(i)j<<',';
             const DirectBuildStat& s=direct_[i];

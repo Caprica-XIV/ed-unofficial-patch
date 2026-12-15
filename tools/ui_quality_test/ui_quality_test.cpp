@@ -91,6 +91,7 @@
 #include "../../src/d3d11/ui_layer_seed.h"
 #include "../../src/d3d11/ui_layer_seed_census.h"
 #include "../../src/d3d11/ui_layer_math.h"
+#include "ui_layer_idle_test.h"
 #include "../../src/d3d11/map_camera_core.h"       // the VR map camera's publisher and the open hold
 #include "../../src/d3d11/galaxy_map_pointer_core.h" // the Galaxy Map hover's far point and the two relays' bytes
 #include "../../src/d3d11/galaxy_map_ui.h"           // the Galaxy Map's panel mask and probe: the hashes and the two blend states
@@ -98,6 +99,7 @@
 #include "../../src/d3d11/ui_quality_math.h"
 #include "../../src/d3d11/ui_sizing_math.h"
 #include "../../src/common/game_build_core.h"  // the signature table's types, for its identity of build 337337
+#include "ui_smaa_weights_pool_test.h"
 
 // The known build's identity (the installed executable's check below), from the one table that names it.
 namespace uiqsig {
@@ -1063,48 +1065,48 @@ void testChains() {
         return c;
     };
     // The chain section 8 expects, innermost first.
-    const UiChain initColour = chainOf({0x51BF6B, 0x50FCA9, 0x5195B3, 0x285CCC9, 0x2878B43, 0x45E23BD,
-                                        0x45E1F36, 0x4600DE2, 0x45FB2B0, 0x10},
+    const UiChain initColour = chainOf({0x51C00B, 0x50FD49, 0x519653, 0x285D729, 0x28795A3, 0x45E269D,
+                                        0x45E2216, 0x46010C2, 0x45FB590, 0x10},
                                        true);
-    check(initColour.n == 10 && initColour.frame[0] == 0x51BF6B && initColour.frame[5] == 0x45E23BD,
+    check(initColour.n == 10 && initColour.frame[0] == 0x51C00B && initColour.frame[5] == 0x45E269D,
           "a chain keeps the game's frames, innermost first, and skips ED-UP's and the runtime's");
     // Build 337337: the DLL's gameRva of each key is the key itself.
     const uint32_t* known = kUiChainKeys;
     UiChainVerdict v = uiChainVerdict(initColour, known);
     check(v.kind == UiChainKind::kRtt && v.init && !v.change && v.colour && !v.depth &&
               std::strcmp(uiChainVerdictShort(v), "rtt init colour") == 0,
-          "0x45E23BD and 0x45E1F36, through 0x4600DE2 and 0x285CCC9: rtt init colour");
+          "0x45E269D and 0x45E2216, through 0x46010C2 and 0x285D729: rtt init colour");
     char text[320];
     uiChainVerdictText(v, text, sizeof(text));
-    check(std::strcmp(text, "rtt init colour (0x45E23BD yes, 0x45E1F36 yes, 0x4600DE2 yes, 0x45FDF25 no, "
-                            "0x285CCC9 yes, 0x285CAA6 no, 0x3112DA no, 0x313B10 no)") == 0,
+    check(std::strcmp(text, "rtt init colour (0x45E269D yes, 0x45E2216 yes, 0x46010C2 yes, 0x45FE205 no, "
+                            "0x285D729 yes, 0x285D506 no, 0x31134A no, 0x313B80 no)") == 0,
           "...and the verdict names every key's hit and miss");
     char rvas[160];
     uiChainFormat(initColour, rvas, sizeof(rvas));
-    check(std::strcmp(rvas, "0x51BF6B/0x50FCA9/0x5195B3/0x285CCC9/0x2878B43/0x45E23BD/0x45E1F36/"
-                            "0x4600DE2/0x45FB2B0/0x10") == 0,
+    check(std::strcmp(rvas, "0x51C00B/0x50FD49/0x519653/0x285D729/0x28795A3/0x45E269D/0x45E2216/"
+                            "0x46010C2/0x45FB590/0x10") == 0,
           "the chain formatted innermost first");
-    const UiChain changeDepth = chainOf({0x51BF6B, 0x50FCA9, 0x5195B3, 0x285CAA6, 0x2878B70, 0x45E23BD,
-                                         0x45E1F36, 0x45FDF25},
+    const UiChain changeDepth = chainOf({0x51C00B, 0x50FD49, 0x519653, 0x285D506, 0x28795D0, 0x45E269D,
+                                         0x45E2216, 0x45FE205},
                                         false);
     v = uiChainVerdict(changeDepth, known);
     check(v.kind == UiChainKind::kRtt && v.change && v.depth &&
               std::strcmp(uiChainVerdictShort(v), "rtt change depth") == 0,
-          "through 0x45FDF25 and 0x285CAA6: rtt change depth");
-    v = uiChainVerdict(chainOf({0x51BF6B, 0x45E23BD, 0x4600DE2}, false), known);
+          "through 0x45FE205 and 0x285D506: rtt change depth");
+    v = uiChainVerdict(chainOf({0x51C00B, 0x45E269D, 0x46010C2}, false), known);
     check(v.kind == UiChainKind::kOther && (v.hits & 1u) && !(v.hits & 2u),
-          "0x45E23BD without 0x45E1F36 is other (a miss, and it says which)");
-    check(uiChainVerdict(chainOf({0x30D69A, 0x3112DA, 0x310FD0}, true), known).kind == UiChainKind::kGlyphCache &&
-              uiChainVerdict(chainOf({0x313B10}, false), known).kind == UiChainKind::kGlyphCache,
-          "the raster cache's texture maker, init 0x3112DA or re-create 0x313B10: glyph-cache");
+          "0x45E269D without 0x45E2216 is other (a miss, and it says which)");
+    check(uiChainVerdict(chainOf({0x30D70A, 0x31134A, 0x311040}, true), known).kind == UiChainKind::kGlyphCache &&
+              uiChainVerdict(chainOf({0x313B80}, false), known).kind == UiChainKind::kGlyphCache,
+          "the raster cache's texture maker, init 0x31134A or re-create 0x313B80: glyph-cache");
     // Issue 124: an unknown build. Every key found by signature 0x100 further on: a chain through the moved returns is the same
     // verdict, and one through build 337337's own returns is other. A key not found (0) is never a hit, even for a frame of 0.
     uint32_t moved[kUiChainKeyCount] = {}, lost[kUiChainKeyCount] = {};
     for (uint32_t i = 0; i < kUiChainKeyCount; ++i) moved[i] = kUiChainKeys[i] + 0x100;
-    v = uiChainVerdict(chainOf({0x51BF6B, 0x285CCC9 + 0x100, 0x45E23BD + 0x100, 0x45E1F36 + 0x100, 0x4600DE2 + 0x100}, true), moved);
+    v = uiChainVerdict(chainOf({0x51C00B, 0x285D729 + 0x100, 0x45E269D + 0x100, 0x45E2216 + 0x100, 0x46010C2 + 0x100}, true), moved);
     check(v.kind == UiChainKind::kRtt && v.init && v.colour && std::strcmp(uiChainVerdictShort(v), "rtt init colour") == 0 &&
               uiChainVerdict(initColour, moved).kind == UiChainKind::kOther,
-          "issue 124: an unknown build's keys found by signature classify its own chains, not build 337337's");
+          "issue 124: an unknown build's keys found by signature classify its own chains, not build 337574's");
     UiChain zero;
     zero.n = 1;
     v = uiChainVerdict(initColour, lost);
@@ -1115,10 +1117,10 @@ void testChains() {
     v = uiChainVerdict(none, known);
     uiChainVerdictText(v, text, sizeof(text));
     check(v.kind == UiChainKind::kOther && v.hits == 0 &&
-              std::strcmp(text, "other (0x45E23BD no, 0x45E1F36 no, 0x4600DE2 no, 0x45FDF25 no, 0x285CCC9 no, "
-                                "0x285CAA6 no, 0x3112DA no, 0x313B10 no)") == 0,
+              std::strcmp(text, "other (0x45E269D no, 0x45E2216 no, 0x46010C2 no, 0x45FE205 no, 0x285D729 no, "
+                                "0x285D506 no, 0x31134A no, 0x313B80 no)") == 0,
           "neither: other, every key a miss");
-    const UiChain deep = chainOf({1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 0x45E23BD, 0x45E1F36}, false);
+    const UiChain deep = chainOf({1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 0x45E269D, 0x45E2216}, false);
     check(deep.n == 12 && deep.frame[11] == 12 && uiChainVerdict(deep, known).kind == UiChainKind::kOther,
           "twelve game frames kept: keys past the twelfth are not seen");
     UiChain empty;
@@ -1274,9 +1276,9 @@ void testPanelScale() {
               i == 0 ? "the init site's bytes are the shape, reading 16/9, 1080 and 1920"
                      : "the view-change site's bytes are the shape, reading 16/9, 1080 and 1920");
     }
-    check(kUiPanelSiteRva[0] + kUiPanel1080Disp == 0x4600BE7 && kUiPanelSiteRva[0] + kUiPanel1920Disp == 0x4600BF4 &&
-              kUiPanelSiteRva[1] + kUiPanel1080Disp == 0x46016F2 && kUiPanelSiteRva[1] + kUiPanel1920Disp == 0x46016FF,
-          "the four operands are at 0x4600BE7, 0x4600BF4, 0x46016F2, 0x46016FF (the trace's section 3)");
+    check(kUiPanelSiteRva[0] + kUiPanel1080Disp == 0x4600EC7 && kUiPanelSiteRva[0] + kUiPanel1920Disp == 0x4600ED4 &&
+              kUiPanelSiteRva[1] + kUiPanel1080Disp == 0x46019D2 && kUiPanelSiteRva[1] + kUiPanel1920Disp == 0x46019DF,
+          "the four operands are at 0x4600EC7, 0x4600ED4, 0x46019D2, 0x46019DF (the trace's section 3)");
     std::vector<uint8_t> text(4096, 0x90);
     std::memcpy(text.data() + 100, kUiPanelSiteBytes[0], 30);
     std::memcpy(text.data() + 2000, kUiPanelSiteBytes[1], 30);
@@ -1292,7 +1294,7 @@ void testPanelScale() {
               uiPanelDisp(0x140000000ull, 0x13FFF0000ull, &disp) && disp == -0x10000 &&
               !uiPanelDisp(0x140000000ull, 0x240000000ull, &disp),
           "rel32 to a page near the image, and refused out of range");
-    check(uiPanelDisp(0x144600BEBull, 0x144E8FB68ull, &disp) && disp == uiReadDisp(kUiPanelSiteBytes[0] + 13),
+    check(uiPanelDisp(0x144600ECBull, 0x144E8FB68ull, &disp) && disp == uiReadDisp(kUiPanelSiteBytes[0] + 13),
           "the game's own 1080 operand is exactly that arithmetic");
 
     // The executable, when it is here and is build 337337.
@@ -1305,7 +1307,7 @@ void testPanelScale() {
         return;
     }
     if (pe.stamp != uiqsig::kKnownStamp || pe.imageSize != uiqsig::kKnownImageSize) {
-        std::printf("  (the installed game is not build 337337 -- stamp %u: the patch stands down on it)\n",
+        std::printf("  (the installed game is not build 337574 -- stamp %u: the patch stands down on it)\n",
                     pe.stamp);
         return;
     }
@@ -1318,7 +1320,7 @@ void testPanelScale() {
     const uint8_t* p1 = pe.at(kUiPanelFuncRva[1], sizeof(kUiPanelProlog1));
     check(sitesOk && p0 && p1 && std::memcmp(p0, kUiPanelProlog0, sizeof(kUiPanelProlog0)) == 0 &&
               std::memcmp(p1, kUiPanelProlog1, sizeof(kUiPanelProlog1)) == 0,
-          "build 337337 on disk: both sites' 30 bytes and both prologues are the embedded ones");
+          "build 337574 on disk: both sites' 30 bytes and both prologues are the embedded ones");
     float aspect = 0.0f, c1080 = 0.0f, c1920 = 0.0f;
     const uint8_t* a = pe.at(kUiPanelAspectRva, 4);
     const uint8_t* b = pe.at(kUiPanel1080Rva, 4);
@@ -4775,6 +4777,8 @@ int main(int argc, char** argv) {
         return 0;
     }
     if (argc == 2 && std::strcmp(argv[1], "--flat-cpu") == 0) {
+        ui_layer_idle_test::run(check);
+        smaaweightstest::testAll(check);
         testFlatLayerRules();
         testGlowFeedFilter();
         starglowtest::testAll();
@@ -4799,7 +4803,9 @@ int main(int argc, char** argv) {
         std::puts("usage: ui_quality_test --self-test | --hardware | --wiring | --flat-cpu | --dry-run");
         return 2;
     }
+    ui_layer_idle_test::run(check);
     testRenderState();
+    smaaweightstest::testAll(check);
     testSeedCensusCpu();
     testSeedWriterRule();
     testSeedKeepsDepthRule();

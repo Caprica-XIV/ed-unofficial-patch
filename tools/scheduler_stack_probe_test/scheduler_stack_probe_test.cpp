@@ -63,7 +63,7 @@ void caseCaptureCollectsInRangeWithGaps() {
     uint64_t image[64]{};
     image[0] = kLo + 0x100;          // immediate caller (the stub)
     image[1] = 0xDEADBEEFull;        // local, not a return address
-    image[2] = kBase + 0x43AF1A0ull; // scheduler candidate (.text, in range)
+    image[2] = kBase + 0x43AF480ull; // scheduler candidate (.text, in range)
     image[3] = 0x1234ull;
     image[4] = 0x1235ull;
     image[5] = kHi - 0x10;           // deepest frame
@@ -218,7 +218,7 @@ void caseNoteEntryOverflow() {
 // an unknown build's hook sets it from that build's own executable section.
 void caseScanBound() {
     SchedulerStackProbe p;
-    check(p.rangeHi_ == SchedulerStackProbe::kRangeHi, "scan bound: defaults to build 337337's");
+    check(p.rangeHi_ == SchedulerStackProbe::kRangeHi, "scan bound: defaults to build 337574's");
     seed(p);
     uint64_t image[SchedulerStackProbe::kScanSlots]{};
     image[0] = kBase + 0x2000; // past a rebuilt image's end below
@@ -255,12 +255,12 @@ void fakeHeaders(uint8_t* h, size_t len, uint32_t baseOfCode, uint32_t align, ui
 void caseExecutableEnd() {
     constexpr uint32_t kExec = 0x60000020u, kData = 0x40000040u;
     uint8_t h[4096];
-    // Build 337337's headers (read from the archived exe): .text at 0x1000 with a virtual size of 0x4E6293E, then
+    // Build 337574's headers (read from the archived exe): .text at 0x1000 with a virtual size of 0x4E62B5E, then
     // .rdata at 0x4E64000; the end rounds up to the section alignment, and is kRangeHi.
-    const FakeSection known[] = {{0x1000, 0x4E6293E, kExec}, {0x4E64000, 0x10C697C, kData}};
+    const FakeSection known[] = {{0x1000, 0x4E62B5E, kExec}, {0x4E64000, 0x10C6D1C, kData}};
     fakeHeaders(h, sizeof(h), 0x1000, 0x1000, 0x64DC000, known, 2);
     check(SchedulerStackProbe::executableEndRva(h, sizeof(h)) == SchedulerStackProbe::kRangeHi,
-          "pe end: build 337337's headers give kRangeHi");
+          "pe end: build 337574's headers give kRangeHi");
     // Already a multiple of the alignment: no extra page.
     const FakeSection exact[] = {{0x1000, 0x4E63000, kExec}, {0x4E64000, 0x1000, kData}};
     fakeHeaders(h, sizeof(h), 0x1000, 0x1000, 0x64DC000, exact, 2);
