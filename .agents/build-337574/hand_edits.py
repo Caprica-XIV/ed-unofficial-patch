@@ -128,5 +128,6 @@ sub('tools/carrier_door_occlusion_test/carrier_door_occlusion_test.cpp', [
     ('call 0x28D28A0', 'call 0x28D3300', 1),
     ('base + 0x28D28A0u', 'base + 0x28D3300u', 1),
     ('commit(0x4341000u, 0x1000u, PAGE_READWRITE)', 'commit(0x4342000u, 0x1000u, PAGE_READWRITE)', 1)])
+sub('tools/ui_quality_test/ui_quality_test.cpp', [('uiPanelDisp(0x144600BEBull, 0x144E8FB68ull', 'uiPanelDisp(0x144600ECBull, 0x144E8FB68ull', 1)])   # the init site's next-instruction VA
 subprocess.run([sys.executable, '-I', '-B', '.agents/build-337574/pin_tables.py', '--fix'], check=True)   # native_on_foot_f87.h's two stale pins
 print('hand edits applied')

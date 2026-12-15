@@ -1292,7 +1292,7 @@ void testPanelScale() {
               uiPanelDisp(0x140000000ull, 0x13FFF0000ull, &disp) && disp == -0x10000 &&
               !uiPanelDisp(0x140000000ull, 0x240000000ull, &disp),
           "rel32 to a page near the image, and refused out of range");
-    check(uiPanelDisp(0x144600BEBull, 0x144E8FB68ull, &disp) && disp == uiReadDisp(kUiPanelSiteBytes[0] + 13),
+    check(uiPanelDisp(0x144600ECBull, 0x144E8FB68ull, &disp) && disp == uiReadDisp(kUiPanelSiteBytes[0] + 13),
           "the game's own 1080 operand is exactly that arithmetic");
 
     // The executable, when it is here and is build 337337.
