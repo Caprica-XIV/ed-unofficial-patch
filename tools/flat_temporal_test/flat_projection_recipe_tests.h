@@ -92,7 +92,7 @@ inline int flatProjectionRecipeTests() {
         {0xB27B964808BA7FEDull,0x9FA2623BAFB4585Full,0,FlatProjectionPatchLayout::ForwardDp4,4},
         {0x41E245D488BFE83Eull,0x6EF82262EB12A037ull,0,FlatProjectionPatchLayout::ForwardDp4,4},
         {0x2943865EDBA6E60Dull,0xD3DFF7ED9AD76FB3ull,0,FlatProjectionPatchLayout::ForwardDp4,4},
-        {0xB83C108DD3EECC4Bull,0xEEAAC839A9F09448ull,0,FlatProjectionPatchLayout::ForwardDp4,4},
+        {0xB83C108DD3EECC4Bull,0x8E88218C7D01FB3Aull,0,FlatProjectionPatchLayout::ForwardDp4,4},
         {0x4A82105E63EEBC33ull,0xDD371C57C9093BB8ull,0,FlatProjectionPatchLayout::ForwardDp4,4},
         {0xC0A4BB02264120C5ull,0xEC45FFADDCCA40E1ull,0,FlatProjectionPatchLayout::ForwardDp4,4},
         {0x8B44D9063A1E8A39ull,0xB71DF948F4B82D89ull,0,FlatProjectionPatchLayout::ForwardDp4,4},
@@ -296,7 +296,7 @@ inline int flatProjectionRecipeTests() {
     // Epic 22fe85d2: all five unknown pairs seen after display changes.
     // Only the measured vertex span changes; no pixel binding is requested.
     const ObservedPair epic22fe[] = {
-        {0x71DD9863DCFC0986ull,0x43E5E6EB67AC751Bull,1,FlatProjectionPatchLayout::ForwardColumns,269},
+        {0x753E92EE407A5E9Aull,0xE36CA776858F585Dull,1,FlatProjectionPatchLayout::ForwardColumns,269},
         {0x8EEE713148717129ull,0xEB18B00A332BD15Aull,1,FlatProjectionPatchLayout::ForwardColumns,269},
         {0xE6DB93C0029BF73Bull,0xC8FBD8A982C0729Cull,1,FlatProjectionPatchLayout::ForwardColumns,269},
         {0x9FFA5D5E79F04873ull,0x13803C81BC6CFF56ull,0,FlatProjectionPatchLayout::ForwardDp4,4},
@@ -443,7 +443,7 @@ inline int flatProjectionRecipeTests() {
     // build/flat-audit-menu.
     const ObservedPair epicMaxed[] = {
         {0x546345D9FD8EFEC5ull,0xAFED1D4B087E18A9ull,1,FlatProjectionPatchLayout::ForwardColumns,269},
-        {0x4F5EDD992B016C8Dull,0x3B0B38CD96F53BC1ull,1,FlatProjectionPatchLayout::ForwardColumns,269},
+        {0x4F5EDD992B016C8Dull,0xA51D9F0C69EEEBCFull,1,FlatProjectionPatchLayout::ForwardColumns,269},
         {0x24DE25E496342EB8ull,0x3D8442D2FC1DCADDull,2,FlatProjectionPatchLayout::ForwardDp4,10},
         {0x0357BBB2DEE43C1Full,0x70E6FCA6CF692D2Aull,2,FlatProjectionPatchLayout::ForwardDp4,10},
     };
@@ -469,10 +469,10 @@ inline int flatProjectionRecipeTests() {
     // settings-tier variants of mapped VS families, plus the mod-patched
     // 7F89 glare VS, classified from captured bytecode in build/flat-audit-menu.
     const ObservedPair epicFlight[] = {
-        {0xDB14AF2F2F33D220ull,0x7AA0441EE0E88667ull,1,FlatProjectionPatchLayout::ForwardColumns,269},
-        {0xF5096E66B0E96BB4ull,0x057F8E2778A5AAEDull,1,FlatProjectionPatchLayout::ForwardColumns,269},
-        {0x2046C2F60892FFB1ull,0x1AE6AB9A94C0456Eull,1,FlatProjectionPatchLayout::ForwardColumns,269},
-        {0x4F35E78BB85BEEF8ull,0x988711D4745DC5C7ull,1,FlatProjectionPatchLayout::ForwardColumns,269},
+        {0xDB14AF2F2F33D220ull,0x98B178C1002F5CBCull,1,FlatProjectionPatchLayout::ForwardColumns,269},
+        {0xF5096E66B0E96BB4ull,0xBDA252C98F57C13Cull,1,FlatProjectionPatchLayout::ForwardColumns,269},
+        {0x2046C2F60892FFB1ull,0x4757660E153ACDE9ull,1,FlatProjectionPatchLayout::ForwardColumns,269},
+        {0x4F35E78BB85BEEF8ull,0x36534E1FE44A2373ull,1,FlatProjectionPatchLayout::ForwardColumns,269},
         {0x8F0406C30FE7F2DCull,0xA8570CC2875ECC7Cull,1,FlatProjectionPatchLayout::ForwardColumns,269},
         {0x8F0406C30FE7F2DCull,0xA8A8C196617726EAull,1,FlatProjectionPatchLayout::ForwardColumns,269},
         {0x7F894EB5B6BA82A1ull,0x095030F27D2C362Aull,0,FlatProjectionPatchLayout::ForwardDp4,4},

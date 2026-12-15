@@ -91,6 +91,7 @@
 #include "../../src/d3d11/ui_layer_seed.h"
 #include "../../src/d3d11/ui_layer_seed_census.h"
 #include "../../src/d3d11/ui_layer_math.h"
+#include "ui_layer_idle_test.h"
 #include "../../src/d3d11/map_camera_core.h"       // the VR map camera's publisher and the open hold
 #include "../../src/d3d11/galaxy_map_pointer_core.h" // the Galaxy Map hover's far point and the two relays' bytes
 #include "../../src/d3d11/galaxy_map_ui.h"           // the Galaxy Map's panel mask and probe: the hashes and the two blend states
@@ -98,6 +99,7 @@
 #include "../../src/d3d11/ui_quality_math.h"
 #include "../../src/d3d11/ui_sizing_math.h"
 #include "../../src/common/game_build_core.h"  // the signature table's types, for its identity of build 337337
+#include "ui_smaa_weights_pool_test.h"
 
 // The known build's identity (the installed executable's check below), from the one table that names it.
 namespace uiqsig {
@@ -4775,6 +4777,8 @@ int main(int argc, char** argv) {
         return 0;
     }
     if (argc == 2 && std::strcmp(argv[1], "--flat-cpu") == 0) {
+        ui_layer_idle_test::run(check);
+        smaaweightstest::testAll(check);
         testFlatLayerRules();
         testGlowFeedFilter();
         starglowtest::testAll();
@@ -4799,7 +4803,9 @@ int main(int argc, char** argv) {
         std::puts("usage: ui_quality_test --self-test | --hardware | --wiring | --flat-cpu | --dry-run");
         return 2;
     }
+    ui_layer_idle_test::run(check);
     testRenderState();
+    smaaweightstest::testAll(check);
     testSeedCensusCpu();
     testSeedWriterRule();
     testSeedKeepsDepthRule();

@@ -581,12 +581,12 @@ int wmain(int argc, wchar_t** argv) {
         edvr::EyeDrawSnapshot planets;
         ComPtr<ID3D11InputLayout> planetLayout;
         hr(dev->CreateInputLayout(&nightElement,1,nightBlob->GetBufferPointer(),nightBlob->GetBufferSize(),&planetLayout));
-        for(uint64_t vs:{0x71DD9863DCFC0986ull,0x8EEE713148717129ull}) {
+        for(uint64_t vs:{0x753E92EE407A5E9Aull,0x8EEE713148717129ull}) {
             edvr::EyeDrawSnapshot::rememberLayout(planetLayout.Get(),&nightElement,1,vs);
             ctx->IASetInputLayout(planetLayout.Get());
             planets.capture(ctx.Get(),900,1,vs,0,'X',6,1,0,1,2);
         }
-        planets.capture(ctx.Get(),901,1,0x71DD9863DCFC0986ull,0,'X',6,1,0,1,2);
+        planets.capture(ctx.Get(),901,1,0x753E92EE407A5E9Aull,0,'X',6,1,0,1,2);
         check(planets.draws.size()==3 && planets.vertexDraws==2,"planet transforms captured each frame, geometry only first frame");
         for(unsigned i=0;i<2;++i) {
             const auto& d=planets.draws[i];

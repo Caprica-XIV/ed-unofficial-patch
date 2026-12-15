@@ -16,7 +16,7 @@
 // constants) and that a pass-through geometry shader can carry. Scorpion only: see Part 1.
 //
 // EXCLUDED, with the reason (from the fxc disassembly and the eye dump 145941154001):
-//   vs 2943865EDBA6E60D (ps D3DFF7ED9AD76FB3) and vs B83C108DD3EECC4B (ps EEAAC839A9F09448), the 5334-index shells: dp4 against cb0[4..7] of the mesh position, and cb0[7] in
+//   vs 2943865EDBA6E60D (ps D3DFF7ED9AD76FB3) and vs B83C108DD3EECC4B (ps 8E88218C7D01FB3A), the 5334-index shells: dp4 against cb0[4..7] of the mesh position, and cb0[7] in
 //     both Scorpion dumps (145941154001, 142608727001) read {unit xyz, +2.99e9 / +3.70e8 / +3.1e9}: they are bodies in the sky at gigametres. Their w is a view depth in metres, 3e8 to 3e9 of them,
 //     and no vertex of a shell can lie in a 1 to 4 m window, so a pass would only cost twelve 5334-index draws an eye.
 //   vs 65A104DD004F56B8 (ps 912477AEF6958379), the instanced glare sprite: its position is built in NDC (`mov r4.zw, l(0,0,0,1.0)`: z 0 and w a constant 1.0) and masked to
@@ -221,7 +221,7 @@ inline constexpr Family kFamilies[kFamilyCount] = {
     makeFamily(0x1989E6D3B405FDE0ull, 0xEAB8A1C95A13FFBEull, "1989E6D3", 0, Group::kPanels),
     makeFamily(0x0465548F9DE478A3ull, 0x59A23EE4E4F29063ull, "2CECEC30", 1, Group::kPanels),
     makeFamily(0xDF3503CD07F9B10Cull, 0x8C08EB252B0F6095ull, "DF3503CD", 2, Group::kRadar),
-    makeFamily(0x44DDCDEBAEA137D8ull, 0xCB53257EFE8B1696ull, "44DDCDEB", 3, Group::kRadar),
+    makeFamily(0x44DDCDEBAEA137D8ull, 0x1DDFB30B70E72A50ull, "44DDCDEB", 3, Group::kRadar),
     makeFamily(0x9B34C331902DC1EDull, 0x3B3433E4FEBBC37Bull, "9B34C331", 4, Group::kRadar),
     makeFamily(0x9611A454527F7FEBull, 0x1E1C49DC51C0E509ull, "9611A454", 5, Group::kRadar),
     makeFamily(0xB932058F26B76691ull, 0x65861AC394D51526ull, "B932058F", 6, Group::kRadar),

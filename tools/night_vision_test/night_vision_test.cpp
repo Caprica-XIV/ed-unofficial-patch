@@ -29,7 +29,7 @@ ID3D11ComputeShader* shaderSwapCreateCs(ID3D11DeviceContext* ctx,const void* byt
 }
 
 float testBrightness=2.0f;
-bool testOn=true,testPulse=true,testFail=false;uint64_t testVs=0xFCF7BD2896751D96ull,testPs=0xF786D34B5E118D5Eull;
+bool testOn=true,testPulse=true,testFail=false;uint64_t testVs=0xFCF7BD2896751D96ull,testPs=0x74FE3DE912E6354Dull;
 Config& Config::get(){static Config c;return c;}
 bool Config::getBool(const char* key,bool def)const{
     if(!strcmp(key,"fix.night_vision_stability")){check(def,"pulse stability defaults on");return testPulse;}
@@ -127,7 +127,7 @@ void test(bool realistic){
     // The draw path asks nightVisionShape inline before the call: it must
     // accept the matched shape and nothing the match itself rejects on shape.
     check(nightVisionShape('X',240,1)&&!nightVisionShape('D',240,1)&&!nightVisionShape('X',6,1)&&!nightVisionShape('X',240,2),"inline shape pre-check agrees with the match");
-    testPs=0;check(!nightVisionMatches('X',240,1),"unrelated shader rejected");testPs=0xF786D34B5E118D5Eull;
+    testPs=0;check(!nightVisionMatches('X',240,1),"unrelated shader rejected");testPs=0x74FE3DE912E6354Dull;
     // The same world point under two camera rotations, placed at pixel
     // centre with asymmetric projection offsets. Its radial pulse must
     // agree with the analytic distance even though forward depth changes.

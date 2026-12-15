@@ -1,8 +1,8 @@
-# Game shader hashes ED-UP names that neither a fixture nor the four 2026-12-09 dumps confirmed on 337337 (still their 334925 value,
+# Game shader hashes ED-UP names that neither a fixture nor a shader dump confirmed on 337337 (still their 334925 value,
 # or unchanged and not yet seen). By source file: hash, line, one line of context. A dump that holds a shader of these runs
 # through shader_remap --reverse; a 334925 hash it returns that is in this list is remapped, an unchanged one is confirmed.
 
-## src/d3d11/flat_projection_recipes.h (40)
+## src/d3d11/flat_projection_recipes.h (39)
 F321711CF47EB970  L41  lt.add(S::Vertex,2,L::InverseClip,11); break; | case 0x5453D19B6D362364ull: | if (ps == 0xF321711CF47EB970ull) result.add(S::Verte
 A2C2D5510BF1926D  L42  ps == 0xF321711CF47EB970ull) result.add(S::Vertex,2,L::ForwardColumns,6); break; | case 0xA2C2D5510BF1926Dull: | if (ps == 0x3AD8A
 3AD8AABF289A1D8E  L43  .add(S::Vertex,2,L::ForwardColumns,6); break; | case 0xA2C2D5510BF1926Dull: | if (ps == 0x3AD8AABF289A1D8Eull) result.add(S::Verte
@@ -32,7 +32,6 @@ C8FBD8A982C0729C  L230  .add(S::Vertex,1,L::ForwardColumns,269); break; | case 0
 CB7AF179DF4E6A60  L311  dd(S::Vertex,1,L::ForwardColumns,269); break; | case 0x72A645B0F8726E57ull: | if (ps == 0xCB7AF179DF4E6A60ull || ps == 0xDBF172572
 C67370DE72E4422C  L314  dd(S::Vertex,1,L::ForwardColumns,269); break; | case 0xA47A3315FFF5E2E4ull: | if (ps == 0xC67370DE72E4422Cull || ps == 0x869FFF43E
 818212B5F404C002  L339  67C26BEull: | if (ps == 0xA67821C901672FE2ull || ps == 0x61A9C0A713B726A2ull || | ps == 0x818212B5F404C002ull) result.add(S::Verte
-988711D4745DC5C7  L390  .add(S::Vertex,1,L::ForwardColumns,269); break; | case 0xA8E4D93B8B294505ull: if (ps == 0x988711D4745DC5C7ull) result.add(S::Verte
 A8570CC2875ECC7C  L392  dd(S::Vertex,1,L::ForwardColumns,269); break; | case 0x8F0406C30FE7F2DCull: | if (ps == 0xA8570CC2875ECC7Cull || ps == 0xA8A8C1966
 A8A8C196617726EA  L392  s,269); break; | case 0x8F0406C30FE7F2DCull: | if (ps == 0xA8570CC2875ECC7Cull || ps == 0xA8A8C196617726EAull) result.add(S::Verte
 16F88966C091FC55  L394  result.add(S::Vertex,0,L::ForwardDp4,4); break; | case 0x9A80F437CC6C9D3Cull: if (ps == 0x16F88966C091FC55ull) result.add(S::Verte
@@ -44,37 +43,22 @@ B1CA8D8EEF7C886D  L395  result.add(S::Vertex,0,L::ForwardDp4,4); break; | case 0
 4F39912FEED610E2  L401  lt.add(S::Vertex,2,L::ForwardColumns,7); break; | case 0xA2C2D5510BF1926Dull: if (ps == 0x4F39912FEED610E2ull) result.add(S::Verte
 9FDA9FAB05B654BD  L402  lt.add(S::Vertex,2,L::ForwardColumns,7); break; | case 0x9B34C331902DC1EDull: if (ps == 0x9FDA9FAB05B654BDull) result.add(S::Verte
 
-## src/d3d11/concourse_cull_core.h (20)
+## src/d3d11/concourse_cull_core.h (8)
 66B08F89E4926C01  L172  pr uint64_t kPaneFamilyVs = 0xB38FE3C0DB06E947ull; | constexpr uint64_t kPaneFamilyPs = 0x66B08F89E4926C01ull; | constexpr uint32_
-3B0B38CD96F53BC1  L176   draw time, so the vertex shader is not a stable name). | constexpr uint64_t kPlumePs = 0x3B0B38CD96F53BC1ull; | constexpr uint64_
-34A1475B2C790DFA  L177  . | constexpr uint64_t kPlumePs = 0x3B0B38CD96F53BC1ull; | constexpr uint64_t kTwinPs = 0x34A1475B2C790DFAull; | 
-EEAAC839A9F09448  L201  5B2C790DFAull, "plume twin", true}, | {0xD3DFF7ED9AD76FB3ull, "trail ribbon", true}, | {0xEEAAC839A9F09448ull, "trail volume", tru
-43E5E6EB67AC751B  L211  C4ull, "atmosphere quad B", true, false, true}, | {0xD56F859BE4781431ull, "flares"}, | {0x43E5E6EB67AC751Bull, "planet surface", t
+34A1475B2C790DFA  L177  . | constexpr uint64_t kPlumePs = 0xA51D9F0C69EEEBCFull; | constexpr uint64_t kTwinPs = 0x34A1475B2C790DFAull; |
 89B662E266E5D73E  L218  0: a triangle strip of about 100 indices, two draws a frame, the orange double trail | {0x89B662E266E5D73Eull, "ship engine glow"}
-71DD9863DCFC0986  L228  2", true, false, true}, | {0x8EEE713148717129ull, "planetary 3", true, false, true}, | {0x71DD9863DCFC0986ull, "planet surface vs"
 3D8442D2FC1DCADD  L660  ghtTestLights[] = {0x7CECABDE34FFBE9Eull, 0xC6E6E419DA9F6FADull, 0x50364C9D994141D5ull, 0x3D8442D2FC1DCADDull, 0xAC3CE66FBAF0FA9Au
-AC3CE66FBAF0FA9A  L660  ECABDE34FFBE9Eull, 0xC6E6E419DA9F6FADull, 0x50364C9D994141D5ull, 0x3D8442D2FC1DCADDull, 0xAC3CE66FBAF0FA9Aull, 0x81812EF97FB4A361u
 70E6FCA6CF692D2A  L661  4C9D994141D5ull, 0x3D8442D2FC1DCADDull, 0xAC3CE66FBAF0FA9Aull, 0x81812EF97FB4A361ull, | 0x70E6FCA6CF692D2Aull, 0x2DB678B6B558B604u
-B98B140FC83B4448  L661  E66FBAF0FA9Aull, 0x81812EF97FB4A361ull, | 0x70E6FCA6CF692D2Aull, 0x2DB678B6B558B604ull, 0xB98B140FC83B4448ull, 0x1F64463B15189104u
-37649F54AD53319C  L661  E6FCA6CF692D2Aull, 0x2DB678B6B558B604ull, 0xB98B140FC83B4448ull, 0x1F64463B15189104ull, 0x37649F54AD53319Cull}; | constexpr uint64
-98337732C955AD01  L662  constexpr uint64_t kLightTestLights[] = {0x7CECABDE34FFBE9Eull, 0xC6E6E419DA9F6FADull, 0x50364C9D994141D5ull, 0x3D8442D2
-057F8E2778A5AAED  L663  0x70E6FCA6CF692D2Aull, 0x2DB678B6B558B604ull, 0xB98B140FC83B4448ull, 0x1F64463B15189104ull, 0x37649F54AD53319Cull}; | co
-7AA0441EE0E88667  L664  2CA168B6DA63ull, 0x87EF79B19297B8C4ull, 0xFCFAD73924BF45B9ull, 0x057F8E2778A5AAEDull, | 0x7AA0441EE0E88667ull, 0x1AE6AB9A94C0456Eu
-1AE6AB9A94C0456E  L664  79B19297B8C4ull, 0xFCFAD73924BF45B9ull, 0x057F8E2778A5AAEDull, | 0x7AA0441EE0E88667ull, 0x1AE6AB9A94C0456Eull, 0x66B08F89E4926C01u
 AFED1D4B087E18A9  L664  constexpr uint64_t kLightTestShaders[] = {0xAB7D6E15743E6F8Cull, 0x92FF8499ED345759ull, 0x095030F27D2C362Aull, 0xC5A5C7E
 CC4E0188DB8E7300  L665  0A41A4C2B4F5ull, 0xB71DF948F4B82D89ull, | 0xEC45FFADDCCA40E1ull, 0x0A80DFD89B15A05Bull, 0xCC4E0188DB8E7300ull, 0xCCDB2A91490F8755u
-2C3CB8F06C1CA6BC  L665  0x098C0764D28FC42Cull, 0x84965D3C050FB01Bull, 0x06332CA168B6DA63ull, 0x87EF79B19297B8C4ull, 0xFCFAD73924BF45B9ull, 0x057
-25D5F73A4616093B  L666  FD1D4843BE5Cull, 0x2C3CB8F06C1CA6BCull, | 0xDB899F4BD577F2E5ull, 0x72B92CF7CB0182D0ull, 0x25D5F73A4616093Bull, kLightTestAllLights
+25D5F73A4616093B  L666  FD1D4843BE5Cull, 0x5F46DE35B4E97DD1ull, | 0xDB899F4BD577F2E5ull, 0x72B92CF7CB0182D0ull, 0x25D5F73A4616093Bull, kLightTestAllLights
 
-## src/d3d11/eye_draw_snapshot.h (4)
-FCF7BD2896751D96  L69  tic constexpr uint64_t kScene=0x4435F2E50020E7F3ull; | static constexpr uint64_t kNight=0xFCF7BD2896751D96ull,kNightPs=0xF786D34B5
-F786D34B5E118D5E  L69  x4435F2E50020E7F3ull; | static constexpr uint64_t kNight=0xFCF7BD2896751D96ull,kNightPs=0xF786D34B5E118D5Eull; | // Exact rifle bo
+## src/d3d11/eye_draw_snapshot.h (2)
 5DAD41AA66757CE3  L78  ED56EF38Full,kWeaponUiPs=0xDB899F4BD577F2E5ull; | static constexpr uint64_t kLateMenuVs=0x5DAD41AA66757CE3ull,kLateMenuPs=0x25D5F7
 7F894EB5B6BA82A1  L129  x0357BBB2DEE43C1Full || vs==0x963B52C73B4143ACull || | vs==0xE904D334BC8B11EAull || vs==0x7F894EB5B6BA82A1ull || | vs==0xD18F501A6
 
-## src/d3d11/engine_velocity_families.h (3)
-16940F576006BE65  L73  09CC2ull, 0}, false, 0, false, true}, | {0x436193B352A2897Eull, "vs_436193B352A2897E", {0x16940F576006BE65ull, 0x51EE1F922FD220B0u
-51EE1F922FD220B0  L73   false, true}, | {0x436193B352A2897Eull, "vs_436193B352A2897E", {0x16940F576006BE65ull, 0x51EE1F922FD220B0ull, 0, 0}}, | {0xE2DA11
+## src/d3d11/engine_velocity_families.h (2)
+51EE1F922FD220B0  L73   false, true}, | {0x436193B352A2897Eull, "vs_436193B352A2897E", {0xCE275087FB9FAA53ull, 0x51EE1F922FD220B0ull, 0, 0}}, | {0xE2DA11
 BCF75CEA37060EAE  L149  }; | constexpr SelfMarking kSelfMarking[] = { | {0x436193B352A2897Eull, 0xBCF75CEA37060EAEull}, | {0xE2DA11C67C3A1
 
 ## src/d3d11/cockpit_glass_probe_core.h (7)
@@ -102,9 +86,8 @@ DB113566B6A59C5B  L237  9E6C6Eull, // drew around the explosion | 0x1FBA99C4911D
 BD0FEB3276C8B2D7  L1116  uint64_t kUiVsMapSprite = 0x9B1195D037242B7Aull; | constexpr uint64_t kUiPsMapSpriteA = 0xBD0FEB3276C8B2D7ull; // the 64x64 / 128x
 1DEF9D1F9183B1B8  L1123  ts depth test. They take the plane icons' family. | constexpr uint64_t kUiVsMapLinesA = 0x1DEF9D1F9183B1B8ull, kUiVsMapLinesB = 0x
 
-## src/d3d11/flat_runtime.cpp (2)
+## src/d3d11/flat_runtime.cpp (1)
 07B3F82100F29401  L5180  tion bytes identify whether camera-free admission is safe. | captureFlatProbeShader('p',0x07B3F82100F29401ull); | // Both exact fi
-015EF9349EC097E8  L8809  D472397FDull && ps == 0x72B92CF7CB0182D0ull) || | (vs == 0xF8B8F9BD03EE64A5ull && ps == 0x015EF9349EC097E8ull); | }
 
 ## src/d3d11/flat_ui_layer_math.h (1)
 0D4329BDF65DE8F7  L123  tone registry and the mono HDR selector. | constexpr uint64_t kFlatUiSourceTonePsEdhm = 0x0D4329BDF65DE8F7ull; | inline bool flatU

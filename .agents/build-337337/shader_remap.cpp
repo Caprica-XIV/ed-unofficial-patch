@@ -9,7 +9,8 @@
 // The token walk refuses any instruction whose operands it does not consume to the last dword, and any file whose name
 // hash or checksum does not match its bytes, so a shader it cannot read fully is reported, never guessed.
 //
-//   shader_remap [--out-dir DIR] file.dxbc...      prints: old new edits status  (one line per file)
+//   shader_remap [--out-dir DIR] file.dxbc...      prints: old new edits status  (one line per file);
+//                                                  AMBIGUOUS marks a read of rows 211..221, where the removed row is
 //   shader_remap --reverse file.dxbc...            a 337337 shader (an advanced.glare_shader_dump file) back to 334925:
 //                                                  prints new old ...; AMBIGUOUS marks a read of rows 211..220, whose old
 //                                                  row the dump alone cannot tell
@@ -46,12 +47,12 @@ struct Walk {
     size_t base;      // byte offset of the program's first token
     uint32_t count;   // tokens in the program
     int edits = 0;
-    int ambiguous = 0;   // --reverse: reads of new rows 211..220, where the removed row's place decides the old row
+    int ambiguous = 0;   // reads of old rows 211..221 (--reverse: new rows 211..220), where the removed row's place decides the row
     uint32_t tok(uint32_t i) const { if (i >= count) throw std::runtime_error("token past the program"); return rd(blob, base + i * 4); }
     void set(uint32_t i, uint32_t v) { wr(blob, base + i * 4, v); ++edits; }
 
     void shiftRow(uint32_t i, uint32_t v) {
-        if (!g_reverse) { if (v >= kCut) set(i, v - 1); return; }
+        if (!g_reverse) { if (v >= kCut) set(i, v - 1); else if (v >= 211) ++ambiguous; return; }
         if (v >= kCut - 1) set(i, v + 1);
         else if (v >= 211) ++ambiguous;
     }
@@ -116,6 +117,7 @@ struct Walk {
                 const uint32_t ot = tok(i + 1);
                 if (((ot >> 12) & 0xFF) != 8 || ((ot >> 20) & 3) != 2 || ((ot >> 22) & 0x3F) != 0) throw std::runtime_error("dcl_constantbuffer operand");
                 if (tok(i + 2) == 1 && !g_reverse && tok(i + 3) > kCut) set(i + 3, tok(i + 3) - 1);
+                if (tok(i + 2) == 1 && tok(i + 3) > 211 && tok(i + 3) <= (g_reverse ? kCut - 1 : kCut)) ++ambiguous;   // the buffer ends where the row was removed
                 if (tok(i + 2) == 1 && g_reverse && tok(i + 3) >= kCut) set(i + 3, tok(i + 3) + 1);
                 i = end;
                 continue;
@@ -175,7 +177,7 @@ int main(int argc, char** argv) {
             if (edits) ComputeHashRetail(blob.data() + 20, static_cast<UINT>(blob.size() - 20), blob.data() + 4);
             const uint64_t newHash = fnv1a64(blob.data(), blob.size());
             std::printf("%s %s %d %s%s\n", hex16(oldHash).c_str(), hex16(newHash).c_str(), edits, edits ? "shifted" : "unchanged",
-                        ambiguous ? " AMBIGUOUS(reads rows 211..220)" : "");
+                        ambiguous ? " AMBIGUOUS(reads the rows around the removed one)" : "");
             if (!outDir.empty() && edits) {
                 const std::string prefix = us != std::string::npos ? name.substr(0, us) : std::string("shader");
                 std::ofstream o(outDir + "\\" + prefix + "_" + hex16(newHash) + ".dxbc", std::ios::binary);

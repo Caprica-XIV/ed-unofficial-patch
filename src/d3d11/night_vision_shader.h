@@ -1,5 +1,5 @@
 #pragma once
-// Night PS F786D34B5E118D5E, transcribed and replayed against captured
+// Night PS 74FE3DE912E6354D, transcribed and replayed against captured
 // depth, normals, exposure, mask, geometry and constants. The fixed path
 // outlines depth geometry and gently brightens the existing surface texture,
 // without a colour fill or fine normal-map outlines. It corrects pulse distance.

@@ -30505,14 +30505,14 @@ V2Window g_v2W;
 
 uint8_t v2Family(uint64_t vs, uint64_t ps, int eye) {
     switch (vs) {
-        case 0x71DD9863DCFC0986ull: case 0xE409CC47AB266661ull: case 0x1B7E16923ECBAB2Full: case 0xC57D51F9B5CAC21Full: case 0x07A6C49334B64D81ull:
+        case 0x753E92EE407A5E9Aull: case 0xE409CC47AB266661ull: case 0x1B7E16923ECBAB2Full: case 0xC57D51F9B5CAC21Full: case 0x07A6C49334B64D81ull:
             return kV2Terrain;
         case 0xF8FA801F2CB1E27Cull: case 0x1F8D73118F42ED8Bull: return kV2Sky;
         case 0x41E245D488BFE83Eull: case 0x0A190932D6A6975Bull: case 0x1F148B1E2B0E3584ull: case 0x3424B5F5874AD629ull: return kV2Atmos;
         default: break;
     }
     switch (ps) {
-        case 0x43E5E6EB67AC751Bull: case 0x88D0953403630544ull: return kV2Terrain;
+        case 0xE36CA776858F585Dull: case 0x88D0953403630544ull: return kV2Terrain;
         case 0x41E245D488BFE83Eull: case 0x0A190932D6A6975Bull: case 0x1F148B1E2B0E3584ull: case 0x3424B5F5874AD629ull: return kV2Atmos;
         default: break;
     }

@@ -131,7 +131,7 @@ inline FlatProjectionRecipes flatProjectionDrawRecipes(uint64_t vs, uint64_t ps)
             ps == 0x9FA2623BAFB4585Full) result.add(S::Vertex,0,L::ForwardDp4,4); break;
     case 0x41E245D488BFE83Eull: if (ps == 0x6EF82262EB12A037ull) result.add(S::Vertex,0,L::ForwardDp4,4); break;
     case 0x2943865EDBA6E60Dull: if (ps == 0xD3DFF7ED9AD76FB3ull) result.add(S::Vertex,0,L::ForwardDp4,4); break;
-    case 0xB83C108DD3EECC4Bull: if (ps == 0xEEAAC839A9F09448ull) result.add(S::Vertex,0,L::ForwardDp4,4); break;
+    case 0xB83C108DD3EECC4Bull: if (ps == 0x8E88218C7D01FB3Aull) result.add(S::Vertex,0,L::ForwardDp4,4); break;
     case 0x4A82105E63EEBC33ull: if (ps == 0xDD371C57C9093BB8ull) result.add(S::Vertex,0,L::ForwardDp4,4); break;
     case 0xC0A4BB02264120C5ull: if (ps == 0xEC45FFADDCCA40E1ull) result.add(S::Vertex,0,L::ForwardDp4,4); break;
     case 0x8B44D9063A1E8A39ull: if (ps == 0xB71DF948F4B82D89ull) result.add(S::Vertex,0,L::ForwardDp4,4); break;
@@ -169,7 +169,7 @@ inline FlatProjectionRecipes flatProjectionDrawRecipes(uint64_t vs, uint64_t ps)
     case 0xBE0937494FCBFB31ull: if (ps == 0x6F6C07795D7C8ACCull) result.add(S::Vertex,1,L::ForwardColumns,269); break;
     case 0x6E0FF482B7C2FCE6ull: if (ps == 0x85238AB973FAF4F2ull) result.add(S::Vertex,1,L::ForwardColumns,269); break;
     case 0xF7D1124819FB0569ull: if (ps == 0xBE3EA29C554ABFF3ull) result.add(S::Vertex,1,L::ForwardColumns,269); break;
-    case 0xDB14AF2F2F33D220ull: if (ps == 0x6B8C26FAC5558C6Cull) result.add(S::Vertex,1,L::ForwardColumns,269); break;
+    case 0xDB14AF2F2F33D220ull: if (ps == 0x6B8C26FAC5558C6Cull || ps == 0x04E1EB5F97868490ull) result.add(S::Vertex,1,L::ForwardColumns,269); break;
     case 0x4F35E78BB85BEEF8ull: if (ps == 0x955020BEA565271Eull) result.add(S::Vertex,1,L::ForwardColumns,269); break;
     case 0x2046C2F60892FFB1ull: if (ps == 0x159BB11A8C0FBC9Bull) result.add(S::Vertex,1,L::ForwardColumns,269); break;
     case 0xF5096E66B0E96BB4ull: if (ps == 0x5A87AD6A0E752E0Aull) result.add(S::Vertex,1,L::ForwardColumns,269); break;
@@ -225,7 +225,7 @@ inline FlatProjectionRecipes flatProjectionDrawRecipes(uint64_t vs, uint64_t ps)
     // A52E's inverse CB2[11..14] ray is identical to F8FA's instructions 0..4;
     // only its exposure varying differs, and the PS companion is the same.
     if (result.count == 0) switch (vs) {
-    case 0x71DD9863DCFC0986ull: if (ps == 0x43E5E6EB67AC751Bull) result.add(S::Vertex,1,L::ForwardColumns,269); break;
+    case 0x753E92EE407A5E9Aull: if (ps == 0xE36CA776858F585Dull) result.add(S::Vertex,1,L::ForwardColumns,269); break;
     case 0x8EEE713148717129ull: if (ps == 0xEB18B00A332BD15Aull) result.add(S::Vertex,1,L::ForwardColumns,269); break;
     case 0xE6DB93C0029BF73Bull: if (ps == 0xC8FBD8A982C0729Cull) result.add(S::Vertex,1,L::ForwardColumns,269); break;
     case 0x9FFA5D5E79F04873ull: if (ps == 0x13803C81BC6CFF56ull) result.add(S::Vertex,0,L::ForwardDp4,4); break;
@@ -364,7 +364,7 @@ inline FlatProjectionRecipes flatProjectionDrawRecipes(uint64_t vs, uint64_t ps)
     // not camera rows.
     if (result.count == 0) switch (vs) {
     case 0x546345D9FD8EFEC5ull: if (ps == 0xAFED1D4B087E18A9ull) result.add(S::Vertex,1,L::ForwardColumns,269); break;
-    case 0x4F5EDD992B016C8Dull: if (ps == 0x3B0B38CD96F53BC1ull) result.add(S::Vertex,1,L::ForwardColumns,269); break;
+    case 0x4F5EDD992B016C8Dull: if (ps == 0xA51D9F0C69EEEBCFull) result.add(S::Vertex,1,L::ForwardColumns,269); break;
     case 0x24DE25E496342EB8ull: if (ps == 0x3D8442D2FC1DCADDull) result.add(S::Vertex,2,L::ForwardDp4,10); break;
     case 0x0357BBB2DEE43C1Full: if (ps == 0x70E6FCA6CF692D2Aull) result.add(S::Vertex,2,L::ForwardDp4,10); break;
     default: break;
@@ -375,8 +375,8 @@ inline FlatProjectionRecipes flatProjectionDrawRecipes(uint64_t vs, uint64_t ps)
     // new PS is colour-only against its vetted companion -- identical cb row
     // profiles (lighting rows 227..262, orientation 277..279, direction
     // 297..299; never the clip rows), no depth output, no new textures, and
-    // EDHM's t120 reads are literal config/colour indices only. 7AA0/057F/
-    // 1AE6/9887 are stock tier variants whose single svPos use is the
+    // EDHM's t120 reads are literal config/colour indices only. 98B1/BDA2/
+    // 4757/3653 are stock tier variants whose single svPos use is the
     // companion's own integer tile divide; A857/A8A8 round svPos to the pixel
     // grid; 62FB is EDHM's HUD recolor tree over the 14-instruction stock
     // glare, sampling t0 at unchanged UV. 7F89 is the EDHM-patched E904 glare
@@ -384,10 +384,10 @@ inline FlatProjectionRecipes flatProjectionDrawRecipes(uint64_t vs, uint64_t ps)
     // SV_Position remains the cb0[4..7] dp4 idiom (cb0[9..11] only orients
     // the billboard in view space, a local transform, not a clip consumer).
     if (result.count == 0) switch (vs) {
-    case 0xDB14AF2F2F33D220ull: if (ps == 0x7AA0441EE0E88667ull) result.add(S::Vertex,1,L::ForwardColumns,269); break;
-    case 0xF5096E66B0E96BB4ull: if (ps == 0x057F8E2778A5AAEDull) result.add(S::Vertex,1,L::ForwardColumns,269); break;
-    case 0x2046C2F60892FFB1ull: if (ps == 0x1AE6AB9A94C0456Eull) result.add(S::Vertex,1,L::ForwardColumns,269); break;
-    case 0x4F35E78BB85BEEF8ull: if (ps == 0x988711D4745DC5C7ull) result.add(S::Vertex,1,L::ForwardColumns,269); break;
+    case 0xDB14AF2F2F33D220ull: if (ps == 0x98B178C1002F5CBCull) result.add(S::Vertex,1,L::ForwardColumns,269); break;
+    case 0xF5096E66B0E96BB4ull: if (ps == 0xBDA252C98F57C13Cull) result.add(S::Vertex,1,L::ForwardColumns,269); break;
+    case 0x2046C2F60892FFB1ull: if (ps == 0x4757660E153ACDE9ull) result.add(S::Vertex,1,L::ForwardColumns,269); break;
+    case 0x4F35E78BB85BEEF8ull: if (ps == 0x36534E1FE44A2373ull) result.add(S::Vertex,1,L::ForwardColumns,269); break;
     case 0x8F0406C30FE7F2DCull:
         if (ps == 0xA8570CC2875ECC7Cull || ps == 0xA8A8C196617726EAull) result.add(S::Vertex,1,L::ForwardColumns,269); break;
     case 0x7F894EB5B6BA82A1ull: if (ps == 0x095030F27D2C362Aull) result.add(S::Vertex,0,L::ForwardDp4,4); break;
