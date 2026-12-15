@@ -56,7 +56,7 @@ constexpr uintptr_t kRecordNodeOff = 0x18u;
 // Perspective main-view occlusion slots: 0 (left eye / flat), 1 (right eye in VR). Slots >= 2 are shadow cascades.
 constexpr uint32_t kMainViewSlotCount = 2u;
 
-// Verified prologues and call sites on build 337337.
+// Verified prologues and call sites on build 337574.
 // TestBox (0x28D2BB0): mov rax,rsp; mov [rax+18h],rbx; mov [rax+20h],rsi; push rbp; push rdi; push r14; lea rbp,[rax-118h]; sub ...
 // CodeHook steals the first two instructions (7 bytes, zero RIP-relative).
 constexpr size_t kTestBoxHeadBytes = 24;
@@ -73,9 +73,9 @@ constexpr uint8_t kTestSphereHead[kTestSphereHeadBytes] = {
     0x20, 0x0F, 0xC6, 0xC0, 0x00, 0x0F, 0x29, 0x44, 0x24, 0x20, 0xE8, 0xD5,
 };
 
-constexpr uint8_t kEvalTestSphereCall[5] = {0xE8, 0x9F, 0x61, 0x53, 0xFE};
-constexpr uint8_t kEvalTestBoxCall[5] = {0xE8, 0x4E, 0x56, 0x53, 0xFE};
-constexpr uint8_t kBucketTestSphereCall[5] = {0xE8, 0xD8, 0x0D, 0x59, 0xFE};
+constexpr uint8_t kEvalTestSphereCall[5] = {0xE8, 0x1F, 0x69, 0x53, 0xFE};
+constexpr uint8_t kEvalTestBoxCall[5] = {0xE8, 0xCE, 0x5D, 0x53, 0xFE};
+constexpr uint8_t kBucketTestSphereCall[5] = {0xE8, 0x58, 0x15, 0x59, 0xFE};
 
 inline uint16_t load16(const uint8_t* p) noexcept { uint16_t v; std::memcpy(&v, p, 2); return v; }
 inline uint32_t load32(const uint8_t* p) noexcept { uint32_t v; std::memcpy(&v, p, 4); return v; }

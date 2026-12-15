@@ -2,7 +2,7 @@
 # Replays the whole retarget from a clean src/ and tools/ (agent material).  Run from the repository root.
 set -e
 A=C:/Users/sean/projects/elite-analysis
-git checkout -- src tools
+git checkout 1912dea2 -- src tools   # the last commit before the retarget (run on the retarget branch: this puts src and tools back to build 337337)
 rm -f .agents/build-337574/retarget_applied.json
 python -B .agents/build-337574/retarget.py --apply | head -2
 python -B .agents/build-337574/pins.py --mode post --apply-new .agents/build-337574/pins_pre.json | tail -1

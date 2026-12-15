@@ -4983,10 +4983,10 @@ void __fastcall reticleWorldPost(void* node) noexcept {
 constexpr uintptr_t kReticleCallRva = 0x1A54484;      // the 5-byte call E8 rel32
 constexpr uintptr_t kReticleLoadRva = 0x1A54480;      // mov rcx,[rsi+0x60] (48 8B 4E 60), the 4 bytes before the call
 constexpr uintptr_t kReticleFnRva = 0x43DC860;        // the real function the call targets
-const uint8_t kReticleExpect[9] = {0x48, 0x8B, 0x4E, 0x60, 0xE8, 0xF7, 0x89, 0x98, 0x02};
+const uint8_t kReticleExpect[9] = {0x48, 0x8B, 0x4E, 0x60, 0xE8, 0xD7, 0x83, 0x98, 0x02};
 uint8_t* g_reticleStub = nullptr;                     // frame thread only: the stub page (kept after a restore)
 bool g_reticleInstalled = false;                      // frame thread only: the call points at the stub
-int32_t g_reticleOrigRel = 0;                         // the original rel32 (0x02989457 on 337574)
+int32_t g_reticleOrigRel = 0;                         // the original rel32 (0x029883D7 on 337574)
 bool g_reticleRefusalNoted = false;                   // frame thread only
 
 __declspec(noinline) bool guardedStoreDword(uintptr_t address, uint32_t value) noexcept {

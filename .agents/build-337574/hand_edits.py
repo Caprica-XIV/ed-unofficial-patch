@@ -94,4 +94,30 @@ lines('src/d3d11/engine_velocity_emit.h', [(34, 'PRIMARY 4341940', 'PRIMARY 4341
                                            (36, 'Verified 3684630 clear', 'Verified 3685DD0 clear')])
 lines('src/d3d11/engine_velocity_primary_copy.h', [(713, '3684630 frees', '3685DD0 frees')])
 lines('src/d3d11/flat_stationary_camera_capture.cpp', [(32, '2874290 is', '2874CF0 is')])
+
+# Byte pins that hold a rel32 or a rip-relative displacement: the address map moves the RVA beside them, not the bytes. Found by pin_tables.py and
+# byte_arrays.py (each pin read from the 337574 exe), then fixed here with the exe's bytes.
+def sub(path, pairs):
+    def fn(s):
+        for a, b, n in pairs:
+            if s.count(a) == 0 and s.count(b) >= 1:
+                continue
+            assert s.count(a) == n, (path, a, s.count(a))
+            s = s.replace(a, b)
+        return s
+    edit(path, fn)
+
+sub('src/d3d11/carrier_door_occlusion_core.h', [
+    ('{0xE8, 0x9F, 0x61, 0x53, 0xFE}', '{0xE8, 0x1F, 0x69, 0x53, 0xFE}', 1),
+    ('{0xE8, 0x4E, 0x56, 0x53, 0xFE}', '{0xE8, 0xCE, 0x5D, 0x53, 0xFE}', 1),
+    ('{0xE8, 0xD8, 0x0D, 0x59, 0xFE}', '{0xE8, 0x58, 0x15, 0x59, 0xFE}', 1),
+    ('// Verified prologues and call sites on build 337337.', '// Verified prologues and call sites on build 337574.', 1)])
+sub('src/d3d11/native_on_foot.cpp', [
+    ('{0x48, 0x8B, 0x4E, 0x60, 0xE8, 0xF7, 0x89, 0x98, 0x02}', '{0x48, 0x8B, 0x4E, 0x60, 0xE8, 0xD7, 0x83, 0x98, 0x02}', 1),
+    ('original rel32 (0x02989457 on 337574)', 'original rel32 (0x029883D7 on 337574)', 1)])
+sub('src/d3d11/native_on_foot_core.h', [
+    ('0xE8, 0x0B, 0x95, 0x6E, 0x01, 0x80, 0x7F', '0xE8, 0x2B, 0xA3, 0x6E, 0x01, 0x80, 0x7F', 2),
+    ('0x48, 0x8B, 0x05, 0x5E, 0xC1, 0x51, 0x04}', '0x48, 0x8B, 0x05, 0x5E, 0xB8, 0x51, 0x04}', 1),
+    ('0x48, 0x8B, 0x05, 0xAE, 0xC7, 0x51, 0x04,', '0x48, 0x8B, 0x05, 0xAE, 0xBE, 0x51, 0x04,', 1)])
+subprocess.run([sys.executable, '-I', '-B', '.agents/build-337574/pin_tables.py', '--fix'], check=True)   # native_on_foot_f87.h's two stale pins
 print('hand edits applied')
