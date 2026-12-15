@@ -34,6 +34,7 @@
 #include "../common/dump_file.h"   // the eye dump's .z container: every .bin and two BMP deltas
 #include "device_hook.h"   // the auto mip bias's source, to check against a real frame
 #include "ui_surfaces.h"   // nativeTemporalRecommended: what Elite was told, for that check
+#include "ui_quality_math.h"
 #include "../common/native_render_settings.h"   // the published per-eye render size, for the NGX warm-up
 #include "../common/supersample_math.h"   // supersampleRegionFromBounds: one region rule at the door
 #include "../common/temporal_math.h"
@@ -1226,6 +1227,7 @@ constexpr float kHistoryC = 0.5f;   // the history fetch's cubic C (0.5 = Catmul
 enum class WarmState { Pending, Off, Done, Failed, Late };
 WarmState   g_warmState = WarmState::Pending;
 bool        g_trainedWanted = false;   // fix.temporal_aa = dlaa | dlss | fsr | fsr4 | xess (an external engine)
+bool        g_warmDlss = false;
 // Which external engine g_trainedWanted means, set alongside it
 // (temporalPassConfigure): Own when g_trainedWanted is false. warmTrainedOnce
 // reads this to choose dlaaWarm or fsr3Warm and to word its log correctly.
@@ -5963,6 +5965,7 @@ void temporalPassConfigure(Config& cfg) {
     // or FSR, so only they warm one.
     // Flat's XeSS runs through flat_mono_resolve, so flat keeps it as Own here (temporalEngineForProfile).
     g_trainedWanted = temporalExternalEngineFor(mode, runtimeFlatProfile());
+    g_warmDlss = _stricmp(mode.c_str(), "dlss") == 0;
     const edvr::TemporalEngine engineBefore = g_temporalEngine;
     g_temporalEngine = temporalEngineForProfile(mode, runtimeFlatProfile());
     if (g_temporalEngine != engineBefore) {
@@ -6151,6 +6154,15 @@ void warmTrainedOnce(ID3D11DeviceContext* ctx) {
     // refusing) is dlaaWarm's own reason.
     g_warmState = WarmState::Failed;
     const bool amdEngine = g_temporalEngine == edvr::TemporalEngine::Amd;
+    uint32_t inputW = w, inputH = h;
+    float quality = 0.0f;
+    if (g_warmDlss && deviceHookHmdQuality(&quality)) {
+        const uint32_t rw = uiQualityInternalDim(w, quality), rh = uiQualityInternalDim(h, quality);
+        if (rw && rh && rw * 50 < w * 49 && rh * 50 < h * 49) {
+            inputW = rw;
+            inputH = rh;
+        }
+    }
     if (amdEngine) {
         Log::get().note(
             "temporal aa: warming AMD's FSR before the first submitted frame -- %ux%u in and "
@@ -6159,10 +6171,10 @@ void warmTrainedOnce(ID3D11DeviceContext* ctx) {
             w, h);
     } else {
         Log::get().note(
-            "temporal aa: warming NVIDIA before the first submitted frame -- %ux%u in and out (DLAA) "
+            "temporal aa: warming NVIDIA before the first submitted frame -- %ux%u -> %ux%u "
             "for both eyes on the render thread. If this is the log's last line the warm-up hung: "
             "report this log.",
-            w, h);
+            inputW, inputH, w, h);
     }
     bool ok = false;
     double initMs = 0.0;
@@ -6194,7 +6206,7 @@ void warmTrainedOnce(ID3D11DeviceContext* ctx) {
             // "the context for eye N is remade" line.
             ok = edvr::fsr3Warm(ctx, w, h, w, h, &initMs, &why);
         } else {
-            ok = dlaaWarm(ctx, w, h, &initMs, createMs, &why);
+            ok = dlaaWarm(ctx, inputW, inputH, w, h, &initMs, createMs, &why);
         }
     });
     const double totalMs = qpcFrequency() > 0
@@ -6227,9 +6239,8 @@ void warmTrainedOnce(ID3D11DeviceContext* ctx) {
             Log::get().note(
                 "temporal aa: NVIDIA warmed before the first submitted frame -- initialisation "
                 "%.0f ms, the feature for eye 0 %.0f ms and eye 1 %.0f ms at %ux%u -> %ux%u, "
-                "%.0f ms in all; the first submitted frame finds them made, so 'native timing "
-                "CPU: seq' should show temporal well under 150 ms.",
-                initMs, createMs[0], createMs[1], w, h, w, h, totalMs);
+                "%.0f ms in all. The first frame can reuse matching features.",
+                initMs, createMs[0], createMs[1], inputW, inputH, w, h, totalMs);
         }
     } else if (survived) {
         g_warmWhy = (why && *why) ? why : (amdEngine ? "fsr3Warm refused without a reason"

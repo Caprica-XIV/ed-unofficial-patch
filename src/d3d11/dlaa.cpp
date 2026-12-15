@@ -623,10 +623,10 @@ bool dlssModeRanges(ID3D11Device* dev, uint32_t outW, uint32_t outH,
 #endif
 }
 
-bool dlaaWarm(ID3D11DeviceContext* ctx, uint32_t w, uint32_t h,
+bool dlaaWarm(ID3D11DeviceContext* ctx, uint32_t w, uint32_t h, uint32_t outW, uint32_t outH,
               double* initMs, double createMs[2], const char** reason) {
 #ifndef EDVR_HAVE_NGX
-    (void)ctx; (void)w; (void)h;
+    (void)ctx; (void)w; (void)h; (void)outW; (void)outH;
     if (initMs) *initMs = 0.0;
     if (createMs) createMs[0] = createMs[1] = 0.0;
     if (reason) *reason = "this build has no DLSS SDK in it";
@@ -654,13 +654,14 @@ bool dlaaWarm(ID3D11DeviceContext* ctx, uint32_t w, uint32_t h,
     bool features = true;   // the key cull dropped dlaaWarm's parameter of this name; main's ceiling check below still clears it
     if (ok && features && dev) {
         DlssModeRange modes[kDlssModeCount];
-        if (!dlssModeRanges(dev, w, h, modes) || !dlssRangesAnswered(modes)) features = false;
+        if (!dlssModeRanges(dev, outW, outH, modes) || !dlssRangesAnswered(modes) ||
+            ((w != outW || h != outH) && !dlssRangesServe(modes, w, h))) features = false;
     }
     if (dev) dev->Release();
     if (!ok) return false;
     if (!features) return true;
     for (int eye = 0; eye < 2; ++eye) {
-        if (!ensureFeature(ctx, eye, w, h, w, h, reason, createMs ? &createMs[eye] : nullptr)) {
+        if (!ensureFeature(ctx, eye, w, h, outW, outH, reason, createMs ? &createMs[eye] : nullptr)) {
             return false;
         }
     }

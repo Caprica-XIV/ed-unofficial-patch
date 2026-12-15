@@ -180,15 +180,15 @@ inline void temporalWarmSize(const uint32_t activeWidth[2],
 
 // The loading-screen warm-up (temporal_pass.cpp, warmTrainedOnce): initialises
 // NGX on ctx's device and makes the two full-frame features exactly as
-// dlaaEvaluate's next call would -- the same slots, the same key (w x h in
-// and out, DLAA, the current preset generation) -- so that call finds them
+// dlaaEvaluate's next call would -- the same slots, expected input and
+// output sizes and current preset generation -- so that call finds them
 // made and reuses them, or recreates on a size or preset mismatch as it
 // always did. initMs is the initialisation's duration (about zero
 // when NGX was already asked), createMs[eye] each create's (zero when the
 // feature already stood). False, with its reason, on the first refusal;
 // the state it leaves behind is the state the first evaluation would have
 // left, so nothing here needs undoing. Render thread only, like the rest.
-bool dlaaWarm(ID3D11DeviceContext* ctx, uint32_t w, uint32_t h,
+bool dlaaWarm(ID3D11DeviceContext* ctx, uint32_t w, uint32_t h, uint32_t outW, uint32_t outH,
               double* initMs, double createMs[2], const char** reason);
 
 // One eye, one frame (`eye` is the upscaler feature slot, kUpscalerSlots above:
