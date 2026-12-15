@@ -9,21 +9,21 @@
 //
 // WHAT THE GAME'S OWN MEMO PROVES, AND WHAT IT LEAVES OUT (read from the disassembly; RVAs are the exe's):
 //   The key is this+0x00..0x77: four 16-byte rows, near and far, then six 64-bit values: the grid x, the grid y, the slice count, the width, the height, the tile.
-//   58DDD4..58B405 compare it (cmpeqps on the rows, ucomiss on the floats, cmp on the qwords); 58B567 jumps to the epilogue 58E7D7 when the global byte at RVA 0x5FEFD14 is
-//   clear. Otherwise 58E76B..58BED1 store the new key. The rows, near and far come from one of two places (58B373): the view block's own (a4+0x1B0.., +0x234, +0x238) when the
+//   58DD34..58B405 compare it (cmpeqps on the rows, ucomiss on the floats, cmp on the qwords); 58B567 jumps to the epilogue 58E737 when the global byte at RVA 0x5FEFD14 is
+//   clear. Otherwise 58E6CB..58BED1 store the new key. The rows, near and far come from one of two places (58B373): the view block's own (a4+0x1B0.., +0x234, +0x238) when the
 //   byte at 0x5F38F80 is 0, or, when it is set (it is 1 in the exe's data and nothing in .text writes it: the usual case), from a local copy of the block with the near and far
 //   replaced by the floats at 0x5F38F84 and 0x5F38F88 and the rows recomputed by 0x4F4350 (see kOverrideNearRva). Either way the rows are a function of the view block
 //   and those globals, and the glue reads them the way the build does.
 //   The grid x and y are CEIL((float)width / (float)tile) and the same for the height (58B453..58B4E0, ceilf at 0x495AF88; gameCeilf transcribes it), the tile is the global u32 at 0x5F38FA8 (120 in the
 //   exe's data; read at 58B43E and again at 58B5D0), the slice count the global u32 at 0x5F38F7C (32; 58B4A5): a 17 x 17 x 32 grid is 9248 clusters and 9280 elements of 32
-//   bytes, the 296,960 bytes the flight measured. The build's loops read ONE thing the key does not hold: the view block's own near plane, at 58DFE4 (a4+0x234, used for the
+//   bytes, the 296,960 bytes the flight measured. The build's loops read ONE thing the key does not hold: the view block's own near plane, at 58DF44 (a4+0x234, used for the
 //   first depth slice; on the plain path it IS the key's near, on the override path it is not), so the cache's key is the game's key plus that value. The two calls inside the
 //   loops, 0x5EC790 and 0x561C80, make no call and read no writable global (capstone scan of both bodies), and the writable globals the whole function reads are exactly the
 //   list above plus the stack cookie. Nothing it reads varies otherwise; a2 and a3 reach only the GPU object creation.
 //   WHAT THE MEMO LEAVES OUT: the build's outputs are not only the two 32-byte-element tables the probe saw. It also fills a THIRD vector (this+0x110, 48-byte elements, one per
 //   cluster, 58B9F5..58BA4F), and it rebuilds four refcounted GPU objects (this+0x130 and +0x138 the buffers made from the two tables, +0x140 and +0x148 the views of them;
-//   58E42F..58BE57 release the old four and 58BC70, 58BD0A, 58BD8E, 58BE11 create the new ones from the tables). So "the output" is a STATE of the context, not two tables.
-//   Its first call also copies the view's first 64 bytes to this+0xD0 and clears this+0xC0 (58DB98..58B2E0): that is not part of a state, and the cache never serves a call
+//   58E38F..58BE57 release the old four and 58BC70, 58BD0A, 58BD8E, 58BE11 create the new ones from the tables). So "the output" is a STATE of the context, not two tables.
+//   Its first call also copies the view's first 64 bytes to this+0xD0 and clears this+0xC0 (58DAF8..58B2E0): that is not part of a state, and the cache never serves a call
 //   that finds the byte set.
 //
 // THE DESIGN: STATES ARE MOVED, NEVER COPIED. The state of a build is three regions of the context: the key (0x00..0x77), the vectors at 0x80 and 0xA0 (0x40 bytes) and the
@@ -91,7 +91,7 @@ constexpr uintptr_t kForceRebuildRva = 0x5FEFD14u;  // byte: set disables the ga
 constexpr size_t kViewRows = 0x1B0, kViewFlags = 0x230, kViewNear = 0x234, kViewFar = 0x238;
 constexpr uint8_t kViewDirtyBit = 4;
 // The function the builder calls on the view block when the dirty bit is set (58B3F4): it recomputes the four rows at +0x1B0..0x1EF from the block's projection, whichever of
-// its modes the block is in, and clears the bit (4F4AA5). Its only stores are those rows and that bit (a capstone listing of all of its stores), it calls only CRT math, and it
+// its modes the block is in, and clears the bit (4F4A05). Its only stores are those rows and that bit (a capstone listing of all of its stores), it calls only CRT math, and it
 // reads no writable global. The glue runs it ahead of reading the rows when the bit is set: the block the builder then sees is the block it would have made itself.
 constexpr uintptr_t kRefreshRva = 0x4F4350u;
 constexpr uint8_t kRefreshPrologue[kPrologueBytes] = {0x48, 0x8B, 0xC4, 0x53, 0x48, 0x81, 0xEC, 0x80, 0x00, 0x00, 0x00, 0x0F, 0x29, 0x70, 0xE8, 0x48};

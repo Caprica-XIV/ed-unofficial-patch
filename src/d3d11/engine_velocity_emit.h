@@ -33,7 +33,7 @@
 //
 // PRIMARY 4341C20 shares these canonical collection-record history rules,
 // but uses its exact owned model-key append and an emission sink. It never
-// writes native records. Verified 3685DD0 clear, 43DC2E0 relocation and 4D31FA0 upload
+// writes native records. Verified 36F3B30 clear, 43DC2E0 relocation and 4D31FA0 upload
 // boundaries carry address ownership into engine_velocity_primary_copy;
 // full native-record guards permit previous-pose writes only in EDVR's
 // private clone. Unproved identity, deformation or ownership stays native.

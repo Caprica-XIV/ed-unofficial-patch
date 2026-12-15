@@ -29,7 +29,7 @@
 namespace edvr { namespace {
 
 // Temporary F1 source-topology capture for the verified Steam executable.
-// 2874CF0 is a normal three-argument, void Win64 function. The hook only
+// 28BA910 is a normal three-argument, void Win64 function. The hook only
 // observes its source and stack-local helper, and calls the original once.
 // On another build every address here and in stationcam::kGameRvas comes from
 // the signature resolver (src\common\game_build.h), or the capture stands down.
