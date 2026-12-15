@@ -303,6 +303,97 @@ void capabilityTests() {
       "a sliver triangle is dropped alone, the eye's other triangle and the other eye stay");
     check(served.servedMask==3,"and both eyes are still reported as served");
   }
+  {
+    // #143: the seams. A hidden ring (the frame minus a visible lens square),
+    // triangulated with shared edges the way runtimes emit it. Insetting each
+    // triangle alone left a band 2 guards wide along every shared edge, a
+    // bright seam through the hidden area; joined vertices must leave none.
+    // And the mask must never reach into the visible lens.
+    using edvr::openxr::NativeHiddenMask;
+    using edvr::openxr::projectHiddenMask;
+    const edvr::openxr::RawFov fov{-2, 1, -1, 3};
+    const float g = .01f;   // the guard, in UV, on both axes
+    const auto xr = [](double u, double v) { return XrVector2f{float(-2 + 3 * u), float(-1 + 4 * v)}; };
+    const double lo = .3, hi = .7;   // the visible lens: [lo,hi]^2
+    // outer corners 0..3 and inner corners 4..7, counter-clockwise in UV
+    const double cu[8] = {0, 1, 1, 0, lo, hi, hi, lo}, cv[8] = {0, 0, 1, 1, lo, lo, hi, hi};
+    NativeHiddenMask ring;
+    for (unsigned i = 0; i < 8; ++i) ring.vertices.push_back(xr(cu[i], cv[i]));
+    for (uint32_t k = 0; k < 4; ++k) {
+      const uint32_t o0 = k, o1 = (k + 1) % 4, i0 = 4 + k, i1 = 4 + (k + 1) % 4;
+      ring.indices.insert(ring.indices.end(), {o0, o1, i1, o0, i1, i0});
+    }
+    // The same ring as separate triangles with their own copies of every
+    // vertex, every other one wound the other way round.
+    NativeHiddenMask split;
+    for (size_t t = 0; t < ring.indices.size(); t += 3) {
+      const uint32_t base = uint32_t(split.vertices.size());
+      for (unsigned j = 0; j < 3; ++j) split.vertices.push_back(ring.vertices[ring.indices[t + j]]);
+      if ((t / 3) % 2) split.indices.insert(split.indices.end(), {base, base + 2, base + 1});
+      else split.indices.insert(split.indices.end(), {base, base + 1, base + 2});
+    }
+    // A convex hidden fan (a corner block [0,.25]^2 fanned from its centre):
+    // the centre's edges all cancel, so it stays where it is.
+    NativeHiddenMask fan;
+    const double fu[5] = {.125, 0, .25, .25, 0}, fv[5] = {.125, 0, 0, .25, .25};
+    for (unsigned i = 0; i < 5; ++i) fan.vertices.push_back(xr(fu[i], fv[i]));
+    fan.indices = {0, 1, 2, 0, 2, 3, 0, 3, 4, 0, 4, 1};
+
+    const auto covered = [](const std::vector<vr::HmdVector2_t>& tris, double u, double v) {
+      for (size_t t = 0; t + 2 < tris.size(); t += 3) {
+        const double a[2] = {tris[t].v[0], tris[t].v[1]}, b[2] = {tris[t + 1].v[0], tris[t + 1].v[1]}, c[2] = {tris[t + 2].v[0], tris[t + 2].v[1]};
+        const double d1 = (u - b[0]) * (a[1] - b[1]) - (a[0] - b[0]) * (v - b[1]);
+        const double d2 = (u - c[0]) * (b[1] - c[1]) - (b[0] - c[0]) * (v - c[1]);
+        const double d3 = (u - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (v - a[1]);
+        if (!((d1 < 0 || d2 < 0 || d3 < 0) && (d1 > 0 || d2 > 0 || d3 > 0))) return true;
+      }
+      return false;
+    };
+    // distance from (u,v) to the ring's boundary: the frame's edges and the lens square's
+    const auto ringDepth = [&](double u, double v) {
+      const double frame = (std::min)((std::min)(u, 1 - u), (std::min)(v, 1 - v));
+      const double du = (std::max)((std::max)(lo - u, u - hi), 0.0), dv = (std::max)((std::max)(lo - v, v - hi), 0.0);
+      return (std::min)(frame, std::sqrt(du * du + dv * dv));
+    };
+    const auto audit = [&](const NativeHiddenMask& mask, const char* what) {
+      std::vector<vr::HmdVector2_t> out;uint32_t dropped = 99;
+      const bool ok = projectHiddenMask(mask, fov, g, g, out, &dropped);
+      unsigned seams = 0, intoLens = 0;
+      for (unsigned iu = 0; iu <= 400; ++iu) for (unsigned iv = 0; iv <= 400; ++iv) {
+        const double u = iu / 400.0, v = iv / 400.0;
+        const bool lens = u > lo - .5 * g && u < hi + .5 * g && v > lo - .5 * g && v < hi + .5 * g;
+        const bool hit = covered(out, u, v);
+        if (lens && hit) ++intoLens;
+        if (!lens && ringDepth(u, v) > 1.5 * g && !hit) ++seams;
+      }
+      char text[200];
+      std::snprintf(text, sizeof text, "%s: projected whole (%u dropped, %zu vertices)", what, dropped, out.size());
+      check(ok && dropped == 0 && out.size() == mask.indices.size(), text);
+      std::snprintf(text, sizeof text, "%s: no seam -- every sample deeper than 1.5 guards into the hidden ring is covered (%u uncovered)", what, seams);
+      check(seams == 0, text);
+      std::snprintf(text, sizeof text, "%s: the mask never reaches within half a guard of the visible lens (%u samples covered)", what, intoLens);
+      check(intoLens == 0, text);
+    };
+    audit(ring, "#143 shared-index ring");
+    audit(split, "#143 separate-index ring, mixed windings");
+    {
+      std::vector<vr::HmdVector2_t> out;uint32_t dropped = 99;
+      check(projectHiddenMask(fan, fov, g, g, out, &dropped) && dropped == 0 && out.size() == 12, "#143 fan: projected whole");
+      bool centre = true, inBlock = true;
+      for (size_t i = 0; i < out.size(); ++i) {
+        if (i % 3 == 0) centre &= near(out[i].v[0], .125f) && near(out[i].v[1], .125f);
+        inBlock &= out[i].v[0] >= g - 1e-4f && out[i].v[0] <= .25f - g + 1e-4f && out[i].v[1] >= g - 1e-4f && out[i].v[1] <= .25f - g + 1e-4f;
+      }
+      check(centre, "#143 fan: the interior vertex, whose edges all cancel, stays where it is");
+      check(inBlock, "#143 fan: every boundary vertex sits one guard inside the block, no farther out");
+      unsigned seams = 0;
+      for (unsigned iu = 0; iu <= 100; ++iu) for (unsigned iv = 0; iv <= 100; ++iv) {
+        const double u = iu * .25 / 100, v = iv * .25 / 100;
+        if ((std::min)((std::min)(u, .25 - u), (std::min)(v, .25 - v)) > 1.5 * g && !covered(out, u, v)) ++seams;
+      }
+      check(seams == 0, "#143 fan: no seam along the spokes");
+    }
+  }
   source.state.connected=false;
   check(!system.GetHiddenAreaMesh(vr::Eye_Right).pVertexData&&
     system.GetFloatTrackedDeviceProperty(0,vr::Prop_UserIpdMeters_Float,&error)==0&&error==vr::TrackedProp_InvalidDevice,"retirement removes current IPD and mask availability");
