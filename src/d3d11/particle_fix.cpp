@@ -19,6 +19,7 @@
 #include "binding_shadow.h"   // bindingShaderHash: the bound vertex shader's hash, set with the shader
 #include "exposure_fix.h"   // lookupShaderHash
 #include "particle_capture_core.h"
+#include "particle_cb_upload.h"
 #include "billboard_rollfree.h"   // the roll-free copy of the scene block, and the table of watched blocks
 #include "gpu_interval.h"         // sampled GPU time of that copy
 #include "supercruise_lines.h"   // kUiVsSpaceDust, kUiPsSpaceDust: the dust's shader pair
@@ -298,6 +299,8 @@ void publishWatched() {
 }
 uint64_t g_applied = 0;
 uint64_t g_appliedAtNote = 0;
+uint64_t g_uploaded = 0;
+uint64_t g_uploadedAtNote = 0;
 uint64_t g_noteMs = 0;
 bool     g_learnNoted = false;
 
@@ -338,7 +341,7 @@ float    g_lastFacing[3] = {};
 //
 // The buffer copy the substitution needed every draw -- 5360 bytes,
 // mapped and filled -- is gone with it. What remains per draw is a shader
-// swap and a 32-byte constant write.
+// swap and a 32-byte constant upload when the payload changes.
 // One compiled replacement per signature group, compiled on first sight of
 // a draw that needs it. A group nobody draws costs nothing.
 ID3D11VertexShader* g_ourVs[kVariantCount] = {};
@@ -349,6 +352,7 @@ uint64_t            g_appliedBy[kVariantCount] = {};
 int                 g_activeVariant = -1;
 ID3D11VertexShader* g_savedVs = nullptr;
 ID3D11Buffer*       g_ourCb = nullptr;     // b3: viewer position, world up
+particlecb::UploadCache g_cbUpload;
 ID3D11Buffer*       g_savedCb3 = nullptr;
 bool                g_engaged = false;
 
@@ -773,6 +777,7 @@ void particleBegin(ID3D11DeviceContext* ctx) {
         if (!g_ourVs[variant]) return;   // compile failed: the game draws stock
 
         if (!g_ourCb) {
+            g_cbUpload.reset();
             ID3D11Device* dev = nullptr;
             ctx->GetDevice(&dev);
             if (!dev) return;
@@ -787,24 +792,25 @@ void particleBegin(ID3D11DeviceContext* ctx) {
         }
 
         solveCamera();
-        D3D11_MAPPED_SUBRESOURCE m{};
-        if (FAILED(ctx->Map(g_ourCb, 0, D3D11_MAP_WRITE_DISCARD, 0, &m)) ||
-            !m.pData) {
-            return;
-        }
-        float* f = static_cast<float*>(m.pData);
-        f[0] = g_cam[0];
-        f[1] = g_cam[1];
-        f[2] = g_cam[2];
         // The flag the shader reads: without a solved viewer position it
         // keeps the game's own camera-plane basis rather than aiming at
         // a point nobody measured.
-        f[3] = g_camOk ? 1.0f : 0.0f;
-        f[4] = 0.0f;
-        f[5] = 1.0f;
-        f[6] = 0.0f;
-        f[7] = 0.0f;
-        ctx->Unmap(g_ourCb, 0);
+        const float payload[8] = {
+            g_cam[0], g_cam[1], g_cam[2], g_camOk ? 1.0f : 0.0f,
+            0.0f, 1.0f, 0.0f, 0.0f
+        };
+        if (g_cbUpload.needsUpload(payload)) {
+            D3D11_MAPPED_SUBRESOURCE m{};
+            if (FAILED(ctx->Map(g_ourCb, 0, D3D11_MAP_WRITE_DISCARD, 0, &m)) ||
+                !m.pData) {
+                g_cbUpload.reset();
+                return;
+            }
+            std::memcpy(m.pData, payload, sizeof payload);
+            ctx->Unmap(g_ourCb, 0);
+            g_cbUpload.noteUploaded(payload);
+            ++g_uploaded;
+        }
 
         ctx->VSGetShader(&g_savedVs, nullptr, nullptr);
         ctx->VSGetConstantBuffers(3, 1, &g_savedCb3);
@@ -838,18 +844,20 @@ void particleEnd(ID3D11DeviceContext* ctx) {
     if (now - g_noteMs >= 10000) {
         Log::get().note(
             "particle billboard: steady -- %llu draw(s) in the last ten "
-            "seconds through the replacement shader (%llu smoke plume, "
+            "seconds through the replacement shader with %llu CB upload(s) (%llu smoke plume, "
             "%llu solar flare), %llu of them with a solved viewer at "
             "(%.1f %.1f %.1f). Each quad now faces the viewer instead of "
             "the view axis. A zero in one of the two is not a fault -- it "
             "means you were nowhere near that effect.",
             static_cast<unsigned long long>(g_applied - g_appliedAtNote),
+            static_cast<unsigned long long>(g_uploaded - g_uploadedAtNote),
             static_cast<unsigned long long>(g_appliedBy[0]),
             static_cast<unsigned long long>(g_appliedBy[1]),
             static_cast<unsigned long long>(g_facingUsed),
             g_lastFacing[0], g_lastFacing[1], g_lastFacing[2]);
         g_noteMs = now;
         g_appliedAtNote = g_applied;
+        g_uploadedAtNote = g_uploaded;
         g_facingUsed = 0;
         for (int i = 0; i < kVariantCount; ++i) g_appliedBy[i] = 0;
     }
@@ -884,9 +892,8 @@ void particleConfigure(Config& cfg) {
     }
 
     // The two space dust switches, the same shape as the one above, each with
-    // its own flag, counter and change note. Read through the same VR-profile
-    // gate, so flat never sees "off" from a key its allow-list does not carry
-    // (runtime_profile.h).
+    // its own flag, counter and change note. Both profiles read the keys;
+    // inactive profiles keep the game's dust visible.
     auto applyDustKey = [](const std::string& v, const char* name, bool& hidden,
                            uint64_t& skipped, const char* offText,
                            const char* onText) {
@@ -907,9 +914,9 @@ void particleConfigure(Config& cfg) {
     };
     // The keys are read by their literal names, which the settings-schema
     // generator needs to see (tools/gen_settings_schema.py).
-    const std::string sdv = runtimeVrProfile() ?
+    const std::string sdv = (runtimeVrProfile() || runtimeFlatProfile()) ?
         cfg.getString("fix.supercruise_dust", "on") : "on";
-    const std::string ndv = runtimeVrProfile() ?
+    const std::string ndv = (runtimeVrProfile() || runtimeFlatProfile()) ?
         cfg.getString("fix.normal_space_dust", "on") : "on";
     applyDustKey(sdv, "supercruise space dust",
                 g_supercruiseDustHidden, g_dustSkipped,
@@ -976,6 +983,7 @@ void particleShutdown() {
         g_appliedBy[i] = 0;
     }
     g_activeVariant = -1;
+    g_cbUpload.reset();
     if (g_ourCb) {
         g_ourCb->Release();
         g_ourCb = nullptr;

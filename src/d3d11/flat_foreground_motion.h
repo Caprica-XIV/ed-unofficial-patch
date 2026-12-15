@@ -417,6 +417,22 @@ public:
         if(!initialize(ctx,width,height))return refuse("foreground-map-create");
         if(previousNear_ && previousNear_!=commonNear){out.resetRequired=true;++stats_.nearChanges;}
         previousNear_=commonNear;
+        // All-refused GPU captures still need z=-1 (no sample), rather than
+        // the legacy empty map's depth of zero.
+        const bool gpuFrame=gpuAttempted_ || std::any_of(current_.begin(),current_.end(),[](const Draw& d){return d.inputs.gpuIdentity;});
+        const float empty[4]={0,0,gpuFrame?-1.0f:0.0f,0};
+        const auto qualify=[&] {
+            out.motion=view_;out.qualified=true;out.depthNear=commonNear;
+            if(out.resetRequired)++stats_.resetFrames;
+            return true;
+        };
+        // Clearing a view needs no pipeline bindings. With no captured draws,
+        // keep the qualified empty map and avoid saving/binding/restoring H's
+        // graphics state. All resource, pipeline and near checks ran above.
+        if(current_.empty()) {
+            ctx->ClearRenderTargetView(target_.Get(),empty);
+            return qualify();
+        }
         // The ordinal pairing (ordinalPrior): the key's GPU-identity draw counts are known now the frame's draws are all in. Counted only on a frame
         // the map draws, so a refused frame adds nothing to ordinal-paired or ordinal-count-changed.
         for(auto& d:current_) {
@@ -459,10 +475,7 @@ public:
         ctx->OMGetRenderTargets(8,oldTargets,&oldDsv);ctx->IAGetPrimitiveTopology(&oldTopology);
         ctx->RSGetViewports(&oldViewportCount,oldViewport);ctx->RSGetScissorRects(&oldScissorCount,oldScissors);
         ctx->OMSetRenderTargets(1,target_.GetAddressOf(),nullptr);ctx->OMSetBlendState(blend_.Get(),nullptr,~0u);ctx->OMSetDepthStencilState(depth_.Get(),0);
-        // A frame whose draws were all refused has an empty current_, and its map still follows the GPU convention: z of -1 marks "no
-        // sample" so the prep keeps the pixel's own depth, where the legacy clear's z of 0 would hand it a depth of zero.
-        const bool gpuFrame=gpuAttempted_ || std::any_of(current_.begin(),current_.end(),[](const Draw& d){return d.inputs.gpuIdentity;});
-        float empty[4]={0,0,gpuFrame?-1.0f:0.0f,0};ctx->ClearRenderTargetView(target_.Get(),empty);
+        ctx->ClearRenderTargetView(target_.Get(),empty);
         ctx->VSSetShader(vs_.Get(),nullptr,0);ctx->PSSetShader(ps_.Get(),nullptr,0);ctx->IASetInputLayout(nullptr);
         ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
         ctx->VSSetConstantBuffers(0,1,settings_.GetAddressOf());ctx->PSSetConstantBuffers(0,1,settings_.GetAddressOf());
@@ -496,9 +509,7 @@ public:
         ctx->RSSetState(oldRaster.Get());ctx->RSSetViewports(oldViewportCount,oldViewport);ctx->RSSetScissorRects(oldScissorCount,oldScissors);
         for(auto* p:oldTargets)if(p)p->Release();if(oldDsv)oldDsv->Release();
         for(auto* p:oldVsViews)if(p)p->Release();for(auto* p:oldPsViews)if(p)p->Release();
-        out.motion=view_;out.qualified=true;out.depthNear=commonNear;
-        if(out.resetRequired)++stats_.resetFrames;
-        return true;
+        return qualify();
     }
 private:
     mutable CaptureStats stats_{};

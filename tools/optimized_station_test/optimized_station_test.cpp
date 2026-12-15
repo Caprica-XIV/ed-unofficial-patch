@@ -5,6 +5,7 @@
 #include "../../src/d3d11/optimized_station_core.h"
 #include "../../src/d3d11/concourse_glass_layout.h"   // the glass pixel shader recognised by its layout (pure; the container checksum needs DxilHash.cpp)
 #include "../../src/d3d11/concourse_cull_core.h"   // the concourse cull: allow-list, gate, judge, rig verdict, pane triples (pure)
+#include "concourse_back_pair_tests.h"
 #include "../../src/d3d11/concourse_vr_bake_core.h"   // the concourse cull's VR bake: the aim, the conversions, the pitch, the face test (pure)
 #include "../../src/d3d11/avatar_hooks_core.h"
 #include "../../src/d3d11/journal_watch.h"   // journalSeatedFromFlags (a constexpr; the rig does not link the watcher)
@@ -884,17 +885,17 @@ int main(int argc, char** argv) {
         // The store hook's install decision (issue 124 pilot): the PE header readable, the store's address (the constant on build 337337, the
         // signature match on an unknown build, 0 when none was found), the prologue read there, and the pin compare (game_build.h).
         const uint8_t pin[16] = {0x40, 0x55, 0x53, 0x56, 0x57, 0x41, 0x56, 0x41, 0x57, 0x48, 0x8D, 0xAC, 0x24, 0x68, 0xFE, 0xFF};
-        check(std::memcmp(pin, se::kStorePrologue, 16) == 0, "v14.20 store hook: the pin is build 337337's sixteen bytes");
-        check(se::storeInstallDecision(true, 0x439F860u, pin, true) == se::StoreInstall::kInstall,
-              "v14.20 store hook: build 337337's store with its pin installs the detour");
+        check(std::memcmp(pin, se::kStorePrologue, 16) == 0, "v14.20 store hook: the pin is build 337574's sixteen bytes");
+        check(se::storeInstallDecision(true, 0x439FB40u, pin, true) == se::StoreInstall::kInstall,
+              "v14.20 store hook: build 337574's store with its pin installs the detour");
         check(se::storeInstallDecision(true, 0x4314D00u, pin, true) == se::StoreInstall::kInstall,
               "issue 124 store hook: an unknown build's store found by signature, its pin matching, installs the detour");
         check(se::storeInstallDecision(true, 0, pin, true) == se::StoreInstall::kNotFound,
               "issue 124 store hook: an unknown build whose store was not found by signature is refused");
-        check(se::storeInstallDecision(false, 0x439F860u, pin, true) == se::StoreInstall::kUnreadable &&
-              se::storeInstallDecision(true, 0x439F860u, nullptr, false) == se::StoreInstall::kUnreadable,
+        check(se::storeInstallDecision(false, 0x439FB40u, pin, true) == se::StoreInstall::kUnreadable &&
+              se::storeInstallDecision(true, 0x439FB40u, nullptr, false) == se::StoreInstall::kUnreadable,
               "v14.20 store hook: an unreadable PE header or prologue is refused");
-        check(se::storeInstallDecision(true, 0x439F860u, pin, false) == se::StoreInstall::kWrongPrologue,
+        check(se::storeInstallDecision(true, 0x439FB40u, pin, false) == se::StoreInstall::kWrongPrologue,
               "v14.20 store hook: a prologue that does not match the pin is refused");
     }
     {
@@ -3112,8 +3113,8 @@ int main(int argc, char** argv) {
     // ---- Built v14.34: the optimized station in the flat profile -----------------------------------------------------------------------------------------
     {
         check(edvr::flatProfileReadsKey("fix.optimized_stations"), "v14.34 flat: fix.optimized_stations is on the flat key list (unlisted, getString answers off and the station never starts)");
-        check(!edvr::flatProfileReadsKey("fix.optimized_station_x") && !edvr::flatProfileReadsKey("fix.supercruise_dust") && !edvr::flatProfileReadsKey("fix.fss_mode_latch"),
-              "v14.34 flat: only that key was added (a near name and other fixes stay off the list)");
+        check(!edvr::flatProfileReadsKey("fix.optimized_station_x") && !edvr::flatProfileReadsKey("fix.witchspace_stars") && !edvr::flatProfileReadsKey("fix.fss_mode_latch"),
+              "v14.34 flat: a near name and unrelated VR fixes stay off the list");
         check(edvr::flatPageHasRow("fix", "optimized_stations"), "v14.34 flat: the F8 flat page has the Optimized station row");
         check(edvr::flatProfileReadsKey("fix.station_window_distance") && edvr::flatPageHasRow("fix", "station_window_distance"), "flat: the Window 3D distance row is on the F8 page and its key is on the flat key list");
         const edvr::FlatPageRow* refused = edvr::flatPageFirstRefused([](const char* k) { return edvr::flatProfileReadsKey(k); });
@@ -5041,6 +5042,8 @@ int main(int argc, char** argv) {
                 }
             }
         }
+
+        concourseBackPairTests(check);
 
         // The backdrop cube's face mapping (PROTOTYPE): D3D TextureCube addressing, faces +X -X +Y -Y +Z -Z.
         {

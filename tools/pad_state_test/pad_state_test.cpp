@@ -65,12 +65,12 @@ int main(int argc, char** argv) {
     // ---- install gate (issue 124, the same rule as the store hook: the PE header read, the reader found, then the pin) ----------------
     {
         const uint8_t pin[6] = {0x40, 0x53, 0x48, 0x83, 0xEC, 0x20};
-        check(std::memcmp(pin, pad::kReaderPin, 6) == 0, "the pin is build 337337's six prologue bytes");
-        check(pad::kReaderRva[0] == 0x12F0520u && pad::kReaderRva[1] == 0x12F79F0u && pad::kReaderRva[2] == 0x12F7850u &&
-                  pad::kReaderRva[3] == 0x12F7D90u,
-              "the four reader RVAs are the build 337337 readers");
+        check(std::memcmp(pin, pad::kReaderPin, 6) == 0, "the pin is build 337574's six prologue bytes");
+        check(pad::kReaderRva[0] == 0x12F0820u && pad::kReaderRva[1] == 0x12F7CF0u && pad::kReaderRva[2] == 0x12F7B50u &&
+                  pad::kReaderRva[3] == 0x12F8090u,
+              "the four reader RVAs are the build 337574 readers");
         check(pad::padInstallDecision(true, pad::kReaderRva[0], pin, true) == pad::PadInstall::kInstall,
-              "positive: build 337337's reader and the prologue pin install the reader");
+              "positive: build 337574's reader and the prologue pin install the reader");
         check(pad::padInstallDecision(true, 0x12D4CC0u, pin, true) == pad::PadInstall::kInstall,
               "positive: an unknown build's reader found by signature, its pin matching, installs the reader");
         check(pad::padInstallDecision(true, 0, pin, true) == pad::PadInstall::kNotFound,

@@ -65,6 +65,7 @@ F4 vertex(int i,Pose p){const double x=i==0||i==3?-.6:.6,y=i<2?-.6:.6,t=i<2?0:1;
 #include "flat_covered_draw_tests.h"
 #include "flat_sibling_tests.h"
 #include "flat_shadow_gpu_tests.h"
+#include "flat_empty_map_tests.h"
 int main(int argc,char** argv){
  check(flatIdentityReceiptTests()==0,"identity receipt regressions pass");
  const UINT W=128,H=96;ComPtr<ID3D11Device> dev;ComPtr<ID3D11DeviceContext> ctx;D3D_FEATURE_LEVEL fl;
@@ -72,6 +73,8 @@ int main(int argc,char** argv){
  auto made=D3D11CreateDevice(nullptr,driver,nullptr,D3D11_CREATE_DEVICE_DEBUG,nullptr,0,D3D11_SDK_VERSION,&dev,&fl,&ctx);
  if(made==DXGI_ERROR_SDK_COMPONENT_MISSING)made=D3D11CreateDevice(nullptr,driver,nullptr,0,nullptr,0,D3D11_SDK_VERSION,&dev,&fl,&ctx);hr(made);
  ComPtr<ID3D11InfoQueue> queue;dev.As(&queue);
+ flatEmptyMapTests(dev.Get(),ctx.Get());
+ if(argc>2 && !strcmp(argv[2],"--empty-map")){std::printf("PASS empty foreground map: %u checks\n",checks);return 0;}
  auto buffer=[&](const void* data,UINT bytes,UINT bind,UINT stride=0){D3D11_BUFFER_DESC d{};d.ByteWidth=bytes;d.BindFlags=bind;d.StructureByteStride=stride;d.MiscFlags=stride?D3D11_RESOURCE_MISC_BUFFER_STRUCTURED:0;D3D11_SUBRESOURCE_DATA sd{};sd.pSysMem=data;ComPtr<ID3D11Buffer>b;hr(dev->CreateBuffer(&d,data?&sd:nullptr,&b));return b;};
  // Validate the phase witness against actual bound GPU publication bytes.
  // This readback is an offline oracle; production reads its complete CPU witness.

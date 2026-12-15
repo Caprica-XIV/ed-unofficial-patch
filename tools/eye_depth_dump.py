@@ -27,7 +27,7 @@ armed eye run's other captures in edup_logs\\pool\\:
                                 269..272 -- clip = x*c269 + y*c270 + z*c271 +
                                 c272 for p = (record position - register 274),
                                 register 274 being the eye origin in the record
-                                frame (vs_2778CA603B194DB9; game build 337337,
+                                frame (vs_2778CA603B194DB9; game build 337574,
                                 which removed one b1 row below them -- build
                                 334925 captures held them at 270..273 and 275).
                                 Version 1: cb1 FLOATS [256, 592), i.e. float4

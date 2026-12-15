@@ -282,7 +282,7 @@ inline RadarAnchorOffset radarAnchorOffset(bool on, RadarAnchorMode mode, int ra
 }
 // ---- THE RADAR'S OWN CAMERA (experimental.srv_turret_radar_anchor = camera; srv_radar_anchor.cpp, the slot hook; flight fe0b2560) ------------------------------------------------------------
 // Camera mode leaves the schematic's placement to the game and hands each of the radar's schematic slots (the terrain disc's and the Scorpion icon's, in both lists: both eyes) a private
-// copy of the camera moved BACK by D, the radar-forward key, along the turret's forward, at the slot update's entry (0x372CBC0 in build 334925;
+// copy of the camera moved BACK by D, the radar-forward key, along the turret's forward, at the slot update's entry (0x372E360 in build 334925;
 // analysis\decomp\verify_20261101_srv_radar_slot_camera.txt). The slot's gate, window, quad and the picture's own camera all come from that camera and nothing else, so the schematic, about 0.44 m behind the
 // eye at the game's camera, is about D - 0.44 m in front of the picture's camera, which follows the camera every frame. The radar's own picture billboards then move forward by D through the regular
 // radar path (srv_turret.cpp), with the rest of the radar.
@@ -364,8 +364,8 @@ inline CameraBackFrom radarCameraBack(float backM, bool haveU, int64_t uAgeTicks
     return from;
 }
 
-// THE RADAR'S SLOTS (0x372CBC0's RCX). A slot is the radar's when one of the components registered at its index has its link (+0x388) on an object of the radar's interface vtable
-// (0x55C9500): the slot's vtable; its index (+0x258) and manager (+0x280); the manager's per-index component lists (+0xB0, 0x20 bytes each, +0xA8 of them), each a count (+0x10) and an
+// THE RADAR'S SLOTS (0x372E360's RCX). A slot is the radar's when one of the components registered at its index has its link (+0x388) on an object of the radar's interface vtable
+// (0x55C9760): the slot's vtable; its index (+0x258) and manager (+0x280); the manager's per-index component lists (+0xB0, 0x20 bytes each, +0xA8 of them), each a count (+0x10) and an
 // array of component pointers (+0x18); a component's placement mode at *(+0x50)+0x74 (4 the terrain host, 5 the vehicle icon); the slot's list at +0x288 (0 A, 2 B). Mirror slots
 // share index and manager, so both lists (both eyes) are caught. Read through `read` (SEH-guarded in the hook; a fake memory in the rig): 1 the radar's (out filled), 0 not, -1 a read
 // failed.
@@ -407,7 +407,7 @@ inline int radarSlotTest(uintptr_t slot, uintptr_t slotVtable, uintptr_t linkVta
     }
     return 0;
 }
-// The placement setter's rule (0x38D3F30 in build 334925; srv_radar_anchor.cpp). The game hands it P, a 4x4 of rows x, y, z and translation; P[12..14] is the hologram's place
+// The placement setter's rule (0x38D4090 in build 334925; srv_radar_anchor.cpp). The game hands it P, a 4x4 of rows x, y, z and translation; P[12..14] is the hologram's place
 // relative to the anchor in the anchor's axes (about (0, +1.96, 0) on the Scorpion: the first build REPLACED it and dropped the radar 1.96 m). The hook ADDS d to that translation
 // and never replaces it, and it never adds twice: a translation that is bit for bit the one this object last left the setter with is our own value fed back, which passes through
 // unchanged while d is unchanged and is re-based on the game's value it came from when d changes (a new key value, or d = 0: the game's own place back). Per object:
