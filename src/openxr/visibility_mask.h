@@ -3,6 +3,10 @@
 #include <vector>
 #include <memory>
 #include <algorithm>
+#include <map>
+#include <cmath>
+#include <limits>
+#include <utility>
 
 namespace edvr::openxr {
 struct NativeHiddenMask {
@@ -51,8 +55,8 @@ inline XrResult readHiddenMask(PFN_xrGetVisibilityMaskKHR query,XrSession sessio
 
 // OpenXR mask vertices are rays on z=-1, not normalized OpenVR mesh UVs.
 // Use each eye's actual asymmetric frustum; cant is already in its view pose.
-// Inset each triangle, never enlarge it, to leave room for jitter/filter taps.
-// Thin triangles disappear and internal seams may draw extra pixels safely.
+// Inset the mask boundary for jitter/filter taps. Insetting shared edges
+// independently leaves bright seams through the hidden area.
 // A triangle whose inset has no representable corner is thin in that sense: a
 // runtime that triangulates almost collinear boundary points emits slivers
 // whose inset corners land millions of units out, and one of them must not
@@ -65,6 +69,12 @@ inline bool projectHiddenMask(const NativeHiddenMask& mask,const RawFov& fov,
      mask.indices.size()%3||mask.indices.size()>24576)return false;
   const double width=double(fov.right)-fov.left,height=double(fov.bottom)-fov.top;
   std::vector<vr::HmdVector2_t> candidate;candidate.reserve(mask.indices.size());
+  using Point=std::pair<double,double>;
+  struct Corner {
+    std::map<Point,int> edges;
+    std::vector<size_t> copies;
+  };
+  std::map<Point,Corner> corners;
   for(size_t t=0;t<mask.indices.size();t+=3) {
     double x[3],y[3];
     for(unsigned j=0;j<3;++j) {
@@ -96,7 +106,43 @@ inline bool projectHiddenMask(const NativeHiddenMask& mask,const RawFov& fov,
       if(!std::isfinite(u)||!std::isfinite(v)||std::fabs(u)>16||std::fabs(v)>16){valid=false;break;}
       triangle[j].v[0]=float(u);triangle[j].v[1]=float(v);
     }
-    if(valid)candidate.insert(candidate.end(),triangle,triangle+3);else ++skipped;
+    if(!valid){++skipped;continue;}
+    // Only surviving triangles can share an edge. Match coordinates even
+    // when the runtime uses separate indices, and normalize the winding.
+    for(unsigned j=0;j<3;++j) {
+      auto& corner=corners[{x[j],y[j]}];
+      const unsigned next=(j+(area>0?1:2))%3,prev=(j+(area>0?2:1))%3;
+      ++corner.edges[{x[next],y[next]}];
+      --corner.edges[{x[prev],y[prev]}];
+      corner.copies.push_back(candidate.size());
+      candidate.push_back(triangle[j]);
+    }
+  }
+  for(const auto& [p,corner]:corners) {
+    if(corner.copies.size()==1)continue;
+    // Opposite edges cancel. Move a boundary vertex to the intersection
+    // of its two offset lines, and leave a fully interior vertex in place.
+    double nx=0,ny=0;
+    unsigned boundary=0;
+    double shortest=(std::numeric_limits<double>::max)();
+    for(const auto& [q,direction]:corner.edges) {
+      if(!direction)continue;
+      if(std::abs(direction)!=1){boundary=3;break;}
+      const double dx=q.first-p.first,dy=q.second-p.second;
+      const double length=std::hypot(dx,dy);
+      shortest=(std::min)(shortest,length);
+      const double scale=direction/length;
+      nx-=dy*scale;ny+=dx*scale;
+      ++boundary;
+    }
+    const double length2=nx*nx+ny*ny;
+    // Keep the individual insets at ambiguous joins or a sharp corner
+    // whose offset would run past either adjoining boundary edge.
+    if(boundary&&(boundary!=2||length2<1e-12||4>=length2*shortest*shortest))continue;
+    const double scale=boundary?2/length2:0;
+    const double u=(p.first+nx*scale)*guardU,v=(p.second+ny*scale)*guardV;
+    if(std::fabs(u)>16||std::fabs(v)>16)continue;
+    for(auto i:corner.copies)candidate[i]={{float(u),float(v)}};
   }
   if(dropped)*dropped=skipped;
   out.swap(candidate);return true;

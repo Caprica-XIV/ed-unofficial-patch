@@ -34,6 +34,9 @@ FILES = {
 TREE_EXTRA = [
     ("tools/dlaa_mode_test/dlaa_mode_test.cpp", HERE / "dlaa_mode_test.cpp"),
     ("src/d3d11/dlaa.h", ROOT / "src" / "d3d11" / "dlaa.h"),
+    ("src/d3d11/ui_quality_math.h", ROOT / "src" / "d3d11" / "ui_quality_math.h"),
+    ("src/common/temporal_math.h", ROOT / "src" / "common" / "temporal_math.h"),
+    ("src/openxr/game_render_size.h", ROOT / "src" / "openxr" / "game_render_size.h"),
 ]
 CONFIG = lib.Config(
     here=__file__, files=FILES, header_keys=("floor",), pin_keys=(), rig=HERE / "dlaa_mode_test.cpp",

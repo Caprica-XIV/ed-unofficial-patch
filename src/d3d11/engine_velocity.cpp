@@ -30,6 +30,7 @@
 #include "engine_velocity_emit.h"
 #include "flat_origin_witness.h"
 #include "engine_velocity_primary_copy.h"
+#include "engine_velocity_counters.h"
 #include "engine_velocity_families.h"
 #include "engine_velocity_unkeyed.h"
 #include "engine_velocity_state.h"
@@ -74,7 +75,7 @@ uint64_t g_stateCalls = 0;
 uint64_t g_guardedFast = 0;
 bool g_guardTrustOff = false;   // rig only: true runs the overlay guard's verification Gets on every draw, as before 2026-10-16
 // The flat census drains the two counts once a frame (engineVelocityTakeWrapperCounts): what was
-// already handed over, and the draws the 30 s summary zeroed out of familyDraws before it could.
+// already handed over, and the draws the 30 s summary or clearLocked zeroed out of familyDraws before it could.
 uint64_t g_stateCallsTaken = 0, g_substitutedBase = 0, g_substitutedTaken = 0;
 uint64_t g_stateCallsAtWindow = 0;   // g_stateCalls when the 30 s summary last ran: its window's share is the difference
 std::atomic<const ID3D11Resource*> watch[kWatchSlots] = {};
@@ -3041,7 +3042,7 @@ void clearLocked() {
     g_skinPoseEye = -1;
     g_skinRefs = SkinRefCollector{};
     g_skinStats = SkinStats{};
-    for (auto& d : familyDraws) d = 0;
+    foldAndZeroFamilyDraws(familyDraws, g_substitutedBase);
     g_guardedFast = 0;
     g_unkeyed.reset();
     // g_bound stays: only the owner thread may put the game's state back
@@ -3682,16 +3683,12 @@ void engineVelocityFlatAbandon() noexcept {
 void engineVelocityFlatLazy(bool on) noexcept { g_flatLazy = on; }
 
 // The flat census's once-a-frame drain, owner thread. The substituted draws are the sum of the
-// per-family counts plus what the 30 s summary zeroed out of them (g_substitutedBase), so a
-// summary between two drains loses none.
+// per-family counts plus what the 30 s summary or clearLocked zeroed out of them
+// (g_substitutedBase), so a summary or clear between two drains loses none and never underflows.
 EngineVelocityWrapperCounts engineVelocityTakeWrapperCounts() noexcept {
     EngineVelocityWrapperCounts out;
-    out.stateCalls = g_stateCalls - g_stateCallsTaken;
-    g_stateCallsTaken = g_stateCalls;
-    uint64_t substituted = g_substitutedBase;
-    for (uint64_t n : familyDraws) substituted += n;
-    out.substitutedDraws = substituted - g_substitutedTaken;
-    g_substitutedTaken = substituted;
+    takeWrapperCountsDelta(g_stateCalls, g_stateCallsTaken, g_substitutedBase, familyDraws,
+                           g_substitutedTaken, out.stateCalls, out.substitutedDraws);
     return out;
 }
 

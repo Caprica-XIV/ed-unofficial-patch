@@ -2993,6 +2993,8 @@ if not exist "%OBJ%\streamboost" mkdir "%OBJ%\streamboost"
 if errorlevel 1 ( echo [edup] ERROR: stream boost test build failed & exit /b 1 )
 "%BUILD%\stream_boost_test.exe" --dry-run || exit /b 1
 "%BUILD%\stream_boost_test.exe" --self-test || exit /b 1
+REM Real stream-pool lock/read/setter routes, including SEH cleanup and missing-state refusal.
+python "tools\stream_boost_test\pool_routes.py" --self-test || exit /b 1
 exit /b 0
 
 :rig_vehicle_rig_test
@@ -3145,6 +3147,19 @@ if not exist "%OBJ%\xessfgdebug" mkdir "%OBJ%\xessfgdebug"
     /link /INCREMENTAL:NO
 if errorlevel 1 ( echo [edup] ERROR: XeSS-FG debug view test build failed & exit /b 1 )
 "%OBJ%\xessfgdebug\xess_fg_debug_test.exe" --self-test || exit /b 1
+exit /b 0
+
+:rig_display_refresh_test
+REM Display refresh monitor fallback (src\d3d11\display_refresh.h, perf_monitor.cpp perfMonitorNoteSwapChain): direct DXGI output first,
+REM then MonitorFromWindow fallback via bridged window or swap-chain OutputWindow, feeding one GetMonitorInfoW + EnumDisplaySettingsW readout.
+if not exist "%OBJ%\displayrefresh" mkdir "%OBJ%\displayrefresh"
+%CC% /nologo /O2 /MT /std:c++17 /EHsc /W4 /DWIN32_LEAN_AND_MEAN /DNOMINMAX ^
+    /D_CRT_SECURE_NO_WARNINGS /Fo"%OBJ%\displayrefresh\\" ^
+    /Fe"%OBJ%\displayrefresh\display_refresh_test.exe" "tools\display_refresh_test\display_refresh_test.cpp" ^
+    /link /INCREMENTAL:NO
+if errorlevel 1 ( echo [edup] ERROR: display refresh test build failed & exit /b 1 )
+"%OBJ%\displayrefresh\display_refresh_test.exe" --dry-run || exit /b 1
+"%OBJ%\displayrefresh\display_refresh_test.exe" --self-test || exit /b 1
 exit /b 0
 
 :rig_xess_fg_hud_motion_test
@@ -4005,6 +4020,19 @@ if errorlevel 1 ( echo [edup] ERROR: engine velocity test build failed & exit /b
 "%OBJ%\enginevelocity\engine_velocity_test.exe" --dry-run || exit /b 1
 "%OBJ%\enginevelocity\engine_velocity_test.exe" --self-test || exit /b 1
 python "tools\engine_velocity_test\mutants.py" --self-test || exit /b 1
+exit /b 0
+
+:rig_engine_velocity_counters_test
+echo [edup] === engine_velocity_counters_test.exe ===
+REM Portable wrapper-counter drain and clearLocked fold gate (src\d3d11\engine_velocity_counters.h, engine_velocity.cpp).
+if not exist "%OBJ%\evcounters" mkdir "%OBJ%\evcounters"
+%CC% /nologo /O2 /MT /std:c++17 /EHsc /W4 /DWIN32_LEAN_AND_MEAN /DNOMINMAX ^
+    /D_CRT_SECURE_NO_WARNINGS /Fo"%OBJ%\evcounters\\" ^
+    /Fe"%OBJ%\evcounters\engine_velocity_counters_test.exe" "tools\engine_velocity_counters_test\engine_velocity_counters_test.cpp" ^
+    /link /INCREMENTAL:NO
+if errorlevel 1 ( echo [edup] ERROR: engine_velocity_counters_test build failed & exit /b 1 )
+"%OBJ%\evcounters\engine_velocity_counters_test.exe" --dry-run || exit /b 1
+"%OBJ%\evcounters\engine_velocity_counters_test.exe" --self-test || exit /b 1
 exit /b 0
 
 :rig_flat_origin_witness_test
