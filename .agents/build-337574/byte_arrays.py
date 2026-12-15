@@ -2,7 +2,7 @@
 (agent material, 2026-12-15).  Classes: OK (exact), STALE (same bytes but a 4-byte window), UNKNOWN (no RVA matches)."""
 import re, glob, sys
 exec(open('.agents/build-337574/pin_tables.py').read().split("ENT = ")[0])
-ARR = re.compile(r'\{\s*((?:0x[0-9A-Fa-f]{2}\s*,\s*){4,}0x[0-9A-Fa-f]{2})\s*\}')
+ARR = re.compile(r'\{\s*((?:0x[0-9A-Fa-f]{2}\s*,\s*){4,}0x[0-9A-Fa-f]{2})\s*,?\s*\}')
 RV = re.compile(r'\b0x([0-9A-Fa-f]{5,7})\b')
 res = {'OK': 0, 'STALE': [], 'UNKNOWN': []}
 for p in sorted(glob.glob('src/**/*.h', recursive=True) + glob.glob('src/**/*.cpp', recursive=True)):
@@ -27,7 +27,7 @@ for p in sorted(glob.glob('src/**/*.h', recursive=True) + glob.glob('src/**/*.cp
                 diff = [i for i in range(len(old)) if old[i] != new[i]]
                 if not diff:
                     best = ('OK', c, new, diff); break
-                if len(diff) <= 4 and diff[-1] - diff[0] < 4 or (len(diff) <= 8 and diff[-1] - diff[0] < 8):
+                if len(diff) <= 8 and diff[-1] - diff[0] < 16:   # up to two displacements
                     if best is None or best[0] != 'OK': best = ('STALE', c, new, diff)
             if best and best[0] == 'OK': break
         if best is None:

@@ -103,9 +103,9 @@ lines('src/d3d11/scheduler_stack_probe.h', [(133, 'build 337337', 'build 337574'
 lines('src/d3d11/engine_velocity.h', [(21, 'rigid 4341940', 'rigid 4341C20')])
 lines('src/d3d11/engine_velocity.cpp', [(3204, 'producer 4341940', 'producer 4341C20')])
 lines('src/d3d11/engine_velocity_emit.h', [(34, 'PRIMARY 4341940', 'PRIMARY 4341C20'),
-                                           (36, 'Verified 3684630 clear', 'Verified 3685DD0 clear')])
-lines('src/d3d11/engine_velocity_primary_copy.h', [(713, '3684630 frees', '3685DD0 frees')])
-lines('src/d3d11/flat_stationary_camera_capture.cpp', [(32, '2874290 is', '2874CF0 is')])
+                                           (36, 'Verified 3684630 clear', 'Verified 36F3B30 clear')])
+lines('src/d3d11/engine_velocity_primary_copy.h', [(713, '3684630 frees', '36F3B30 frees')])   # 3684630 is a 334925 value: 337337 0x36F2390, 337574 0x36F3B30
+lines('src/d3d11/flat_stationary_camera_capture.cpp', [(32, '2874290 is', '28BA910 is')])   # a 334925 value: 337337 0x28B9EB0, 337574 0x28BA910
 
 # Byte pins that hold a rel32 or a rip-relative displacement: the address map moves the RVA beside them, not the bytes. Found by pin_tables.py and
 # byte_arrays.py (each pin read from the 337574 exe), then fixed here with the exe's bytes.
@@ -180,5 +180,13 @@ sub('tools/cpu_profile/SelfTests.cs', [
     ('0x4341D00', '0x4341FE0', 3), ('0x4341d00', '0x4341fe0', 2),
     ('Matches("call_site_43a8d5f", 0x431DE8E)', 'Matches("call_site_43a8d5f", 0x43A8D6E)', 1),
     ('!Matches("call_site_43a8d5f", 0x431DE8F)', '!Matches("call_site_43a8d5f", 0x43A8D6F)', 1)])
+# light_grid_cache_core.h analyses build 334925; its bare-hex RVAs are of mixed ancestry (58Bxxx 334925, 58Dxxx..58Exxx an earlier arc's), so
+# retarget.py's bare-hex pass made inverted ranges: put back what development has.  (0x-prefixed ones stay as retargeted.)
+_LG = {'58DDD4': '58DD34', '58E7D7': '58E737', '58E76B': '58E6CB', '58DFE4': '58DF44', '58E42F': '58E38F', '58DB98': '58DAF8', '4F4AA5': '4F4A05'}
+def _lg(s):
+    for new, old in _LG.items():
+        s = _re.sub(r'(?<![0-9A-Za-z_])' + new + r'(?![0-9A-Za-z_])', old, s)
+    return s
+edit('src/d3d11/light_grid_cache_core.h', _lg)
 subprocess.run([sys.executable, '-I', '-B', '.agents/build-337574/pin_tables.py', '--fix'], check=True)   # native_on_foot_f87.h's two stale pins
 print('hand edits applied')
