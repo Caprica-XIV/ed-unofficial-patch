@@ -54,7 +54,7 @@ import math
 
 import dump_io   # tools\dump_io.py: drawstate_/candidates_/menu_ .bin are NAME or NAME.z
 
-MENU_FAMILIES=(0x5DAD41AA66757CE3,0xB232077D472397FD)
+MENU_FAMILIES=(0xD3C1A35B5A0136EA,0xB232077D472397FD)
 MENU_SCENES=(0x07A6C49334B64D81,0x01BC4D64051EFDEF,0xB2652AC486875E77,0xFABC4C3582ECC7D8)
 
 
@@ -1251,7 +1251,7 @@ def menu_self_test():
         family=dict(anchor_seen=0,siblings_seen=0,anchor_kept=0,siblings_kept=0,anchor_quota=0,siblings_quota=0)
         meta['eyes'].append(dict(eye=e,scene_before_menu=False,mesh_bytes=0,vertex_bytes=0,families=[copy.copy(family),copy.copy(family)]))
     for eye in (0,1):
-        c['draws'].append(dict(frame=11,ordinal=eye,vs=0x5DAD41AA66757CE3,eye=eye,count=6,kind=ord('I'),start=0,base=0,
+        c['draws'].append(dict(frame=11,ordinal=eye,vs=0xD3C1A35B5A0136EA,eye=eye,count=6,kind=ord('I'),start=0,base=0,
                                buffers=[dict(identity=0,data=b'') for _ in range(3)],layout=[],
                                streams=[dict(data=b'',stride=0) for _ in range(3)],mesh_status=[0,0,0,0],mesh=[0xffffffff]*4))
         c['candidates']['frames'].append(dict(draw=eye,issued=2))

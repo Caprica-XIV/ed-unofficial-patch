@@ -24,7 +24,7 @@ inline Role typedRole(uint64_t vs,uint64_t ps) {
     // Captured pool-family PS has only colour outputs; unregistered pixel
     // shaders are not generically certified by their shared vertex family.
     if(vs==0x2778CA603B194DB9ull&&ps==0xD6EF0CB9E2044EFFull)return Role::Origin;
-    if((vs==0x73947D5C6720B7D4ull&&ps==0xBD43EB1E0AAEFC7Aull)||
+    if((vs==0x73947D5C6720B7D4ull&&ps==0x9B6B586E561C3475ull)||
        (vs==0xB959D660CFF69FDFull&&ps==0x634A942BBE49F2BDull))return Role::Origin;
     return Role::Unknown;
 }

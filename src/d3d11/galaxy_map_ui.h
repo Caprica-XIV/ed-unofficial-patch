@@ -1,7 +1,7 @@
 // The VR Galaxy Map's drawn UI (docs/galaxy-map-vr-2026-11-03.md, Fix 3 and "After the second flight"): the icons, labels, rings and stems fixed in the world, the mouse arrow at the stars' depth when its tip is not on a
 // panel, and the probe that says so.
 //
-// THE DESIGN. The panels (vertex shaders B232077D472397FD and 5DAD41AA66757CE3) are drawn as the game made them, at about 1 m in the UI frame, and the
+// THE DESIGN. The panels (vertex shaders B232077D472397FD and D3C1A35B5A0136EA) are drawn as the game made them, at about 1 m in the UI frame, and the
 // arrow (E262B84818F23EF6) at the stars' depth (its vertex shader taking the eye origin out of its record, galaxy_map_vs.h) while its tip is off the panels; on a panel it
 // is the game's own, at the panels' depth, so it neither clips through nor doubles over them in stereo. Whether the tip is on a panel is read back from the GPU:
 //   * the panels' alpha. The panels are one full-screen shell mesh whose alpha comes from a mask texture, so no geometry test can tell where a panel is. Each panel draw the
@@ -39,7 +39,7 @@ constexpr uint64_t kVsIconA = 0x9B1195D037242B7Aull, kVsIconB = 0xF576B509683F05
 // so with it in the mask a hovered star put the halo under the tip and the arrow flipped between the stars' depth and the panels' about every frame, a shift of 0.027 tan (about 25
 // pixels at the eye's half-size image) with the arrow's own record unmoved. It keeps the game's depth and is drawn as the game draws it (docs/galaxy-map-vr-2026-11-03.md, Part 1 of the
 // 11-04 afternoon build).
-constexpr uint64_t kVsPanelA = 0xB232077D472397FDull, kVsPanelC = 0x5DAD41AA66757CE3ull, kVsHoverHalo = 0x40A7736ED56EF38Full;
+constexpr uint64_t kVsPanelA = 0xB232077D472397FDull, kVsPanelC = 0xD3C1A35B5A0136EAull, kVsHoverHalo = 0x40A7736ED56EF38Full;
 
 inline bool isPanelVs(uint64_t vs) { return vs == kVsPanelA || vs == kVsPanelC; }
 inline int panelIndex(uint64_t vs) { return vs == kVsPanelA ? 0 : vs == kVsPanelC ? 1 : -1; }

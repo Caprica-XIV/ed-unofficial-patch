@@ -8,8 +8,8 @@
 // that legacy model, with the legacy client's measured values (docs\cockpit-glass-legacy-port.md section 10). One text, three compiles (the macros in
 // tools/temporal_shader_build/fixed_cockpit_glass_variants.h):
 //   intact        replaces the game's intact PS. Premultiplied legacy blend: alpha a constant base, colour = radiance / alpha under live's straight blend.
-//   ice           overlay for the game's ice PS (7F770D61DEA7CD30): the legacy dirt and glare light alone, added over the game's own ice draw.
-//   condensation  overlay for the condensation PS (42747CC92CF844C4), the same.
+//   ice           overlay for the game's ice PS (54C6487721F96748): the legacy dirt and glare light alone, added over the game's own ice draw.
+//   condensation  overlay for the condensation PS (8BF3105E514BC612), the same.
 // Each has its game vertex shader's output signature (the ice and condensation vertex shaders pass a fourth mask component, in different orders), so it
 // links with it, and reads only what the game has already bound for that draw:
 //   b1  the frame block (332 registers; this reads 56, 90, 226-227, 244, 252, 260, 276-278, 290-325)

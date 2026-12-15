@@ -3,7 +3,7 @@
 //
 // F111's flight showed the game in the 2D mode with the window's uv following the mouse, and the sprite the panel's uv-to-point (panel vtable +0x188)
 // places moving against it in the pick's camera frame. This instrument splits that chain where each transform enters (build 334925, read by capstone):
-//   the panel's pick mesh is refreshed (0x45CECA0) from its owner's mesh data through the owner's vtable +0x10 (0x45B4460), which returns the owner's
+//   the panel's pick mesh is refreshed (0x45CEF80) from its owner's mesh data through the owner's vtable +0x10 (0x45B4740), which returns the owner's
 //   world transform (+0x740 rows, +0x750, +0x760, +0x770 position) in the camera's frame: out rows +0x10/+0x20/+0x30, position +0x40, scale +0x50,
 //   each owner axis dotted with the camera's axes. From the owner's rows and that output the camera's own world rows follow, without calling the
 //   camera getter. So a sprite moving with the uv can be followed through: uv -> the owner's local axes (the mesh data) -> the world (the owner's
@@ -23,8 +23,8 @@ namespace edvr {
 namespace nofoot {
 namespace f114b {
 
-// ---- the build's addresses (337337) ----
-constexpr uintptr_t kOwnerXformRva = 0x45B4460, kOwnerXformSlotRva = 0x5693FD0;   // the pick mesh owner's vtable +0x10 (its vtable at 0x5693FC0)
+// ---- the build's addresses (337574) ----
+constexpr uintptr_t kOwnerXformRva = 0x45B4740, kOwnerXformSlotRva = 0x5694230;   // the pick mesh owner's vtable +0x10 (its vtable at 0x5694220)
 // mov [rsp+8],rbx; push rdi; sub rsp,0x60; movaps [rsp+0x50],xmm6; mov rbx,rcx; mov rcx,[rcx+0x20]; mov rdi,rdx
 constexpr uint8_t kOwnerXformPrologue[25] = {0x48, 0x89, 0x5C, 0x24, 0x08, 0x57, 0x48, 0x83, 0xEC, 0x60, 0x0F, 0x29, 0x74, 0x24, 0x50, 0x48, 0x8B,
                                              0xD9, 0x48, 0x8B, 0x49, 0x20, 0x48, 0x8B, 0xFA};
@@ -368,7 +368,7 @@ inline Getter decodeModeGetter(const uint8_t* code, size_t n, int32_t* value) no
     return Getter::kUnknown;
 }
 
-// A button's transition this cycle, from its state bytes (now, before): 1 down, 2 up, 0 none (the update's own rule at 0x45DD3B0).
+// A button's transition this cycle, from its state bytes (now, before): 1 down, 2 up, 0 none (the update's own rule at 0x45DD690).
 inline int buttonEdge(uint8_t now, uint8_t before) noexcept {
     if (now && !before) return 1;
     if (!now && before) return 2;

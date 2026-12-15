@@ -1,5 +1,5 @@
 // fix.ui_quality -- the engine-side panel sizing. ui_panel_scale.h says what
-// and why; ui_sizing_math.h holds the arithmetic and build 337337's bytes,
+// and why; ui_sizing_math.h holds the arithmetic and build 337574's bytes,
 // shared with tools/ui_quality_test.
 #include "ui_panel_scale.h"
 
@@ -12,7 +12,7 @@
 #include "vr_ssaa_hold_math.h"  // ssaahold::kHeldValue
 #include "mode_watch.h"         // modeWatchHint: the setter is a hint for the 3D mode watch
 
-#include "../common/game_build.h"              // gameRva, gamePinMatches: build 337337's addresses, or an unknown build's by signature
+#include "../common/game_build.h"              // gameRva, gamePinMatches: build 337574's addresses, or an unknown build's by signature
 #include "../common/log.h"
 #include "../common/native_render_settings.h"  // edvrQueryNativeRenderSizing: W_out
 #include "../common/runtime_profile.h"         // runtimeFlatProfile: the flat profile's inputs
@@ -160,7 +160,7 @@ bool checkBuild(const uint8_t* base) {
                                     kUiPanel1920Rva,    kUiPanelFuncRva[0], kUiPanelFuncRva[1]};
     uint32_t missing = 0;
     if (!gameRvasFound(kNeeded, sizeof(kNeeded) / sizeof(kNeeded[0]), &missing)) {
-        std::snprintf(g_why, sizeof(g_why), "%s, and 0x%X in build 337337 was not found by signature", gameBuildText(),
+        std::snprintf(g_why, sizeof(g_why), "%s, and 0x%X in build 337574 was not found by signature", gameBuildText(),
                       missing);
         return false;
     }
@@ -179,9 +179,9 @@ bool checkBuild(const uint8_t* base) {
             char hex[120];
             hexOf(got, sizeof(got), hex, sizeof(hex));
             if (knownBuild)
-                std::snprintf(g_why, sizeof(g_why), "the bytes at 0x%X are not build 337337's: %s", site, hex);
+                std::snprintf(g_why, sizeof(g_why), "the bytes at 0x%X are not build 337574's: %s", site, hex);
             else
-                std::snprintf(g_why, sizeof(g_why), "%s: the site found at 0x%X (0x%X in build 337337) differs outside the masked fields: %s",
+                std::snprintf(g_why, sizeof(g_why), "%s: the site found at 0x%X (0x%X in build 337574) differs outside the masked fields: %s",
                               gameBuildText(), site, kUiPanelSiteRva[i], hex);
             return false;
         }
@@ -199,7 +199,7 @@ bool checkBuild(const uint8_t* base) {
         !readGame(base + gameRva(kUiPanelFuncRva[1]), p1, sizeof(p1)) ||
         !gamePinMatches(kUiPanelFuncRva[0], p0, kUiPanelProlog0, sizeof(p0)) ||
         !gamePinMatches(kUiPanelFuncRva[1], p1, kUiPanelProlog1, sizeof(p1))) {
-        std::snprintf(g_why, sizeof(g_why), "the prologue of FUN_1446009E0 or FUN_144601660 differs");
+        std::snprintf(g_why, sizeof(g_why), "the prologue of FUN_144600CC0 or FUN_144601940 differs");
         return false;
     }
     float aspect = 0.0f, d1080 = 0.0f, d1920 = 0.0f;
@@ -402,7 +402,7 @@ void setterBeforeImpl(void* self, float x) {
         return;
     float lo = 0.0f, hi = 0.0f;
     if (!readFloatAt(ctx + kUiSsOffMin, &lo) || !readFloatAt(ctx + kUiSsOffMax, &hi)) return;
-    // FUN_1428BE970: x below the minimum is the minimum, else the smaller of the maximum and x.
+    // FUN_1428BF3D0: x below the minimum is the minimum, else the smaller of the maximum and x.
     const float stored = (lo > x) ? lo : ((hi < x) ? hi : x);
     if (!uiLiveSupersamplingValid(stored, lo, hi, nullptr)) return;
     moveFactorTo(stored);
@@ -473,13 +473,13 @@ bool writeSlot(uint8_t* slot, uint64_t value) {
     return true;
 }
 
-// Called by apply() once the build is checked: both functions' bytes and both slots' values must be build 337337's (an unknown
+// Called by apply() once the build is checked: both functions' bytes and both slots' values must be build 337574's (an unknown
 // build: all four found by signature, the bytes outside the masked fields, and each slot holding the function found).
 void installLiveHooks(const uint8_t* base) {
     constexpr uint32_t kNeeded[4] = {kUiSsSetterRva, kUiSsGetterRva, kUiSsSetterSlotRva, kUiSsGetterSlotRva};
     uint32_t missing = 0;
     if (!gameRvasFound(kNeeded, 4, &missing)) {
-        std::snprintf(g_hookWhy, sizeof(g_hookWhy), "%s, and 0x%X in build 337337 was not found by signature", gameBuildText(), missing);
+        std::snprintf(g_hookWhy, sizeof(g_hookWhy), "%s, and 0x%X in build 337574 was not found by signature", gameBuildText(), missing);
         g_hookState = kHookRefused;
         return;
     }
@@ -492,7 +492,7 @@ void installLiveHooks(const uint8_t* base) {
     for (int i = 0; i < 2; ++i) {
         uint8_t got[64] = {};
         if (!readGame(fn[i], got, len[i]) || !gamePinMatches(pinRva[i], got, want[i], len[i])) {
-            std::snprintf(g_hookWhy, sizeof(g_hookWhy), "the Supersampling %s's bytes at 0x%X are not build 337337's",
+            std::snprintf(g_hookWhy, sizeof(g_hookWhy), "the Supersampling %s's bytes at 0x%X are not build 337574's",
                           name[i], static_cast<unsigned>(fn[i] - base));
             g_hookState = kHookRefused;
             return;
@@ -626,7 +626,7 @@ void apply() {
     if (gameBuildKnown())
         Log::get().note("ui quality: panels: the panel formula's four divisions (init 0x%X and 0x%X, view "
                         "change 0x%X and 0x%X) now read ED-UP's floats at %p -- 1080 and 1920, the game's own, "
-                        "until the factor's inputs are known. Build 337337 checked: the stamp, both sites, "
+                        "until the factor's inputs are known. Build 337574 checked: the stamp, both sites, "
                         "the prologues and the constants. The original operands are put back when ED-UP "
                         "unloads.",
                         g_site[0] + kUiPanel1080Disp, g_site[0] + kUiPanel1920Disp,
@@ -635,10 +635,10 @@ void apply() {
     else
         Log::get().note("ui quality: panels: the panel formula's four divisions (init 0x%X and 0x%X, view "
                         "change 0x%X and 0x%X) now read ED-UP's floats at %p -- 1080 and 1920, the game's own, "
-                        "until the factor's inputs are known. The sites (0x%X and 0x%X in build 337337), their "
+                        "until the factor's inputs are known. The sites (0x%X and 0x%X in build 337574), their "
                         "functions and the constants were found by signature on %s; both sites match outside the "
                         "masked fields, their operands read the constants found, and the prologues and the "
-                        "constants' values are build 337337's. The original operands are put back when ED-UP "
+                        "constants' values are build 337574's. The original operands are put back when ED-UP "
                         "unloads.",
                         g_site[0] + kUiPanel1080Disp, g_site[0] + kUiPanel1920Disp,
                         g_site[1] + kUiPanel1080Disp, g_site[1] + kUiPanel1920Disp,
@@ -655,8 +655,8 @@ void apply() {
                         "put back when ED-UP unloads.",
                         kUiSsSetterSlotRva, kUiSsSetterRva, kUiSsGetterSlotRva, kUiSsGetterRva);
     else if (g_hookState == kHookInstalled)
-        Log::get().note("ui quality: panels: the game's Supersampling setter (virtual slot 0x%X, function 0x%X in build 337337) "
-                        "and its getter of the scale the last configure used (slot 0x%X, function 0x%X in build 337337), "
+        Log::get().note("ui quality: panels: the game's Supersampling setter (virtual slot 0x%X, function 0x%X in build 337574) "
+                        "and its getter of the scale the last configure used (slot 0x%X, function 0x%X in build 337574), "
                         "found by signature on %s at slot 0x%llX, function 0x%llX and slot 0x%llX, function 0x%llX, now "
                         "run through ED-UP's thunks, which forward untouched and remember the render context they were "
                         "called on; the setter's also moves the panel factor to the new value before the game's own "

@@ -1,5 +1,5 @@
 #pragma once
-// The terrain cull cover: a CodeHook at the entry of Frontier's cull-plane builder (EliteDangerous64.exe+0x44CC3A0, build 337337) that widens the vertical fov and aspect it is
+// The terrain cull cover: a CodeHook at the entry of Frontier's cull-plane builder (EliteDangerous64.exe+0x44CC680, build 337574) that widens the vertical fov and aspect it is
 // handed to the largest half-angles of the frustum EDVR hands the game. The mechanism, the offsets and the evidence are in terrain_cull_cover_core.h and docs/terrain-culling.md;
 // the rig is tools\terrain_cover_test.
 //

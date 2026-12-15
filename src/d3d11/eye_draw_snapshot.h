@@ -75,7 +75,7 @@ public:
     static constexpr uint64_t kF77HeldCandidateVs=0x069ABE1B01341B75ull;
     static constexpr uint64_t kF77OpticVs=0xD82FF0374080640Dull,kF77OpticPs=0x46F92DC71BF8DFA5ull;
     static constexpr uint64_t kWeaponUiVs=0x40A7736ED56EF38Full,kWeaponUiPs=0xDB899F4BD577F2E5ull;
-    static constexpr uint64_t kLateMenuVs=0x5DAD41AA66757CE3ull,kLateMenuPs=0x25D5F73A4616093Bull;
+    static constexpr uint64_t kLateMenuVs=0xD3C1A35B5A0136EAull,kLateMenuPs=0x25D5F73A4616093Bull;
     static constexpr uint64_t kLateMenuBaseVs=0xB232077D472397FDull,kLateMenuBasePs=0x72B92CF7CB0182D0ull;
     static bool lateMenuFamily(uint64_t vs) noexcept {return vs==kLateMenuVs || vs==kLateMenuBaseVs;}
     static bool lateMenuSceneReference(uint64_t vs) noexcept {

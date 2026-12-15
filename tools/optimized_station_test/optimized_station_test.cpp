@@ -5,6 +5,7 @@
 #include "../../src/d3d11/optimized_station_core.h"
 #include "../../src/d3d11/concourse_glass_layout.h"   // the glass pixel shader recognised by its layout (pure; the container checksum needs DxilHash.cpp)
 #include "../../src/d3d11/concourse_cull_core.h"   // the concourse cull: allow-list, gate, judge, rig verdict, pane triples (pure)
+#include "concourse_back_pair_tests.h"
 #include "../../src/d3d11/concourse_vr_bake_core.h"   // the concourse cull's VR bake: the aim, the conversions, the pitch, the face test (pure)
 #include "../../src/d3d11/avatar_hooks_core.h"
 #include "../../src/d3d11/journal_watch.h"   // journalSeatedFromFlags (a constexpr; the rig does not link the watcher)
@@ -884,17 +885,17 @@ int main(int argc, char** argv) {
         // The store hook's install decision (issue 124 pilot): the PE header readable, the store's address (the constant on build 337337, the
         // signature match on an unknown build, 0 when none was found), the prologue read there, and the pin compare (game_build.h).
         const uint8_t pin[16] = {0x40, 0x55, 0x53, 0x56, 0x57, 0x41, 0x56, 0x41, 0x57, 0x48, 0x8D, 0xAC, 0x24, 0x68, 0xFE, 0xFF};
-        check(std::memcmp(pin, se::kStorePrologue, 16) == 0, "v14.20 store hook: the pin is build 337337's sixteen bytes");
-        check(se::storeInstallDecision(true, 0x439F860u, pin, true) == se::StoreInstall::kInstall,
-              "v14.20 store hook: build 337337's store with its pin installs the detour");
+        check(std::memcmp(pin, se::kStorePrologue, 16) == 0, "v14.20 store hook: the pin is build 337574's sixteen bytes");
+        check(se::storeInstallDecision(true, 0x439FB40u, pin, true) == se::StoreInstall::kInstall,
+              "v14.20 store hook: build 337574's store with its pin installs the detour");
         check(se::storeInstallDecision(true, 0x4314D00u, pin, true) == se::StoreInstall::kInstall,
               "issue 124 store hook: an unknown build's store found by signature, its pin matching, installs the detour");
         check(se::storeInstallDecision(true, 0, pin, true) == se::StoreInstall::kNotFound,
               "issue 124 store hook: an unknown build whose store was not found by signature is refused");
-        check(se::storeInstallDecision(false, 0x439F860u, pin, true) == se::StoreInstall::kUnreadable &&
-              se::storeInstallDecision(true, 0x439F860u, nullptr, false) == se::StoreInstall::kUnreadable,
+        check(se::storeInstallDecision(false, 0x439FB40u, pin, true) == se::StoreInstall::kUnreadable &&
+              se::storeInstallDecision(true, 0x439FB40u, nullptr, false) == se::StoreInstall::kUnreadable,
               "v14.20 store hook: an unreadable PE header or prologue is refused");
-        check(se::storeInstallDecision(true, 0x439F860u, pin, false) == se::StoreInstall::kWrongPrologue,
+        check(se::storeInstallDecision(true, 0x439FB40u, pin, false) == se::StoreInstall::kWrongPrologue,
               "v14.20 store hook: a prologue that does not match the pin is refused");
     }
     {
@@ -3112,8 +3113,8 @@ int main(int argc, char** argv) {
     // ---- Built v14.34: the optimized station in the flat profile -----------------------------------------------------------------------------------------
     {
         check(edvr::flatProfileReadsKey("fix.optimized_stations"), "v14.34 flat: fix.optimized_stations is on the flat key list (unlisted, getString answers off and the station never starts)");
-        check(!edvr::flatProfileReadsKey("fix.optimized_station_x") && !edvr::flatProfileReadsKey("fix.supercruise_dust") && !edvr::flatProfileReadsKey("fix.fss_mode_latch"),
-              "v14.34 flat: only that key was added (a near name and other fixes stay off the list)");
+        check(!edvr::flatProfileReadsKey("fix.optimized_station_x") && !edvr::flatProfileReadsKey("fix.witchspace_stars") && !edvr::flatProfileReadsKey("fix.fss_mode_latch"),
+              "v14.34 flat: a near name and unrelated VR fixes stay off the list");
         check(edvr::flatPageHasRow("fix", "optimized_stations"), "v14.34 flat: the F8 flat page has the Optimized station row");
         check(edvr::flatProfileReadsKey("fix.station_window_distance") && edvr::flatPageHasRow("fix", "station_window_distance"), "flat: the Window 3D distance row is on the F8 page and its key is on the flat key list");
         const edvr::FlatPageRow* refused = edvr::flatPageFirstRefused([](const char* k) { return edvr::flatProfileReadsKey(k); });
@@ -4181,21 +4182,21 @@ int main(int argc, char** argv) {
                   "concourse pane: an entry with a count still matches only that count");
             check(cc::paneTripleIndex(fam, 2, cc::kPaneFamilyVs, cc::kPaneFamilyPs, 192) == 0 && cc::paneTripleIndex(fam, 2, cc::kPaneFamilyVs, 0x2222222222222222ull, 36) == -1,
                   "concourse pane: the family's slot is its place in the list, and a vertex shader with another pixel shader is not it");
-            check(cc::kPaneFamilyVs == 0xB38FE3C0DB06E947ull && cc::kPaneFamilyPs == 0x66B08F89E4926C01ull && cc::kBayIndexCount == 36 && cc::kPlumePs == 0xA51D9F0C69EEEBCFull &&
-                      cc::kTwinPs == 0x34A1475B2C790DFAull,
+            check(cc::kPaneFamilyVs == 0xB38FE3C0DB06E947ull && cc::kPaneFamilyPs == 0xD815573FC36B1A8Bull && cc::kBayIndexCount == 36 && cc::kPlumePs == 0xA51D9F0C69EEEBCFull &&
+                      cc::kTwinPs == 0xFBC4C231191EBE17ull,
                   "concourse pane: the family, the bay count and the withheld pixel shaders are flight 1's");
             cc::PaneTriple pe;
-            check(cc::parsePaneEntry("B38FE3C0DB06E947/66B08F89E4926C01", 33, &pe) && pe.vs == cc::kPaneFamilyVs && pe.ps == cc::kPaneFamilyPs && pe.n == 0,
+            check(cc::parsePaneEntry("B38FE3C0DB06E947/D815573FC36B1A8B", 33, &pe) && pe.vs == cc::kPaneFamilyVs && pe.ps == cc::kPaneFamilyPs && pe.n == 0,
                   "concourse pane list: VS/PS is accepted and means any index count");
-            const char* withCount = "B38FE3C0DB06E947/66B08F89E4926C01/36";
+            const char* withCount = "B38FE3C0DB06E947/D815573FC36B1A8B/36";
             check(cc::parsePaneEntry(withCount, std::strlen(withCount), &pe) && pe.n == 36, "concourse pane list: VS/PS/N still reads its count");
-            const char* trailing = "B38FE3C0DB06E947/66B08F89E4926C01/";
-            check(!cc::parsePaneEntry(trailing, std::strlen(trailing), &pe) && !cc::parsePaneEntry("B38FE3C0DB06E947/66B08F89E4926C0", 32, &pe) &&
-                      !cc::parsePaneEntry("B38FE3C0DB06E947/66B08F89E4926C01x", 34, &pe),
+            const char* trailing = "B38FE3C0DB06E947/D815573FC36B1A8B/";
+            check(!cc::parsePaneEntry(trailing, std::strlen(trailing), &pe) && !cc::parsePaneEntry("B38FE3C0DB06E947/D815573FC36B1A8", 32, &pe) &&
+                      !cc::parsePaneEntry("B38FE3C0DB06E947/D815573FC36B1A8Bx", 34, &pe),
                   "concourse pane list: a trailing slash, a short hash or a trailing letter after VS/PS is refused");
             cc::PaneTriple two[cc::kPaneListCap];
             size_t bad2 = 9;
-            const size_t n2 = cc::parsePaneList("B38FE3C0DB06E947/66B08F89E4926C01,B38FE3C0DB06E947/66B08F89E4926C01/36,B38FE3C0DB06E947/66B08F89E4926C01", two, cc::kPaneListCap, &bad2);
+            const size_t n2 = cc::parsePaneList("B38FE3C0DB06E947/D815573FC36B1A8B,B38FE3C0DB06E947/D815573FC36B1A8B/36,B38FE3C0DB06E947/D815573FC36B1A8B", two, cc::kPaneListCap, &bad2);
             check(n2 == 2 && bad2 == 0 && two[0].n == 0 && two[1].n == 36, "concourse pane list: VS/PS and VS/PS/36 are different entries, a repeat of one is dropped");
         }
 
@@ -5041,6 +5042,8 @@ int main(int argc, char** argv) {
                 }
             }
         }
+
+        concourseBackPairTests(check);
 
         // The backdrop cube's face mapping (PROTOTYPE): D3D TextureCube addressing, faces +X -X +Y -Y +Z -Z.
         {

@@ -1,5 +1,5 @@
 #pragma once
-// The vertex-buffer resync: a CodeHook at the entry of Frontier's input-assembler flush (EliteDangerous64.exe+0x523BB0, build 337337) that makes the applied
+// The vertex-buffer resync: a CodeHook at the entry of Frontier's input-assembler flush (EliteDangerous64.exe+0x523C50, build 337574) that makes the applied
 // vertex-buffer cache agree with the desired state before the flush binds it. The mechanism, the offsets and the evidence are in vertex_resync_core.h and
 // docs/scanner-body.md; the rig is tools\vertex_resync_test.
 //

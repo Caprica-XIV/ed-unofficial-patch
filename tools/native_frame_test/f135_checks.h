@@ -31,7 +31,7 @@ inline void run135(Check&& check) {
         f135::ObjSet set;
         for (int i = 0; i < 3; ++i) set.add(0x1000u, 0x4E6FD40u);
         set.add(0x2000u, 0x4E6FD40u);
-        set.add(0x1000u, 0x51CF760u);   // the same pointer under another vtable is another object
+        set.add(0x1000u, 0x51CF7B0u);   // the same pointer under another vtable is another object
         set.add(0u, 0u);                 // a null pointer with no vtable is still a key
         f135::Obj out[f135::ObjSet::kMax];
         uint32_t more = 0;
@@ -39,7 +39,7 @@ inline void run135(Check&& check) {
         char text[200];
         f135::formatObjs(text, sizeof(text), out, n, more);
         check(n == 4 && more == 0 && std::string(text).find("0x00001000/+0x4E6FD40") != std::string::npos && std::string(text).find("0x00002000/+0x4E6FD40") != std::string::npos &&
-                  std::string(text).find("0x00001000/+0x51CF760") != std::string::npos,
+                  std::string(text).find("0x00001000/+0x51CF7B0") != std::string::npos,
               "F135: the distinct (pointer, vtable RVA) pairs of the second are kept once each and printed as 0xPTR/+0xRVA");
         f135::ObjSet many;
         for (uint32_t i = 1; i <= 11; ++i) many.add(i * 0x100u, 0x10u);

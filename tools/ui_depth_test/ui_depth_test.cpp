@@ -504,14 +504,14 @@ int main(int argc, char** argv) {
         check((read(dev.Get(),ctx.Get(),g_mask[0].tex)[1]>0)==visible,"holo mask follows physical coverage");
         check(read(dev.Get(),ctx.Get(),scene.tex.Get())[1]==0,"holo coverage leaves game depth untouched");
     }
-    // The panels with Elite's Disable GUI effects on (vs 1989E6D3B405FDE0 ps EAB8A1C95A13FFBE) have NO stand-in, and none is adopted for them
+    // The panels with Elite's Disable GUI effects on (vs 85CA0AD783DA26B9 ps 4BFF67D4B566EE0C) have NO stand-in, and none is adopted for them
     // by vertex family or by slot: kHoloDepthHlsl reads TEXCOORD4, TEXCOORD7 and TEXCOORD8, and that vertex shader writes TEXCOORD0 and
     // TEXCOORD6 only (docs/ui-layer-2026-09-23.md, 2026-10-01), so any stand-in bound to it would be drawn through a mismatched signature. The
     // layer takes these panels out of the scene instead; a draw it does not take is left alone, as before.
     {
         check(depthShaderFor(ctx.Get(),kHoloGuiFxOffPs,kHoloGuiFxOffVs,2)==nullptr && depthShaderFor(ctx.Get(),kHoloGuiFxOffPs,kHoloGuiFxOffVs,1)==nullptr,
               "the Disable-GUI-effects holo pair has no depth stand-in, by vertex family or by slot (its output signature is not the stand-in's input)");
-        // ...nor the pair the game draws them with close to a planet's surface (vs 925ACEDA0153AA5B ps 738A98ED038E58B7, 2026-10-31): its vertex shader
+        // ...nor the pair the game draws them with close to a planet's surface (vs F021E50C34D03EA8 ps 738A98ED038E58B7, 2026-10-31): its vertex shader
         // writes TEXCOORD0 only, its surface sits in t1, and the layer takes it as well.
         check(depthShaderFor(ctx.Get(),kHoloNoShadowPs,kHoloNoShadowVs,1)==nullptr && depthShaderFor(ctx.Get(),kHoloNoShadowPs,kHoloNoShadowVs,2)==nullptr,
               "the planet-surface holo pair has no depth stand-in, by vertex family or by slot (its output signature is not the stand-in's input)");
