@@ -1232,6 +1232,7 @@ struct Eye {
     int hist[kHist]{};int histN=0,histAt=0;   // the passes of recent frames: the draw waits for the fewest
     char prevRole=0;
     bool pending=false,drawn=false,copied=false;
+    uint64_t drawnMs=0;   // when the hole was last drawn in this eye (GetTickCount64)
     char seq[17]{};int seqN=0;            // this frame's passes, for the log
     char lastSeq[17]{};
 };
@@ -1897,7 +1898,7 @@ void blackHoleEnd(ID3D11DeviceContext* ctx, BlackHoleDrawInstanced draw, uint64_
         if(e->last>0 && e->copied){e->pending=true;now=false;}
         detail::g_blackHoleWaiting=true;
     }
-    if(now){issue(ctx,draw,e,kPlain);++tally.atStars;if(e){e->drawn=true;holeEye=e;}
+    if(now){issue(ctx,draw,e,kPlain);++tally.atStars;if(e){e->drawn=true;e->drawnMs=GetTickCount64();holeEye=e;}
         if(e && traceOn && !trace.on && GetTickCount64()-trace.last>=5000){
             trace.last=GetTickCount64();trace.on=true;trace.target=target;trace.frame=frame;trace.n=0;trace.part=0;trace.at=0;trace.text[0]=0;
         }}
@@ -2222,11 +2223,16 @@ ID3D11ShaderResourceView* farOfSize(ID3D11DeviceContext* ctx,UINT w,UINT h,float
     slot->w=w;slot->h=h;slot->v=value;return slot->srv.Get();
 }
 struct { bool on=false; ID3D11ShaderResourceView* game[8]{}; uint64_t noted[8]{}; int notedN=0; } farDepthSwap;
+constexpr uint64_t kHoleRecentMs=250;   // a hole drawn longer ago than this no longer counts
 void farDepthBegin(ID3D11DeviceContext* ctx,uint64_t frame){
     // Once a hole was drawn, whatever the frame counter says: it does not follow
     // the eyes' passes, and these passes come before the hole in their eye's frame.
+    // But only while the hole is still being drawn: `drawn` is cleared at the next
+    // starfield, and where no starfield is drawn (on foot inside a carrier) it would
+    // stay set, and the jets would read far depth through the walls.
     (void)frame;
     if(!farDepthN || farDepthSwap.on || !holeEye || !holeEye->drawn)return;
+    if(GetTickCount64()-holeEye->drawnMs>kHoleRecentMs)return;
     const uint64_t vs=bindingShaderHash(BindSlot::Vs),ps=bindingShaderHash(BindSlot::Ps);
     bool listed=false;for(int k=0;k<farDepthN;++k)listed=listed||farDepthDraws[k]==vs||farDepthDraws[k]==ps;
     if(!listed)return;
@@ -2419,7 +2425,7 @@ void blackHoleAfterDraw(ID3D11DeviceContext* ctx, BlackHoleDrawInstanced draw, u
     // drawing at it at the latest means a frame that loses passes never goes without; a later
     // pass (the arcs) gets the re-cover.
     if(e->pending && (e->seen>=e->last || role=='R')){
-        issue(ctx,draw,e,kAfterStar);e->pending=false;e->drawn=true;holeEye=e;++tally.afterStar;
+        issue(ctx,draw,e,kAfterStar);e->pending=false;e->drawn=true;e->drawnMs=GetTickCount64();holeEye=e;++tally.afterStar;
         if(traceOn && !trace.on && GetTickCount64()-trace.last>=5000){
             trace.last=GetTickCount64();trace.on=true;trace.target=target;trace.frame=frame;trace.n=0;trace.part=0;trace.at=0;trace.text[0]=0;
         }
