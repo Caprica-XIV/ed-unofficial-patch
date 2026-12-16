@@ -84,7 +84,7 @@ const HookSpec kSpec[kHkCount] = {
 // ---- state shared between the threads --------------------------------------------------------------------------------------
 alignas(8) std::atomic<uintptr_t> g_gate[kHkCount];     // a callback relay's gate: open = the callback runs, closed = straight on
 std::atomic<uintptr_t> g_forward[kHkCount];             // a callback relay's trampoline
-// The FindJoint hook's capture. 0x19EC760 attaches EVERY humanoid's avatars (F6: site 1 alone is whichever humanoid ran last, usually an NPC). Only the
+// The FindJoint hook's capture. 0x19ED060 attaches EVERY humanoid's avatars (F6: site 1 alone is whichever humanoid ran last, usually an NPC). Only the
 // local player has a first-person avatar, so a pair is latched as THE local avatar when one thread makes a site-1 attach and then a site-2 attach at the same
 // stack location (one invocation does both, from one frame, with no other site-1 attach on that thread between). Everything that wants "the local
 // third-person skeleton" reads the latch and never a raw capture.
@@ -273,7 +273,7 @@ __declspec(noinline) bool checkIdentity(uintptr_t base, const char** why) noexce
         std::memcpy(&timestamp, reinterpret_cast<const void*>(base + peOff + 8), 4);
         std::memcpy(&imageSize, reinterpret_cast<const void*>(base + peOff + 0x50), 4);
         if (timestamp != avh::kExpectedTimestamp || imageSize != avh::kExpectedImageSize) {
-            *why = "the PE timestamp or image size is not build 337337's";
+            *why = "the PE timestamp or image size is not build 337574's";
             return false;
         }
         return true;
@@ -928,7 +928,7 @@ __declspec(noinline) bool sehReadCensus(const uint8_t* amc, avh::AmcCensus* c) n
     }
 }
 bool plausiblePointer(uint64_t p) noexcept { return p >= 0x10000u && p < 0x00007FFF00000000ull; }
-// rcx = *(AMC+0x208); rdx = *rcx; call [rdx+0x20] returns a matrix pointer whose origin is at +0x30 (FUN 0x3E62180 at 0x3E622E2..0x3E622EF, same call).
+// rcx = *(AMC+0x208); rdx = *rcx; call [rdx+0x20] returns a matrix pointer whose origin is at +0x30 (FUN 0x3E62480 at 0x3E625E2..0x3E625EF, same call).
 // 1 = read, 0 = not available (a pointer along the chain is null or implausible: nothing was called), -1 = a fault.
 __declspec(noinline) int sehAmcOrigin(const uint8_t* amc, float* out3) noexcept {
     __try {
@@ -1112,9 +1112,9 @@ void fpBodyStep(void* amcPtr) noexcept {
 }
 
 // ---- F19 (TEMPORARY): the body's clip modifiers (fix.native_on_foot_body_unclip) and their 5 s probe ----------------------------------
-// The item-apply function (EliteDangerous64.exe+0x3E65FE0) gives eligible parts of a mode-3 avatar a "pVertexClipAmount" modifier at part+0x610:
+// The item-apply function (EliteDangerous64.exe+0x3E662E0) gives eligible parts of a mode-3 avatar a "pVertexClipAmount" modifier at part+0x610:
 // +8 the float amount, +0xC the enable byte, +0xD the dirty byte. The enable byte is [AMC+0x329] bit 3 for EVASuit_Torso, _Arms, _Hands and
-// Shoulder_Left/_Right and Gear_LowerArms/LowerArmL/LowerArmR (the bit-3 switch case, 0x3E65FE0+0x3B1), and 1 for EVASuit_Legs,
+// Shoulder_Left/_Right and Gear_LowerArms/LowerArmL/LowerArmR (the bit-3 switch case, 0x3E662E0+0x3B1), and 1 for EVASuit_Legs,
 // EVASuit_Feet and FirstPersonSkeleton (the default case).
 // The body shader discards a pixel whose clip value exceeds cb2[5].w, so an enable of 0 keeps those pixels. The unclip writes enable 0 and dirty 1
 // after the fade returns, on the same thread, for the local third-person AMC only (isLocalAmc, as headHideStep identifies it). Nothing is restored.
@@ -1608,11 +1608,11 @@ bool jointModelAt(uint64_t iface, const SkSlots& sl, uint32_t idx, float out[3])
 
 // ---- F49 (TEMPORARY): the pose freeze's census side ----------------------------------------------------------------------------
 // Census thread only (neckCensusStep holds g_busyNeck). Once per evaluator X (from the local third-person skeleton interface: RR *(iface+0x2B8),
-// AO *(iface+0x120), the readers' own choice, notes 0x44893C0 / 0x1009AF0): P = [X+8], its joint count, rest locals and parents; FindJoint
+// AO *(iface+0x120), the readers' own choice, notes 0x44896A0 / 0x1009D90): P = [X+8], its joint count, rest locals and parents; FindJoint
 // ("def_l_foot_joint"); the frozen set (nofoot::pfzFrozenSet); the plan published under pfz::g_planSeq; the rest chain checked against the game's
-// own 0x1009EB0 (a leaf: it reads P's locals and parents and writes 64 bytes to its second argument). Every 5 s: GetModelMatrix(34) for the frame
+// own 0x100A150 (a leaf: it reads P's locals and parents and writes 64 bytes to its second argument). Every 5 s: GetModelMatrix(34) for the frame
 // thread's cross-check against the hook's span. Reads and the game's own read-only calls only: nothing here writes game memory.
-constexpr uintptr_t kPfzRestModelRva = 0x1009EB0;
+constexpr uintptr_t kPfzRestModelRva = 0x100A150;
 const uint8_t kPfzRestModelPrologue[11] = {0x48, 0x83, 0xEC, 0x48, 0x48, 0x8B, 0x41, 0x48, 0x4D, 0x8B, 0xC8};
 constexpr uint32_t kPfzNeck = 34, kPfzHead = 44, kPfzClavL = 35, kPfzClavR = 36;
 using PfzRestModelFn = void(__fastcall*)(void* pose, float* out, uint64_t idx);
@@ -1706,7 +1706,7 @@ void pfzBuildPlan(uint64_t iface, uint64_t x, const SkSlots& sl) noexcept {
         const uintptr_t fn = g_skelTargets.base ? g_skelTargets.base + kPfzRestModelRva : 0;
         uint8_t bytes[sizeof(kPfzRestModelPrologue)] = {};
         if (!fn || !sehReadBytesAt(fn, bytes, sizeof(bytes)) || std::memcmp(bytes, kPfzRestModelPrologue, sizeof(bytes)) != 0) {
-            Log::get().note("native on foot pose freeze: rest chain cross-check: not available (0x1009EB0's entry bytes are not build 337337's)");
+            Log::get().note("native on foot pose freeze: rest chain cross-check: not available (0x100A150's entry bytes are not build 337574's)");
         } else {
             const uint32_t ids[2] = {kPfzNeck, kPfzHead};
             for (uint32_t id : ids) {
@@ -1720,7 +1720,7 @@ void pfzBuildPlan(uint64_t iface, uint64_t x, const SkSlots& sl) noexcept {
                 }
                 double maxElem = 0.0, posMm = 0.0;
                 pfzMatrixDiff(game, ours, &maxElem, &posMm);
-                Log::get().note("native on foot pose freeze: rest chain cross-check joint %u: 0x1009EB0 pos (%.4f,%.4f,%.4f), ours (%.4f,%.4f,%.4f); "
+                Log::get().note("native on foot pose freeze: rest chain cross-check joint %u: 0x100A150 pos (%.4f,%.4f,%.4f), ours (%.4f,%.4f,%.4f); "
                                 "max element difference %.6f, position %.3f mm (%s)", id, static_cast<double>(game[12]), static_cast<double>(game[13]),
                                 static_cast<double>(game[14]), static_cast<double>(ours[12]), static_cast<double>(ours[13]), static_cast<double>(ours[14]),
                                 maxElem, posMm, maxElem < 1e-3 ? "agree" : "DIFFER");
@@ -2429,7 +2429,7 @@ void neckCensusStep() noexcept {
                         for (size_t k = 0; k < 4; ++k) allRead = jointModelAt(iface, sl, ids[k], &s.ext3P[3 * k]) && allRead;
                         if (allRead) s.shState |= 4u;
                     }
-                    // F48: the 3P povCamera joint (the attach joint 0x19EC760 sets), the body anchor's 3P side.
+                    // F48: the 3P povCamera joint (the attach joint 0x19ED060 sets), the body anchor's 3P side.
                     if (g_shProbe3P.pov != 0xFFFFu && jointModelAt(iface, sl, g_shProbe3P.pov, s.pov3P)) {
                         s.shState |= 0x10u;
                         s.povIndex = g_shProbe3P.pov;
@@ -2649,12 +2649,12 @@ bool resolveAndVerify(int id, uintptr_t* target, char* why, size_t whyCap) {
             else std::snprintf(found, sizeof(found), "unreadable");
             nofoot::f212::hexBytes(want, sizeof(want), nofoot::f212::kLeaf, nofoot::f212::kLeafBytes);
             std::snprintf(why, whyCap,
-                          "the game build differs (the %zu bytes at EliteDangerous64.exe+0x%llX are not build 337337's %s: found %s, expected %s); nothing was patched",
+                          "the game build differs (the %zu bytes at EliteDangerous64.exe+0x%llX are not build 337574's %s: found %s, expected %s); nothing was patched",
                           spec.prologueBytes, static_cast<unsigned long long>(spec.rva), spec.what, found, want);
             return false;
         }
         std::snprintf(why, whyCap,
-                      "the game build differs (the %zu bytes at EliteDangerous64.exe+0x%llX are not build 337337's %s prologue); nothing was patched",
+                      "the game build differs (the %zu bytes at EliteDangerous64.exe+0x%llX are not build 337574's %s prologue); nothing was patched",
                       spec.prologueBytes, static_cast<unsigned long long>(spec.rva), spec.what);
         return false;
     }
@@ -2748,7 +2748,7 @@ const char* armedRole(int id) {
 }
 const char* downConsequence(int id) {
     if (isShopHook(id) && g_identity == 2)
-        return "none of the five shop screen hooks (F209) is placed (they need build 337337): the shop screens' own open flag is not read, and F107 holds a showroom camera "
+        return "none of the five shop screen hooks (F209) is placed (they need build 337574): the shop screens' own open flag is not read, and F107 holds a showroom camera "
                "away by its distance test alone.";
     switch (id) {
         case kHkFade: return "head hiding and the census do not run.";
@@ -2783,7 +2783,7 @@ void tryHook(int id, const avh::Sink& sink, bool quiet = false) {
             g_findSite[1].store(base + avh::kFindSite2Rva, std::memory_order_relaxed);
             g_findPov.store(base + avh::kPovNameRva, std::memory_order_release);
         }
-        say(sink, "%s %s hook armed: EliteDangerous64.exe+0x%llX (%s, build 337337) at 0x%llX, stolen=%zu bytes, prologue %zu/%zu bytes verified, "
+        say(sink, "%s %s hook armed: EliteDangerous64.exe+0x%llX (%s, build 337574) at 0x%llX, stolen=%zu bytes, prologue %zu/%zu bytes verified, "
                   "relay at 0x%llX; %s",
             avh::prefix(), spec.label, static_cast<unsigned long long>(spec.rva), spec.what, static_cast<unsigned long long>(entry.target),
             entry.stolen, spec.prologueBytes, spec.prologueBytes, static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(entry.relay)),
@@ -3137,7 +3137,7 @@ void skeletonArm(FrameState& fs, const avh::Sink& sink) {
     }
     g_skelTargets = t;
     g_skelArmed.store(true, std::memory_order_release);
-    say(sink, "%s skeleton reads armed (build 337337): the census reads the LOCAL avatar's skeletons (the FindJoint capture's latched pair) through the skeleton "
+    say(sink, "%s skeleton reads armed (build 337574): the census reads the LOCAL avatar's skeletons (the FindJoint capture's latched pair) through the skeleton "
               "interface's slots, after checking the vtable (RR +0x%llX or AO +0x%llX) and the slots +0x18 +0x30 +0x48 +0x58 before every call; nothing is "
               "written to a skeleton",
         avh::prefix(), static_cast<unsigned long long>(avh::kRrVtableRva), static_cast<unsigned long long>(avh::kAoVtableRva));

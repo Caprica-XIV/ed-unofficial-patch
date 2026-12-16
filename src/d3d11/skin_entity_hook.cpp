@@ -20,7 +20,7 @@ namespace {
 
 using namespace skinjoin;
 
-constexpr uintptr_t kSkinJobsRva = 0x4D042C0;
+constexpr uintptr_t kSkinJobsRva = 0x4D044A0;
 constexpr size_t kPrologueBytes = 28;
 // `mov rax,rsp; push rbp; push rbx; push r13; lea rbp,[rax-5Fh]; sub rsp,0C0h; mov r13,[rcx+0A8h]; mov rbx,rcx`, read from the build-337337
 // executable with the PE headers. No rip-relative byte; the boundaries are 3, 4, 5, 7, 11, 18, 25, 28,
@@ -269,7 +269,7 @@ SkinHookState skinEntityHookArm(char* whyOut, size_t cap) {
             if (!identityRead)
                 std::snprintf(b, sizeof(b), "the game build differs (the PE header is unreadable); EliteDangerous64.exe+0x%llX was not touched", static_cast<unsigned long long>(kSkinJobsRva));
             else
-                std::snprintf(b, sizeof(b), "%s, and the skinning job assembly (0x4D042C0 in build 337337) was not found by signature; nothing was touched", gameBuildText());
+                std::snprintf(b, sizeof(b), "%s, and the skinning job assembly (0x4D044A0 in build 337574) was not found by signature; nothing was touched", gameBuildText());
             return stood(b);
         }
         target = base + at;
@@ -277,9 +277,9 @@ SkinHookState skinEntityHookArm(char* whyOut, size_t cap) {
     if (!checkBytes(target, kPrologue, kPrologueBytes)) {
         char b[320];
         if (gameBuildKnown())
-            std::snprintf(b, sizeof(b), "the game build differs (the %zu bytes at EliteDangerous64.exe+0x%llX are not build 337337's job-assembly prologue)", kPrologueBytes, static_cast<unsigned long long>(kSkinJobsRva));
+            std::snprintf(b, sizeof(b), "the game build differs (the %zu bytes at EliteDangerous64.exe+0x%llX are not build 337574's job-assembly prologue)", kPrologueBytes, static_cast<unsigned long long>(kSkinJobsRva));
         else
-            std::snprintf(b, sizeof(b), "%s: the skinning job assembly was found by signature at 0x%llX, but its %zu bytes are not build 337337's job-assembly prologue outside the masked fields", gameBuildText(), static_cast<unsigned long long>(at), kPrologueBytes);
+            std::snprintf(b, sizeof(b), "%s: the skinning job assembly was found by signature at 0x%llX, but its %zu bytes are not build 337574's job-assembly prologue outside the masked fields", gameBuildText(), static_cast<unsigned long long>(at), kPrologueBytes);
         return stood(b);
     }
     s->target = target;
@@ -297,13 +297,13 @@ SkinHookState skinEntityHookArm(char* whyOut, size_t cap) {
     char b[480];
     if (gameBuildKnown())
         std::snprintf(b, sizeof(b),
-                      "skin join: hook armed: EliteDangerous64.exe+0x%llX (the skinning job assembly, build 337337) at 0x%llX, stolen=%zu bytes, prologue %zu/%zu bytes verified, relay at 0x%llX; "
+                      "skin join: hook armed: EliteDangerous64.exe+0x%llX (the skinning job assembly, build 337574) at 0x%llX, stolen=%zu bytes, prologue %zu/%zu bytes verified, relay at 0x%llX; "
                       "READ ONLY: the original runs first, then the entry list is read under SEH, nothing is written in game memory",
                       static_cast<unsigned long long>(kSkinJobsRva), static_cast<unsigned long long>(target), s->hook.stolenBytes(), kPrologueBytes, kPrologueBytes,
                       static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(s->relay)));
     else
         std::snprintf(b, sizeof(b),
-                      "skin join: hook armed: the skinning job assembly (0x4D042C0 in build 337337) was found by signature on %s at 0x%llX, stolen=%zu bytes, prologue %zu/%zu bytes verified, relay at 0x%llX; "
+                      "skin join: hook armed: the skinning job assembly (0x4D044A0 in build 337574) was found by signature on %s at 0x%llX, stolen=%zu bytes, prologue %zu/%zu bytes verified, relay at 0x%llX; "
                       "READ ONLY: the original runs first, then the entry list is read under SEH, nothing is written in game memory",
                       gameBuildText(), static_cast<unsigned long long>(at), s->hook.stolenBytes(), kPrologueBytes, kPrologueBytes,
                       static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(s->relay)));
@@ -391,7 +391,7 @@ bool skinEntityHookNextEvent(char* line, size_t cap) {
 bool g_rigResolves = true;
 bool gameBuildIdentity(uint32_t* stamp, uint32_t* size) noexcept { if (stamp) *stamp = 0; if (size) *size = 0; return true; }
 bool gameBuildKnown() noexcept { return g_rigResolves; }
-const char* gameBuildText() noexcept { return g_rigResolves ? "build 337337" : "unknown build (rig)"; }
+const char* gameBuildText() noexcept { return g_rigResolves ? "build 337574" : "unknown build (rig)"; }
 uintptr_t gameRva(uint32_t knownRva) noexcept { return g_rigResolves ? knownRva : 0; }
 bool gamePinMatches(uint32_t, const uint8_t* got, const uint8_t* pin, size_t n) noexcept { return std::memcmp(got, pin, n) == 0; }
 namespace {

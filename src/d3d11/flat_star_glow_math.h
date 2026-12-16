@@ -56,9 +56,9 @@ constexpr uint64_t kFlatStarQuadAVs = 0x0A190932D6A6975Bull, kFlatStarQuadAPs = 
 constexpr uint64_t kFlatStarQuadBVs = 0x1F148B1E2B0E3584ull, kFlatStarQuadBPs = 0x97DBC87FCAA429C4ull;
 constexpr uint64_t kFlatStarRingVs = 0x3424B5F5874AD629ull, kFlatStarRingPs = 0xBD801F2FB02522EBull;  // also the drives' smoke ribbon
 constexpr uint64_t kFlatStarArcsVs = 0x1F3AD1584D7FA3C8ull, kFlatStarArcsPs = 0xBA65C50BBA1ECCBBull;
-constexpr uint64_t kFlatStarJetSourceVs = 0xB7413239ADAFF32Aull, kFlatStarJetSourcePs = 0x66F17D60A9A835ADull;  // into a depth-less target of its own
+constexpr uint64_t kFlatStarJetSourceVs = 0x053081A03F068DD9ull, kFlatStarJetSourcePs = 0xD228425FB6DD4EF3ull;  // into a depth-less target of its own
 constexpr uint64_t kFlatStarJetAddVs = 0xCFA91824129ECBBCull, kFlatStarJetAddPs = 0xDE3602618E7E7F7Eull;       // the bloom blur pair, here adding into H
-constexpr uint64_t kFlatStarFlareVs = 0xF7AF326DCBE36AE9ull, kFlatStarFlarePs = 0x952BBB182CE12A51ull;
+constexpr uint64_t kFlatStarFlareVs = 0x063437213420E7C2ull, kFlatStarFlarePs = 0x952BBB182CE12A51ull;
 
 // The nine passes the window counts, in the order the line prints them. kJetSource has no slot of its own: it is the evidence a jet exists
 // (it sets a flag), not a pass that is replayed.

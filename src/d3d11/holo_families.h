@@ -32,9 +32,9 @@ namespace edvr {
 // glow. Unlike kHoloPanel these carry no per-family coverage shader at
 // all -- eye dump eye_135907, frame 17847: the radar star icon over sky
 // carried the sky's motion at 0% AA depth coverage.
-constexpr uint64_t kHoloIconCore     = 0xF8D8A92E96419901ull;
+constexpr uint64_t kHoloIconCore     = 0x855D6B4132A573C7ull;
 constexpr uint64_t kHoloCoronaFamily = 0x1F148B1E2B0E3584ull;
-constexpr uint64_t kHoloIconStalkA   = 0xDF3503CD07F9B10Cull;
+constexpr uint64_t kHoloIconStalkA   = 0x2A6B42C61152A2B2ull;
 constexpr uint64_t kHoloIconStalkB   = 0x5453D19B6D362364ull;
 // The target hologram's sphere (two premultiplied quads, ps F98A4172A82672DD
 // and E6E29EE4A860F7BE) and the radar's five contact-marker families --
@@ -43,8 +43,8 @@ constexpr uint64_t kHoloIconStalkB   = 0x5453D19B6D362364ull;
 // bars (pool\draws_155832.bin, frame 8548, right after the two stalks in each
 // eye's cockpit section) read 0% contribution.
 constexpr uint64_t kHoloTargetSphere = 0x8F0406C30FE7F2DCull;
-constexpr uint64_t kHoloContactA     = 0xA2C2D5510BF1926Dull;
-constexpr uint64_t kHoloContactB     = 0x9B34C331902DC1EDull;
+constexpr uint64_t kHoloContactA     = 0xBF08C0104A38A843ull;
+constexpr uint64_t kHoloContactB     = 0x8D82BA2B60F10B95ull;
 constexpr uint64_t kHoloContactC     = 0x9611A454527F7FEBull;
 constexpr uint64_t kHoloContactD     = 0xB932058F26B76691ull;
 constexpr uint64_t kHoloContactE     = 0x65A104DD004F56B8ull;

@@ -1,7 +1,7 @@
 #pragma once
 // Native on-foot VR, flight F0 (docs\design-native-onfoot-vr-2026-10-13.md; the decisions are native_on_foot_core.h).
 //
-// THE HOOK (VR profile only). A CodeHook on the game's render-mode setter (EliteDangerous64.exe+0x28BA540, build 337337), installed
+// THE HOOK (VR profile only). A CodeHook on the game's render-mode setter (EliteDangerous64.exe+0x28BAFA0, build 337574), installed
 // by the first frame boundary of the VR profile (F190: a session that starts flat waits, and installs on the first VR frame after a live
 // switch, taking the game's mode from Settings.xml because the setter call for the switch has already passed). It is installed whether or
 // not fix.native_on_foot is on, so every natural mode request is logged. An
@@ -20,7 +20,7 @@
 // never substitutes under gate, so the flag is not set by it.
 //
 // THE METHOD (F2, TEMPORARY A/B). fix.native_on_foot_method, swap or gate, default gate, live. swap: the setter substitutes (F0). gate: no
-// substitution; while the key is on and a game session is live EDVR holds the byte at EliteDangerous64.exe+0x5F4AE26 at 0, so the game's own
+// substitution; while the key is on and a game session is live EDVR holds the byte at EliteDangerous64.exe+0x5F4AE32 at 0, so the game's own
 // requester asks for HMD. Goes away when the arc picks one.
 //
 // THE BODY (F2). While the flag is set, nativeOnFootHooksBody(...) runs the avatar hooks' fade and head-part code (native_on_foot_hooks.h) for the local avatar, once a

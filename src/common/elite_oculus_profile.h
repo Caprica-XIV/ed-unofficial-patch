@@ -39,13 +39,13 @@ struct OculusProfileMatch {
 
 namespace elite_oculus_profile_detail {
 
-constexpr char kProfileId[] = "elite-odyssey-acfbf3b2-libovr-r1";
+constexpr char kProfileId[] = "elite-odyssey-ab682e9a-libovr-r1";
 constexpr char kGameSha256[] =
-    "acfbf3b2e497bb93390756dbb8c8e763982a22b14e790574a0f249bb1cbb18fd";
+    "ab682e9ac14c595729e260b7ee952b396672b0865a4a841f6782c51ed26d229e";
 constexpr std::uint64_t kPreferredImageBase = 0x140000000ull;
 constexpr std::uint32_t kLoadLibraryIatRva = 0x4E642E0u;
-constexpr std::uint32_t kLoaderCallRva = 0x4E8776u;
-constexpr std::uint32_t kLoaderReturnRva = 0x4E877Cu;
+constexpr std::uint32_t kLoaderCallRva = 0x4E8816u;
+constexpr std::uint32_t kLoaderReturnRva = 0x4E881Cu;
 
 struct Section {
   std::uint32_t rva;
@@ -190,7 +190,7 @@ inline bool image_view(const void* image, std::size_t span, View* out,
   if (!v.sectionCount || v.sectionCount > 96 || v.optionalSize < 112 ||
       !span_range(v, v.optional, v.optionalSize) ||
       u16(v, v.optional) != 0x20Bu || u16(v, nt + 4) != 0x8664u ||
-      u32(v, nt + 8) != 0x6B18149Du) return false;
+      u32(v, nt + 8) != 0x6B1F1CCFu) return false;
   v.directoryCount = u32(v, v.optional + 108);
   if (v.directoryCount > (v.optionalSize - 112u) / 8u) return false;
   v.imageSize = u32(v, v.optional + 56);
@@ -230,7 +230,7 @@ inline bool image_view(const void* image, std::size_t span, View* out,
   // below with ASLR-safe relative-call and fixed instruction signatures.
   Section text{};
   if (!section(v, 0, &text) || text.rva != 0x1000u ||
-      text.span < 0x4E62A00u || !(text.characteristics & 0x20000000u))
+      text.span < 0x4E62C00u || !(text.characteristics & 0x20000000u))
     return false;
   *out = v;
   return true;
@@ -398,17 +398,17 @@ inline bool eliteOculusProfileValidateMapped(const void* exeBase,
 
   out->failureStage = static_cast<std::uint32_t>(
       OculusProfileFailureStage::Fingerprints);
-  if (!fingerprint(v, 0x8D8360, 0xF3, 0x91E2F2DF149D1117ull) ||
-      !fingerprint(v, 0x4E6160, 0x2C7, 0xDA0816CA7FE90B90ull) ||
-      !fingerprint(v, 0x4E5CF0, 0x23C, 0xAEDFF0F0C66A22E9ull) ||
-      !fingerprint(v, 0x4E5F30, 0x230, 0x82E4C8D5F6E6A87Aull) ||
-      !fingerprint(v, 0x4E9BF0, 0x155, 0x02D2BCBA5556B61Full) ||
-      !fingerprint(v, 0x4E8790, 0x984, 0x6E19FB1836E9272Eull) ||
-      !fingerprint(v, 0x4E8400, 0x390, 0xD5BA33B698DDFA98ull) ||
-      !fingerprint(v, 0x4E2520, 0xC7, 0xAA60542763089E73ull) ||
-      !fingerprint(v, 0x4E98F0, 0x3A, 0x55EC3D8C300060E8ull) ||
-      !fingerprint(v, 0x4E7360, 0x65, 0xDAB65074C932818Full) ||
-      !fingerprint(v, 0x4E9D70, 0x20, 0x487C472D6A228AAAull)) return false;
+  if (!fingerprint(v, 0x8D8460, 0xF3, 0x04B53B02306A8E0Cull) ||
+      !fingerprint(v, 0x4E6200, 0x2C7, 0x4A644ECA6A9C2ED1ull) ||
+      !fingerprint(v, 0x4E5D90, 0x23C, 0x7E6536E7A157DCBCull) ||
+      !fingerprint(v, 0x4E5FD0, 0x230, 0xA0AC49075CF3E4ADull) ||
+      !fingerprint(v, 0x4E9C90, 0x155, 0x8432540FDA3F5208ull) ||
+      !fingerprint(v, 0x4E8830, 0x984, 0xDE0FF1AAF04ABA08ull) ||
+      !fingerprint(v, 0x4E84A0, 0x390, 0x3DCD1D2762343D11ull) ||
+      !fingerprint(v, 0x4E25C0, 0xC7, 0xCED68ED3231AEDFFull) ||
+      !fingerprint(v, 0x4E9990, 0x3A, 0x567092CE78E77768ull) ||
+      !fingerprint(v, 0x4E7400, 0x65, 0x9CA580FE8F0A0DB5ull) ||
+      !fingerprint(v, 0x4E9E10, 0x20, 0x9642FE95D4137725ull)) return false;
 
   static constexpr std::uint8_t selectorKinds[] = {
       0xC7, 0x44, 0x24, 0x28, 1, 0, 0, 0,
@@ -431,23 +431,23 @@ inline bool eliteOculusProfileValidateMapped(const void* exeBase,
   };
   out->failureStage = static_cast<std::uint32_t>(
       OculusProfileFailureStage::CallChain);
-  if (!bytes(v, 0x8D83CB, selectorKinds, sizeof(selectorKinds)) ||
-      !bytes(v, 0x8D83D8, selectorKind2, sizeof(selectorKind2)) ||
-      !bytes(v, 0x8D83E0, selectorKind3, sizeof(selectorKind3)) ||
-      !bytes(v, 0x8D83E8, exitsOnSuccess, sizeof(exitsOnSuccess)) ||
-      !bytes(v, 0x8D83FC, advances, sizeof(advances)) ||
-      !bytes(v, 0x4E6410, virtualInit, sizeof(virtualInit)) ||
-      !bytes(v, 0x4E5D3C, initFailure, sizeof(initFailure)) ||
-      !bytes(v, 0x4E5D71, falseReturn, sizeof(falseReturn)) ||
-      !bytes(v, 0x4E87CE, nullModule, sizeof(nullModule)) ||
-      !direct_call(v, 0x8D83F7, 0x4E6160) ||
-      !direct_call(v, 0x4E5D26, 0x4E9BF0) ||
-      !direct_call(v, 0x4E9CCF, 0x4E8790) ||
-      !direct_call(v, 0x4E87C2, 0x4E8400) ||
-      !direct_call(v, 0x4E73B3, 0x4E9D70) ||
-      !relocated_pointer(v, 0x4ED58F0, 0x4E5CF0) ||
-      !relocated_pointer(v, 0x4ED58F8, 0x4E7360) ||
-      !relocated_pointer(v, 0x4ED5AB8, 0x4E5F30) ||
+  if (!bytes(v, 0x8D84CB, selectorKinds, sizeof(selectorKinds)) ||
+      !bytes(v, 0x8D84D8, selectorKind2, sizeof(selectorKind2)) ||
+      !bytes(v, 0x8D84E0, selectorKind3, sizeof(selectorKind3)) ||
+      !bytes(v, 0x8D84E8, exitsOnSuccess, sizeof(exitsOnSuccess)) ||
+      !bytes(v, 0x8D84FC, advances, sizeof(advances)) ||
+      !bytes(v, 0x4E64B0, virtualInit, sizeof(virtualInit)) ||
+      !bytes(v, 0x4E5DDC, initFailure, sizeof(initFailure)) ||
+      !bytes(v, 0x4E5E11, falseReturn, sizeof(falseReturn)) ||
+      !bytes(v, 0x4E886E, nullModule, sizeof(nullModule)) ||
+      !direct_call(v, 0x8D84F7, 0x4E6200) ||
+      !direct_call(v, 0x4E5DC6, 0x4E9C90) ||
+      !direct_call(v, 0x4E9D6F, 0x4E8830) ||
+      !direct_call(v, 0x4E8862, 0x4E84A0) ||
+      !direct_call(v, 0x4E7453, 0x4E9E10) ||
+      !relocated_pointer(v, 0x4ED58F0, 0x4E5D90) ||
+      !relocated_pointer(v, 0x4ED58F8, 0x4E7400) ||
+      !relocated_pointer(v, 0x4ED5AB8, 0x4E5FD0) ||
       !loader_call(v, kLoaderCallRva, kLoadLibraryIatRva)) return false;
   static constexpr std::uint8_t continuation[] = {
       0x48, 0x8B, 0xCB, 0x48, 0x8B, 0xF0,

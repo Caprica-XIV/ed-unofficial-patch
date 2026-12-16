@@ -7,7 +7,7 @@
 //   2. The target information panel and the SYSTEMS panel sit about a metre deeper than that layer (measured from an eye dump: arc 0.158 m, info panel 1.176 m, in the
 //      flight of 2026-10-30 the near layer 0.41 to 0.47 m and the panels 1.29 and 1.41 m, after the camera move).
 // WHICH DRAWS. Two rounds of evidence. (1) An offline emulation of the dump (2026-10-30): the arc, weapon-name, ammo and INFO-strip layer and the upper message panels are drawn
-// by two instanced hologram families from records 0.41 to 0.47 m out and about 1.39 m out: vs 1989E6D3B405FDE0 (ps EAB8A1C95A13FFBE) and vs 0465548F9DE478A3 (ps 59A23EE4E4F29063).
+// by two instanced hologram families from records 0.41 to 0.47 m out and about 1.39 m out: vs 85CA0AD783DA26B9 (ps 4BFF67D4B566EE0C) and vs 0465548F9DE478A3 (ps 59A23EE4E4F29063).
 // The targeting sprite (vs 1A6EE8FA9FE4F7B6, ps 63ABD86359B57D01) is NOT a panel: its three draws are the reticle's three layers at clip w of about 500 m. (2) The flight of
 // 2026-10-30 16:13 (Steam, dc842603): the upper panels moved with the gap key, the target information panel and the SYSTEMS panel below the centre (w 1.3 to 1.4 m, ndc y about
 // -0.25) did not, because the two families do not draw them. They are drawn by other families of the same HDR-target run, between the 2CECEC30
@@ -16,7 +16,7 @@
 // constants) and that a pass-through geometry shader can carry. Scorpion only: see Part 1.
 //
 // EXCLUDED, with the reason (from the fxc disassembly and the eye dump 145941154001):
-//   vs 2943865EDBA6E60D (ps D3DFF7ED9AD76FB3) and vs B83C108DD3EECC4B (ps EEAAC839A9F09448), the 5334-index shells: dp4 against cb0[4..7] of the mesh position, and cb0[7] in
+//   vs 2943865EDBA6E60D (ps D3DFF7ED9AD76FB3) and vs B83C108DD3EECC4B (ps 8E88218C7D01FB3A), the 5334-index shells: dp4 against cb0[4..7] of the mesh position, and cb0[7] in
 //     both Scorpion dumps (145941154001, 142608727001) read {unit xyz, +2.99e9 / +3.70e8 / +3.1e9}: they are bodies in the sky at gigametres. Their w is a view depth in metres, 3e8 to 3e9 of them,
 //     and no vertex of a shell can lie in a 1 to 4 m window, so a pass would only cost twelve 5334-index draws an eye.
 //   vs 65A104DD004F56B8 (ps 912477AEF6958379), the instanced glare sprite: its position is built in NDC (`mov r4.zw, l(0,0,0,1.0)`: z 0 and w a constant 1.0) and masked to
@@ -69,7 +69,7 @@
 // the same draw's vertex constants are the camera's RIGHT, UP and FORWARD unit vectors in world axes (they match the projection rows), so the shader adds the eye-space displacement of the
 // move (right * dX + up * dY + forward * dZ) to the interpolant. The module binds the draw's own VS constant buffer at slot 1 to GS slot 1 for that signature (srv_turret_hud_binding.h).
 //
-// THE HOLO PANELS WITH "DISABLE GUI EFFECTS" OFF are vs 9A80F437CC6C9D3C with ps A2965EC2931A39C8 or B4786E0A0B199285 instead of vs 1989E6D3 (issue 179). The dumped bytecode
+// THE HOLO PANELS WITH "DISABLE GUI EFFECTS" OFF are vs 9A80F437CC6C9D3C with ps 2A24AB58F7A95816 or B4786E0A0B199285 instead of vs 1989E6D3 (issue 179). The dumped bytecode
 // (vs_9A80F437CC6C9D3C.dxbc) writes TEXCOORD0 xyzw, TEXCOORD4 xyz, TEXCOORD6 xyz, TEXCOORD7 xyz, TEXCOORD8 xy and SV_POSITION at o5 from the same inputs, constant buffers and clip rows as
 // vs 1989E6D3, and neither pixel shader reads SV_POSITION. They are signature 9 and the two families 81216C77.A2965EC2 and 81216C77.B4786E0A, in the panels group and moved as 1989E6D3 is
 // (TEXCOORD6 is not touched).
@@ -177,7 +177,7 @@ inline constexpr uint32_t kSignatureCount = 11;
 inline constexpr Signature kSignatures[kSignatureCount] = {
     {"1989E6D3", 3, {{"TEXCOORD", 0, 4}, {"TEXCOORD", 6, 3}, {"SV_Position", 0, 4}}, false},
     {"2CECEC30", 3, {{"TEXCOORD", 0, 4}, {"TEXCOORD", 7, 2}, {"SV_Position", 0, 4}}, true},
-    {"DF3503CD", 2, {{"__USER_VERTEX_M_TEXCOORD", 0, 2}, {"SV_Position", 0, 4}}, false},
+    {"DF3503CD", 3, {{"__USER_RADAR_LOCALKEY_COLOUR", 0, 3}, {"__USER_VERTEX_M_TEXCOORD", 0, 2}, {"SV_Position", 0, 4}}, false},
     {"44DDCDEB", 4, {{"__USER_RADAR_LOCALKEY_COLOUR", 0, 4}, {"__USER_RADAR_LOCALKEY_POSITIONOFFSET", 0, 4}, {"__USER_VERTEX_M_TEXCOORD", 0, 1}, {"SV_Position", 0, 4}}, true},
     {"9B34C331", 3, {{"__USER_RADAR_LOCALKEY_COLOUR", 0, 4}, {"__USER_RADAR_LOCALKEY_POSITIONOFFSET", 0, 3}, {"SV_Position", 0, 4}}, false},
     {"9611A454", 3, {{"__USER_RADAR_LOCALKEY_COLOUR", 0, 3}, {"__USER_RADAR_LOCALKEY_POSITIONOFFSET", 0, 2}, {"SV_Position", 0, 4}}, false},
@@ -218,16 +218,16 @@ constexpr Family makeFamily(uint64_t vs, uint64_t ps, const char* name, uint32_t
 }
 inline constexpr uint32_t kFamilyCount = 11;
 inline constexpr Family kFamilies[kFamilyCount] = {
-    makeFamily(0x1989E6D3B405FDE0ull, 0xEAB8A1C95A13FFBEull, "1989E6D3", 0, Group::kPanels),
+    makeFamily(0x85CA0AD783DA26B9ull, 0x4BFF67D4B566EE0Cull, "1989E6D3", 0, Group::kPanels),
     makeFamily(0x0465548F9DE478A3ull, 0x59A23EE4E4F29063ull, "2CECEC30", 1, Group::kPanels),
-    makeFamily(0xDF3503CD07F9B10Cull, 0x8C08EB252B0F6095ull, "DF3503CD", 2, Group::kRadar),
-    makeFamily(0x44DDCDEBAEA137D8ull, 0xCB53257EFE8B1696ull, "44DDCDEB", 3, Group::kRadar),
-    makeFamily(0x9B34C331902DC1EDull, 0x3B3433E4FEBBC37Bull, "9B34C331", 4, Group::kRadar),
-    makeFamily(0x9611A454527F7FEBull, 0x1E1C49DC51C0E509ull, "9611A454", 5, Group::kRadar),
-    makeFamily(0xB932058F26B76691ull, 0x65861AC394D51526ull, "B932058F", 6, Group::kRadar),
+    makeFamily(0x2A6B42C61152A2B2ull, 0x109EC520C264F17Aull, "DF3503CD", 2, Group::kRadar),
+    makeFamily(0x363A5DBB96D238A9ull, 0x1DDFB30B70E72A50ull, "44DDCDEB", 3, Group::kRadar),
+    makeFamily(0x8D82BA2B60F10B95ull, 0x1DDF92CA04191F82ull, "9B34C331", 4, Group::kRadar),
+    makeFamily(0x9611A454527F7FEBull, 0x17CAE5374E4920D6ull, "9611A454", 5, Group::kRadar),
+    makeFamily(0xB932058F26B76691ull, 0xC35DCD932351F64Full, "B932058F", 6, Group::kRadar),
     makeFamily(0x8F0406C30FE7F2DCull, 0xF98A4172A82672DDull, "5559BD94.EA02FAC2", 7, Group::kRadar),
     makeFamily(0x8F0406C30FE7F2DCull, 0xE6E29EE4A860F7BEull, "5559BD94.E95634B0", 7, Group::kRadar),
-    makeFamily(0x9A80F437CC6C9D3Cull, 0xA2965EC2931A39C8ull, "81216C77.A2965EC2", 9, Group::kPanels),
+    makeFamily(0x9A80F437CC6C9D3Cull, 0x2A24AB58F7A95816ull, "81216C77.A2965EC2", 9, Group::kPanels),
     makeFamily(0x9A80F437CC6C9D3Cull, 0xB4786E0A0B199285ull, "81216C77.B4786E0A", 9, Group::kPanels),
 };
 // The geometry stage's limits the signatures must stay inside: 32 input registers, and 1024 scalars of output a draw (maxvertexcount 3 times a vertex's floats).
@@ -243,8 +243,9 @@ constexpr bool signaturesFit() {
 }
 static_assert(signaturesFit(), "every signature ends in a 4-component SV_Position and fits the geometry stage's limits; every family names a signature");
 static_assert(kFamilies[0].strideBytes == 60 && kFamilies[0].posFloat == 7 && kFamilies[0].preFloat == 11 && kFamilies[1].strideBytes == 56 && kFamilies[1].posFloat == 6 &&
-                  kFamilies[1].preFloat == 10 && kFamilies[8].strideBytes == 52 && kFamilies[8].posFloat == 5 && kFamilies[8].preFloat == 9,
-              "the geometry shader's output records: (4 + 3 + 4 + 4), (4 + 2 + 4 + 4) and the target hologram sphere's (3 + 2 + 4 + 4) floats");
+                  kFamilies[1].preFloat == 10 && kFamilies[2].strideBytes == 52 && kFamilies[2].posFloat == 5 && kFamilies[2].preFloat == 9 &&
+                  kFamilies[8].strideBytes == 52 && kFamilies[8].posFloat == 5 && kFamilies[8].preFloat == 9,
+              "the geometry shader's output records: (4 + 3 + 4 + 4), (4 + 2 + 4 + 4), the radar disc's (3 + 2 + 4 + 4) and the target hologram sphere's (3 + 2 + 4 + 4) floats");
 static_assert(kFamilies[9].strideBytes == 92 && kFamilies[9].posFloat == 15 && kFamilies[9].preFloat == 19 && kFamilies[10].strideBytes == 92 && kFamilies[10].posFloat == 15 && kFamilies[10].preFloat == 19,
               "the Disable-GUI-effects-off panels' output record: (4 + 3 + 3 + 3 + 2 + 4 + 4) floats");
 static_assert(kFamilies[0].group == Group::kPanels && kFamilies[1].group == Group::kPanels && kFamilies[2].group == Group::kRadar && kFamilies[8].group == Group::kRadar &&
@@ -282,7 +283,7 @@ inline RadarAnchorOffset radarAnchorOffset(bool on, RadarAnchorMode mode, int ra
 }
 // ---- THE RADAR'S OWN CAMERA (experimental.srv_turret_radar_anchor = camera; srv_radar_anchor.cpp, the slot hook; flight fe0b2560) ------------------------------------------------------------
 // Camera mode leaves the schematic's placement to the game and hands each of the radar's schematic slots (the terrain disc's and the Scorpion icon's, in both lists: both eyes) a private
-// copy of the camera moved BACK by D, the radar-forward key, along the turret's forward, at the slot update's entry (0x372CBC0 in build 334925;
+// copy of the camera moved BACK by D, the radar-forward key, along the turret's forward, at the slot update's entry (0x372E360 in build 334925;
 // analysis\decomp\verify_20261101_srv_radar_slot_camera.txt). The slot's gate, window, quad and the picture's own camera all come from that camera and nothing else, so the schematic, about 0.44 m behind the
 // eye at the game's camera, is about D - 0.44 m in front of the picture's camera, which follows the camera every frame. The radar's own picture billboards then move forward by D through the regular
 // radar path (srv_turret.cpp), with the rest of the radar.
@@ -364,8 +365,8 @@ inline CameraBackFrom radarCameraBack(float backM, bool haveU, int64_t uAgeTicks
     return from;
 }
 
-// THE RADAR'S SLOTS (0x372CBC0's RCX). A slot is the radar's when one of the components registered at its index has its link (+0x388) on an object of the radar's interface vtable
-// (0x55C9500): the slot's vtable; its index (+0x258) and manager (+0x280); the manager's per-index component lists (+0xB0, 0x20 bytes each, +0xA8 of them), each a count (+0x10) and an
+// THE RADAR'S SLOTS (0x372E360's RCX). A slot is the radar's when one of the components registered at its index has its link (+0x388) on an object of the radar's interface vtable
+// (0x55C9760): the slot's vtable; its index (+0x258) and manager (+0x280); the manager's per-index component lists (+0xB0, 0x20 bytes each, +0xA8 of them), each a count (+0x10) and an
 // array of component pointers (+0x18); a component's placement mode at *(+0x50)+0x74 (4 the terrain host, 5 the vehicle icon); the slot's list at +0x288 (0 A, 2 B). Mirror slots
 // share index and manager, so both lists (both eyes) are caught. Read through `read` (SEH-guarded in the hook; a fake memory in the rig): 1 the radar's (out filled), 0 not, -1 a read
 // failed.
@@ -407,7 +408,7 @@ inline int radarSlotTest(uintptr_t slot, uintptr_t slotVtable, uintptr_t linkVta
     }
     return 0;
 }
-// The placement setter's rule (0x38D3F30 in build 334925; srv_radar_anchor.cpp). The game hands it P, a 4x4 of rows x, y, z and translation; P[12..14] is the hologram's place
+// The placement setter's rule (0x38D4090 in build 334925; srv_radar_anchor.cpp). The game hands it P, a 4x4 of rows x, y, z and translation; P[12..14] is the hologram's place
 // relative to the anchor in the anchor's axes (about (0, +1.96, 0) on the Scorpion: the first build REPLACED it and dropped the radar 1.96 m). The hook ADDS d to that translation
 // and never replaces it, and it never adds twice: a translation that is bit for bit the one this object last left the setter with is our own value fed back, which passes through
 // unchanged while d is unchanged and is re-based on the game's value it came from when d changes (a new key value, or d = 0: the game's own place back). Per object:
@@ -672,9 +673,9 @@ inline bool paramsForGroup(const EyeFrame& e, Group group, int pushCm, int gapCm
 // along the turret, the same axis as the HUD-forward key. The sheet is then unwrapped off its left-right curve onto one plane just in front of the launcher, so a
 // horizontal line on that curve stays the game's. The curved sheet is not reshaped. experimental.srv_turret_cards_up raises only the two cards.
 // With Elite's "Disable GUI effects" OFF the same 2016-index sheet is drawn by vs F8B8F9BD03EE64A5 (ps 9107E72CB016CC02), the menu panel's vertex shader (issue 179). The dumps (vs_F8B8F9BD03EE64A5.dxbc
-// and vs_5DAD41AA66757CE3.dxbc) show the same unpack of the packed vertex, the same instance record and the same clip rows (cb0[4..7] against the position minus cb1[274]; cb1[275] on 334925), so the sheet's
+// and vs_D3C1A35B5A0136EA.dxbc) show the same unpack of the packed vertex, the same instance record and the same clip rows (cb0[4..7] against the position minus cb1[274]; cb1[275] on 334925), so the sheet's
 // geometry shader inverts them alike; the 2016-index count and the turret gates are what tell it from the menu panel's other draws (6 indices in the dump).
-inline constexpr uint64_t kGunnerSheetVs = 0x5DAD41AA66757CE3ull;
+inline constexpr uint64_t kGunnerSheetVs = 0xD3C1A35B5A0136EAull;
 inline constexpr uint64_t kGunnerSheetAltVs = 0xF8B8F9BD03EE64A5ull;
 inline constexpr uint64_t kGunnerCardsVs = 0xB232077D472397FDull;
 inline constexpr uint32_t kGunnerSheetIndices = 2016;

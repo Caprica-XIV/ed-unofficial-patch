@@ -151,7 +151,7 @@ bool objectRecordWriterHookMatches(uintptr_t at) noexcept {
     return b[0] == 0xE9 && std::memcmp(b + 5, tail, sizeof(tail)) == 0;
 }
 bool kinematicEvalEmitHookLive(const char** why) noexcept {
-    if (why) *why = lifecycle_fake::g_hookLive ? nullptr : "rig: kinematic-build-1443a0620 refused";
+    if (why) *why = lifecycle_fake::g_hookLive ? nullptr : "rig: kinematic-build-1443a0900 refused";
     return lifecycle_fake::g_hookLive;
 }
 // The emit's own want on the hook set: counted, so the rig can see the
@@ -1459,7 +1459,7 @@ inline void run(const Harness& h) {
     mark = g_log.size();
     lifecycle_fake::g_hookLive = false;
     g.ordinaryFrame();
-    h.check(logged("engine motion: STOOD DOWN -- the emit hook is not installed (rig: kinematic-build-1443a0620 refused)", mark),
+    h.check(logged("engine motion: STOOD DOWN -- the emit hook is not installed (rig: kinematic-build-1443a0900 refused)", mark),
             "R6: the stand-down is logged when the hook goes");
     g.beginFrame();
     g.writeScene(g.sceneA.Get(), g.rows[0]);
@@ -1626,13 +1626,38 @@ inline void run(const Harness& h) {
                 "route reads: a present frame in which nothing named the source answers neither (the naming is per frame)");
         g.endFrame();
     }
+    // Wrapper counter drain across clearLocked(): zeroing familyDraws must fold
+    // into g_substitutedBase first so draining after shutdown/configure never
+    // underflows uint64_t or drops undrained substituted draws.
+    {
+        (void)edvr::engineVelocityTakeWrapperCounts();
+        edvr::engine_velocity_detail::familyDraws[0] += 7;
+        edvr::engine_velocity_detail::familyDraws[1] += 5;
+        const edvr::EngineVelocityWrapperCounts beforeClear = edvr::engineVelocityTakeWrapperCounts();
+        h.check(beforeClear.substitutedDraws == 12,
+                "wrapper counts: drain reports substituted draws before shutdown");
+        edvr::engine_velocity_detail::familyDraws[0] += 3;
+    }
     const unsigned detachesBefore = lifecycle_fake::g_emitDetaches;
     edvr::engineVelocityShutdown();
     h.check(lifecycle_fake::g_emitDetaches == detachesBefore + 1, "P1: shutdown detaches the emit's want on the hook set");
+    {
+        const edvr::EngineVelocityWrapperCounts afterShutdown = edvr::engineVelocityTakeWrapperCounts();
+        h.check(afterShutdown.substitutedDraws == 3,
+                "wrapper counts: shutdown clearLocked folds familyDraws into base without underflow or loss");
+        const edvr::EngineVelocityWrapperCounts afterQuiet = edvr::engineVelocityTakeWrapperCounts();
+        h.check(afterQuiet.substitutedDraws == 0,
+                "wrapper counts: subsequent drain after shutdown stays zero");
+    }
     mark = g_log.size();
     lifecycle_fake::g_hookLive = false;
     edvr::engineVelocityConfigure(true);
     h.check(logged("engine motion: STOOD DOWN -- the emit hook is not installed", mark), "R6: configure logs the stand-down");
+    {
+        const edvr::EngineVelocityWrapperCounts afterConfigure = edvr::engineVelocityTakeWrapperCounts();
+        h.check(afterConfigure.substitutedDraws == 0,
+                "wrapper counts: configure clearLocked does not underflow");
+    }
     edvr::engineVelocityShutdown();
     lifecycle_fake::g_hookLive = true;
 
@@ -1695,7 +1720,7 @@ inline void selfMarkingCase(const Harness& h, const std::vector<BYTE>& vsBytes) 
     g.writeScene(g.sceneA.Get(), g.rows[0]);
     g.pass(0);
     g.setVs(vs4361.Get(), 0x6879A569958A0AB7ull);
-    g.setPs(psSeam.Get(), 0xBCF75CEA37060EAEull);
+    g.setPs(psSeam.Get(), 0xD04BB7D212805D01ull);
     bindWithG6();
     g.draw();
     g.draw();   // a second seam draw of the eye-frame must not re-latch or double-count
@@ -1713,7 +1738,7 @@ inline void selfMarkingCase(const Harness& h, const std::vector<BYTE>& vsBytes) 
     g.writeScene(g.sceneA.Get(), g.rows[0]);
     g.pass(0);
     g.setVs(vs4361.Get(), 0x6879A569958A0AB7ull);
-    g.setPs(psSeam.Get(), 0xBCF75CEA37060EAEull);
+    g.setPs(psSeam.Get(), 0xD04BB7D212805D01ull);
     {
         ID3D11RenderTargetView* r[8] = {g.sourceRtv[0].Get(), nullptr, nullptr, nullptr, nullptr, nullptr,
                                         g6Rtv.Get(), nullptr};
@@ -1738,7 +1763,7 @@ inline void selfMarkingCase(const Harness& h, const std::vector<BYTE>& vsBytes) 
     g.writeScene(g.sceneA.Get(), g.rows[0]);
     g.pass(0);
     g.setVs(vs4361.Get(), 0x6879A569958A0AB7ull);
-    g.setPs(psSeam.Get(), 0xBCF75CEA37060EAEull);
+    g.setPs(psSeam.Get(), 0xD04BB7D212805D01ull);
     {
         D3D11_TEXTURE2D_DESC td{};
         td.Width = kW; td.Height = kH; td.MipLevels = td.ArraySize = td.SampleDesc.Count = 1;
@@ -1766,7 +1791,7 @@ inline void selfMarkingCase(const Harness& h, const std::vector<BYTE>& vsBytes) 
     g.writeScene(g.sceneA.Get(), g.rows[0]);
     g.pass(0);
     g.setVs(vs4361.Get(), 0x6879A569958A0AB7ull);
-    lifecycle_fake::g_objectHash[psSeam.Get()] = 0xBCF75CEA37060EAEull;
+    lifecycle_fake::g_objectHash[psSeam.Get()] = 0xD04BB7D212805D01ull;
     bindWithG6();
     h.context->PSSetShader(psSeam.Get(), nullptr, 0);   // live only: the shadow never sees it
     edvr::engine_velocity_detail::psShadowProbe(h.context);   // the sampled probe, called deterministically here
@@ -1796,7 +1821,7 @@ inline void selfMarkingCase(const Harness& h, const std::vector<BYTE>& vsBytes) 
     g.writeScene(g.sceneA.Get(), g.rows[0]);
     g.pass(0);
     g.setVs(vs4361.Get(), 0x6879A569958A0AB7ull);
-    g.setPs(psSeam.Get(), 0xBCF75CEA37060EAEull);
+    g.setPs(psSeam.Get(), 0xD04BB7D212805D01ull);
     bindWithG6();
     g.draw();
     const ULONG g6Latched = refCount(g6.Get());
@@ -1804,7 +1829,7 @@ inline void selfMarkingCase(const Harness& h, const std::vector<BYTE>& vsBytes) 
     g.writeScene(g.sceneA.Get(), g.rows[0]);
     g.pass(0);
     g.setVs(vs4361.Get(), 0x6879A569958A0AB7ull);
-    g.setPs(psSeam.Get(), 0xBCF75CEA37060EAEull);
+    g.setPs(psSeam.Get(), 0xD04BB7D212805D01ull);
     bindWithG6();
     g.draw();
     h.check(refCount(g6.Get()) == g6Latched, "S4/F2: re-capturing the same channel texture leaks no reference");
@@ -1824,7 +1849,7 @@ inline void selfMarkingCase(const Harness& h, const std::vector<BYTE>& vsBytes) 
     g.writeScene(g.sceneA.Get(), g.rows[0]);
     g.pass(0);
     g.setVs(vs4361.Get(), 0x6879A569958A0AB7ull);
-    g.setPs(psSeam.Get(), 0xBCF75CEA37060EAEull);
+    g.setPs(psSeam.Get(), 0xD04BB7D212805D01ull);
     {
         ID3D11RenderTargetView* r[8] = {g.rtv[0][0].Get(), g.rtv[0][1].Get(), g.rtv[0][2].Get(), g.rtv[0][3].Get(),
                                         nullptr, nullptr, g6bRtv.Get(), nullptr};

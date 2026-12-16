@@ -221,13 +221,13 @@ const char* g_gateHookStatus = "off";
 bool        g_gateBuilderHooked = false;
 bool        g_gateFrustumOk = false;
 uint8_t     g_gateVisGlobal = 0;
-const char* g_gatePartStatus = "off";    // FUN_1443417A0's hook: "hooked" or why it stood down
+const char* g_gatePartStatus = "off";    // FUN_144341A80's hook: "hooked" or why it stood down
 uint32_t    g_gateGeoFrame = 0;         // the frame armGateProbe armed the pool-draw geometry for (0: none)
 static_assert(CullGateProbe::kNoRow == kGateProbeNoRow,
               "the builder bracket's thread-local row and the probe's 'no row' must agree");
 
-// FUN_1404F6030's first sixteen bytes in the hash-verified executable
-// (analysis EliteDangerous64.exe at RVA 0x4F6030): movups xmm3,[r8];
+// FUN_1404F60D0's first sixteen bytes in the hash-verified executable
+// (analysis EliteDangerous64.exe at RVA 0x4F60D0): movups xmm3,[r8];
 // xor r9d,r9d; movups xmm2,[rdx]; movaps xmm0,xmm3; movzx r8d,word[rcx+44].
 constexpr uint8_t kFrustumPrologue[16] = {0x41,0x0F,0x10,0x18,0x45,0x33,0xC9,0x0F,
                                           0x10,0x12,0x0F,0x28,0xC3,0x44,0x0F,0xB7};
@@ -250,13 +250,13 @@ void armGateProbe() {
     g_gateGeoFrame = 0;
     const uintptr_t base = reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr));
     // The plane test and the visibility global through the signature resolver (src\common\game_build.h): build
-    // 337337's RVAs there; another build's only when both were found, or the probe stands down.
+    // 337574's RVAs there; another build's only when both were found, or the probe stands down.
     const uint32_t gateRvas[] = {static_cast<uint32_t>(CullGateProbe::kFrustumRva),
                                  static_cast<uint32_t>(CullGateProbe::kVisGlobalRva)};
     uint32_t missing = 0;
     if (!gameRvasFound(gateRvas, std::size(gateRvas), &missing)) {
         g_gateHookStatus = "not_found";
-        Log::get().note("cull gate probe: refused: %s, and 0x%X (an address it needs in build 337337) was not found by "
+        Log::get().note("cull gate probe: refused: %s, and 0x%X (an address it needs in build 337574) was not found by "
                         "signature; nothing will be captured for eye run %ls (advanced.cull_gate_capture).",
                         gameBuildText(), missing, g_ledgerStamp);
         return;
@@ -270,8 +270,8 @@ void armGateProbe() {
     g_gateVisGlobal = 0;
     if (base) gateReadImage(&g_gateVisGlobal, base + visGlobalRva, 1);
     if (!gameBuildKnown())
-        Log::get().note("cull gate probe: the builder's plane test FUN_1404F6030 (0x4F6030 in build 337337) and the "
-                        "visibility global DAT_145f6b985 (0x5F6B985 in build 337337) were found by signature on %s at "
+        Log::get().note("cull gate probe: the builder's plane test FUN_1404F60D0 (0x4F60D0 in build 337574) and the "
+                        "visibility global DAT_145f6b985 (0x5F6B985 in build 337574) were found by signature on %s at "
                         "0x%llX and 0x%llX (advanced.cull_gate_capture).", gameBuildText(),
                         static_cast<unsigned long long>(frustumRva), static_cast<unsigned long long>(visGlobalRva));
     const uint32_t first = g_ledgerFrame0 + 1;   // the run's first complete frame (its first is partial)
@@ -300,9 +300,9 @@ void armGateProbe() {
     g_eyeMeshSnapshot.armGeometry(first);
     g_gateGeoFrame = first;
     Log::get().note("cull gate probe: armed with eye run %ls for ledger frames %u..%u: engine hooks %s "
-                    "(the traversal's per-view gate FUN_14439C820 through the evaluator relay; the "
-                    "draw-item builder FUN_144341C20 %s), the builder's plane test FUN_1404F6030 %s, "
-                    "the builder's per-part test FUN_1443417A0 %s, visibility global DAT_145f6b985 = %u; "
+                    "(the traversal's per-view gate FUN_14439CB00 through the evaluator relay; the "
+                    "draw-item builder FUN_144341F00 %s), the builder's plane test FUN_1404F60D0 %s, "
+                    "the builder's per-part test FUN_144341A80 %s, visibility global DAT_145f6b985 = %u; "
                     "pool-draw geometry for frame %u in the eye mesh snapshot. No reject, nothing on screen "
                     "(advanced.cull_gate_capture).",
                     g_ledgerStamp, first, cullGateProbe.lastFrame(), g_gateHookStatus,
@@ -312,7 +312,7 @@ void armGateProbe() {
                                                : g_gatePartStatus,
                     static_cast<unsigned>(g_gateVisGlobal), first);
     if (g_gateHooked && !cullGateProbe.partHooked())
-        Log::get().note("cull gate probe: the per-part test FUN_1443417A0 STOOD DOWN (%s): no part rows will be "
+        Log::get().note("cull gate probe: the per-part test FUN_144341A80 STOOD DOWN (%s): no part rows will be "
                         "captured for eye run %ls; the gate and builder rows are unaffected "
                         "(advanced.cull_gate_capture).", g_gatePartStatus, g_ledgerStamp);
 }
@@ -1248,13 +1248,13 @@ void writeLedger(ID3D11DeviceContext* ctx) {
                             static_cast<unsigned>(geo.geoMeshes.size()), static_cast<unsigned>(geo.geoStates.size()),
                             geo.geoDeclined, geo.geoDrawsDropped, g_ledgerStamp);
         }
-        // The per-part test (FUN_1443417A0): its rows, or why there are none.
+        // The per-part test (FUN_144341A80): its rows, or why there are none.
         if (g_gateHooked) {
             if (!cullGateProbe.partHooked())
-                Log::get().note("cull gate probe: per-part test FUN_1443417A0 STOOD DOWN (%s): the gate file's part "
+                Log::get().note("cull gate probe: per-part test FUN_144341A80 STOOD DOWN (%s): the gate file's part "
                                 "section is empty by construction for eye run %ls.", g_gatePartStatus, g_ledgerStamp);
             else
-                Log::get().note("cull gate probe: per-part test FUN_1443417A0 for eye run %ls: %u calls in the window "
+                Log::get().note("cull gate probe: per-part test FUN_144341A80 for eye run %ls: %u calls in the window "
                                 "(%u rows kept, %u dropped over the %u-row cap); of the kept rows %u with the builder's "
                                 "frame unverified (verdict kept, no part identity), %u from a caller other than the "
                                 "builder's sub-item loop, %u outside a kept builder call; %u distinct LOD tables "
@@ -1407,7 +1407,7 @@ void writeLedger(ID3D11DeviceContext* ctx) {
         if(e.after<=1)++nightImages;else ++nightInputs;
     }
     for(const auto& n:g_drawSnapshot.nightSampling)nightSamplers+=n.mask==3 && n.viewportCount==1;
-    Log::get().note("object probe: night-vision snapshots: %u draws, %u with PS camera/settings, %u before/after images; drawstate slot 1 is PS b1 for FCF7BD2896751D96/F786D34B5E118D5E, slot 3 is PS b2. First-frame native terrain crops retain HDR and origin; effect image declines %u. No night-vision rendering changes.",nightDraws,nightConstants,nightImages,g_drawSnapshot.effectImageDeclined);
+    Log::get().note("object probe: night-vision snapshots: %u draws, %u with PS camera/settings, %u before/after images; drawstate slot 1 is PS b1 for FCF7BD2896751D96/74FE3DE912E6354D, slot 3 is PS b2. First-frame native terrain crops retain HDR and origin; effect image declines %u. No night-vision rendering changes.",nightDraws,nightConstants,nightImages,g_drawSnapshot.effectImageDeclined);
     Log::get().note("object probe: night-vision sampling: %u input images (PS t0..t4), %u draws with both samplers and one viewport, %u with geometry/layout. Drawstate v7 phases 2..6 retain typed native crops, BC4 blocks and draw-time contents for each eye; sampler masks expose absent states. Shared 64 MiB image and 32 MiB vertex caps; only while a dump is armed.",nightInputs,nightSamplers,nightGeometry);
     uint32_t spritePairs=0,spriteConstants=0,spriteLayouts=0,spriteDepth=0,spriteMeshes=0;
     for(const auto& d:g_drawSnapshot.spriteDiagnostics) {

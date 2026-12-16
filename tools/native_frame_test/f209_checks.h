@@ -57,12 +57,12 @@ inline void run209(Check&& check) {
     const uintptr_t base = 0x7FF600000000ull;
     // ---- 1. the constants: build 334925's addresses, offsets and prologues (the RE note's, read from the exe) ----------------------------------------------------------------------------
     {
-        check(shop::kShowRva == 0x9C6900 && shop::kCloseRva == 0x9C5240 && shop::kSetStateRva == 0xA26750 && shop::kKioskStartRva == 0x19AF000 && shop::kKioskStopRva == 0x1951FE0 &&
-                  shop::kSuitVtableRva == 0x5307920 && shop::kWeaponsVtableRva == 0x5307620 && shop::kKioskVtableRva == 0x529A668 && shop::kOffOpen == 0x79 && shop::kOffKiosk == 0x1F8,
-              "F209: the addresses are build 337337's (Show 0x9C6900, Close 0x9C5240, SetState 0xA26750, kiosk start 0x19AF000 and stop 0x1951FE0; vtables suit 0x5307920, weapons 0x5307620, kiosk 0x529A668; bytes +0x79 and +0x1F8)");
-        check(shop::kLiveryVtableRva == 0x56CDB78 && shop::kWeaponLiveryVtableRva == 0x56CEF70 && shop::kClassCount == 6 && shop::kLivery == 3 && shop::kWeaponLivery == 4 && shop::kOutfitting == 5 &&
-                  shop::kOutfittingVtableRva == 0x52FF3E0,
-              "F228: the Livery screens' vtables are build 337337's (HumanoidLiveryActivity 0x56CDB78, HumanoidWeaponLiveryActivity 0x56CEF70; their Show, IsOpen and Close slots hold the buy screens' functions; F234: and the loadout browser's 0x52FF3E0), six classes");
+        check(shop::kShowRva == 0x9C6A20 && shop::kCloseRva == 0x9C5360 && shop::kSetStateRva == 0xA268B0 && shop::kKioskStartRva == 0x19AF900 && shop::kKioskStopRva == 0x1952940 &&
+                  shop::kSuitVtableRva == 0x5307A30 && shop::kWeaponsVtableRva == 0x5307730 && shop::kKioskVtableRva == 0x529A758 && shop::kOffOpen == 0x79 && shop::kOffKiosk == 0x1F8,
+              "F209: the addresses are build 337574's (Show 0x9C6A20, Close 0x9C5360, SetState 0xA268B0, kiosk start 0x19AF900 and stop 0x1952940; vtables suit 0x5307A30, weapons 0x5307730, kiosk 0x529A758; bytes +0x79 and +0x1F8)");
+        check(shop::kLiveryVtableRva == 0x56CDE78 && shop::kWeaponLiveryVtableRva == 0x56CF270 && shop::kClassCount == 6 && shop::kLivery == 3 && shop::kWeaponLivery == 4 && shop::kOutfitting == 5 &&
+                  shop::kOutfittingVtableRva == 0x52FF4F0,
+              "F228: the Livery screens' vtables are build 337574's (HumanoidLiveryActivity 0x56CDE78, HumanoidWeaponLiveryActivity 0x56CF270; their Show, IsOpen and Close slots hold the buy screens' functions; F234: and the loadout browser's 0x52FF4F0), six classes");
         check(shop::kShowPrologueBytes == 14 && shop::kShowPrologue[0] == 0x40 && shop::kShowPrologue[1] == 0x53 && shop::kShowPrologue[13] == 0xE8 && shop::kClosePrologueBytes == 15 &&
                   shop::kClosePrologue[6] == 0x80 && shop::kClosePrologue[7] == 0x79 && shop::kClosePrologue[8] == 0x79 && shop::kSetStatePrologueBytes == 10 && shop::kSetStatePrologue[9] == 0xE8 &&
                   shop::kKioskStartPrologueBytes == 16 && shop::kKioskStartPrologue[0] == 0x48 && shop::kKioskStartPrologue[2] == 0xC4 && shop::kKioskStopPrologueBytes == 16 &&
@@ -72,7 +72,7 @@ inline void run209(Check&& check) {
     }
     // ---- 2. the Show/Close filter: the two buy screens by their vtables, every other class of the 40 that share the base is returned at once -----------------------------------------------------------
     {
-        const uint64_t suit = base + shop::kSuitVtableRva, weapons = base + shop::kWeaponsVtableRva, kiosk = base + shop::kKioskVtableRva, other = base + 0x5255000;
+        const uint64_t suit = base + shop::kSuitVtableRva, weapons = base + shop::kWeaponsVtableRva, kiosk = base + shop::kKioskVtableRva, other = base + 0x52550D0;
         check(shop::buyScreenOfVtable(suit, base) == shop::kSuit && shop::buyScreenOfVtable(weapons, base) == shop::kWeapons && shop::buyScreenOfVtable(kiosk, base) == shop::kNotOurs &&
                   shop::buyScreenOfVtable(other, base) == shop::kNotOurs && shop::buyScreenOfVtable(0, base) == shop::kNotOurs && shop::buyScreenOfVtable(suit, base + 0x1000) == shop::kNotOurs,
               "F209: Show and Close are filtered on *(this): the suit and the weapon buy screens' vtables are ours; the kiosk, any other class, a null vtable and another image base are not");
@@ -83,7 +83,7 @@ inline void run209(Check&& check) {
     }
     {   // F228: the Livery screens join the filter; the buy screens' filter is unchanged
         const uint64_t liv = base + shop::kLiveryVtableRva, wliv = base + shop::kWeaponLiveryVtableRva, suit = base + shop::kSuitVtableRva, weapons = base + shop::kWeaponsVtableRva,
-                       kiosk = base + shop::kKioskVtableRva, other = base + 0x5255000;
+                       kiosk = base + shop::kKioskVtableRva, other = base + 0x52550D0;
         check(shop::screenOfVtable(liv, base) == shop::kLivery && shop::screenOfVtable(wliv, base) == shop::kWeaponLivery && shop::screenOfVtable(suit, base) == shop::kSuit &&
                   shop::screenOfVtable(weapons, base) == shop::kWeapons && shop::screenOfVtable(kiosk, base) == shop::kNotOurs && shop::screenOfVtable(other, base) == shop::kNotOurs &&
                   shop::screenOfVtable(0, base) == shop::kNotOurs && shop::screenOfVtable(liv, base + 0x1000) == shop::kNotOurs &&
@@ -127,7 +127,7 @@ inline void run209(Check&& check) {
               "F209: a Close the hook missed cannot stick the signal: the byte read each frame says closed, and the object is kept (a screen opens again at the same address)");
         // a freed object whose address was reused: the vtable is no longer the class's
         suit.byte = 1;
-        suit.vtable = base + 0x5255000;
+        suit.vtable = base + 0x52550D0;
         check(recheck(&suit, shop::kSuit, base) == shop::Verdict::kStaleVtable && shop::forgets(recheck(&suit, shop::kSuit, base)) && !sig(&suit, nullptr, nullptr).buyScreenOpen(),
               "F209: a stale `this` whose vtable changed (freed and reused) is forgotten and the signal goes off though its byte reads 1");
         // a vtable of the other buy screen at the same address is just as stale
@@ -431,10 +431,10 @@ inline void run209(Check&& check) {
     // ---- 8. the preview camera's roster, HeadlookCamera and the refusal lines (F232, F233) are behaviour: no keys, no handover flag; the wiring read as text -------------------------------------------
     {
         namespace hl = edvr::previewcam::headlook;
-        check(hl::kProducerRva == 0x109F5F0 && hl::kIfaceRva == 0x523C910 && hl::kObjectRva == 0x523C8A0 && hl::kProducerPinBytes == 15 && hl::kProducerPin[0] == 0x48 && hl::kProducerPin[4] == 0x08 &&
+        check(hl::kProducerRva == 0x109F8B0 && hl::kIfaceRva == 0x523C9D0 && hl::kObjectRva == 0x523C960 && hl::kProducerPinBytes == 15 && hl::kProducerPin[0] == 0x48 && hl::kProducerPin[4] == 0x08 &&
                   hl::kProducerPin[10] == 0x57 && hl::kProducerPin[11] == 0x48 && hl::kProducerPin[14] == 0x60 && hl::kOffRotation0 == 0x250 && hl::kOffRotation1 == 0x260 && hl::kOffRotation2 == 0x270 &&
                   hl::kOffDisplacement == 0x280,
-              "F233: HeadlookCamera's producer 0x109F5F0 (15 pinned bytes), its vtables 0x523C910 and 0x523C8A0, the look rotation's and displacement's offsets");
+              "F233: HeadlookCamera's producer 0x109F8B0 (15 pinned bytes), its vtables 0x523C9D0 and 0x523C960, the look rotation's and displacement's offsets");
         const std::string cpp = slurp("src/d3d11/native_on_foot.cpp"), cam = slurp("src/d3d11/native_preview_camera.cpp"), camh = slurp("src/d3d11/native_preview_camera.h"),
                           core = slurp("src/d3d11/native_preview_camera_core.h"), ini = slurp("edup.ini"), hooks = slurp("src/d3d11/native_on_foot_hooks.cpp");
         const std::string retired[] = {std::string("preview") + "_handover", std::string("preview") + "_headlook", std::string("preview") + "_camera"};   // the retired keys' names, built so that the source holds no trace of them

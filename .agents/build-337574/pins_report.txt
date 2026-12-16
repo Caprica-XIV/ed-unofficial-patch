@@ -1,0 +1,140 @@
+KEEP          oc-selKinds                src/common/elite_oculus_profile.h:413 selectorKinds  selector kind 1                old=0x8d83cb new=0x8d84cb n=8  old-exe-reproduces
+KEEP          oc-selKind2                src/common/elite_oculus_profile.h:416 selectorKind2  selector kind 2                old=0x8d83d8 new=0x8d84d8 n=8  old-exe-reproduces
+KEEP          oc-selKind3                src/common/elite_oculus_profile.h:419 selectorKind3  selector kind 3                old=0x8d83e0 new=0x8d84e0 n=8  old-exe-reproduces
+KEEP          oc-exitsOnSuccess          src/common/elite_oculus_profile.h:422 exitsOnSuccess selector exit                  old=0x8d83e8 new=0x8d84e8 n=4  old-exe-reproduces
+KEEP          oc-advances                src/common/elite_oculus_profile.h:423 advances       selector loop advance          old=0x8d83fc new=0x8d84fc n=11  old-exe-reproduces
+KEEP          oc-virtualInit             src/common/elite_oculus_profile.h:426 virtualInit    factory virtual init           old=0x4e6410 new=0x4e64b0 n=3  old-exe-reproduces
+KEEP          oc-initFailure             src/common/elite_oculus_profile.h:427 initFailure    LibOVR init failure            old=0x4e5d3c new=0x4e5ddc n=4  old-exe-reproduces
+KEEP          oc-falseReturn             src/common/elite_oculus_profile.h:428 falseReturn    LibOVR false return            old=0x4e5d71 new=0x4e5e11 n=2  old-exe-reproduces
+KEEP          oc-nullModule              src/common/elite_oculus_profile.h:429 nullModule     null module path               old=0x4e87ce new=0x4e886e n=10  old-exe-reproduces
+KEEP          oc-continuation            src/common/elite_oculus_profile.h:452 continuation   SDK loader continuation        old=0x4e877c new=0x4e881c n=6  old-exe-reproduces
+KEEP          ec-controller              src/d3d11/avatar_hooks_core.h:30 kControllerPrologue VesselCameraMountControl updat old=0x2e3e1d0 new=0x2e3f8f0 n=15  old-exe-reproduces
+KEEP          ec-avatarFade              src/d3d11/avatar_hooks_core.h:36 kAvatarFadePrologue AvatarModelComponent fade      old=0x3e62180 new=0x3e62480 n=16  old-exe-reproduces
+KEEP          ec-findJoint               src/d3d11/avatar_hooks_core.h:44 kFindJointPrologue  skeleton FindJoint             old=0x10098f0 new=0x1009b90 n=16  old-exe-reproduces
+KEEP          ui-shape-site0             src/d3d11/ui_sizing_math.h:174 kUiPanelShape         panel shape @ site 0           old=0x4600bda new=0x4600eba n=30  old-exe-reproduces
+KEEP          ui-shape-site1             src/d3d11/ui_sizing_math.h:174 kUiPanelShape         panel shape @ site 1           old=0x46016e5 new=0x46019c5 n=30  old-exe-reproduces
+KEEP          ui-siteBytes0              src/d3d11/ui_sizing_math.h:186 kUiPanelSiteBytes     panel site bytes row 0         old=0x4600bda new=0x4600eba n=30  old-exe-reproduces
+KEEP          ui-siteBytes1              src/d3d11/ui_sizing_math.h:186 kUiPanelSiteBytes     panel site bytes row 1         old=0x46016e5 new=0x46019c5 n=30  old-exe-reproduces
+KEEP          ui-prolog0                 src/d3d11/ui_sizing_math.h:194 kUiPanelProlog0       panel function 0 prologue      old=0x46009e0 new=0x4600cc0 n=11  old-exe-reproduces
+KEEP          ui-prolog1                 src/d3d11/ui_sizing_math.h:195 kUiPanelProlog1       panel function 1 prologue      old=0x4601660 new=0x4601940 n=13  old-exe-reproduces
+KEEP          ui-ssSetter                src/d3d11/ui_sizing_math.h:657 kUiSsSetterBytes      scale setter                   old=0x28be970 new=0x28bf3d0 n=38  old-exe-reproduces
+KEEP          ui-ssGetter                src/d3d11/ui_sizing_math.h:660 kUiSsGetterBytes      scale getter                   old=0x2888dc0 new=0x2889820 n=13  old-exe-reproduces
+KEEP          kin-eval-prologue          src/d3d11/kinematic_eval_hook.cpp:896 kPrologue      targetValid evaluator prologue old=0x439c820 new=0x439cb00 n=14  old-exe-reproduces
+KEEP          kin-eval-tail              src/d3d11/kinematic_eval_hook.cpp:928 tail           evaluator bytes after our patc old=0x439c825 new=0x439cb05 n=8  old-exe-reproduces
+KEEP          kin-part-prologue          src/d3d11/kinematic_eval_hook.cpp:314 kPartPrologue  part-test prologue             old=0x43417a0 new=0x4341a80 n=21  old-exe-reproduces
+KEEP          kin-partframe@0x4341c2b    src/d3d11/kinematic_eval_hook.cpp:336                part-test frame (kPartFrame)   old=0x4341c2b new=0x4341f0b n=7  old-exe-reproduces
+KEEP          kin-partframe@0x4341c5e    src/d3d11/kinematic_eval_hook.cpp:338                part-test frame (kPartFrame)   old=0x4341c5e new=0x4341f3e n=4  old-exe-reproduces
+KEEP          kin-partframe@0x4341c65    src/d3d11/kinematic_eval_hook.cpp:340                part-test frame (kPartFrame)   old=0x4341c65 new=0x4341f45 n=4  old-exe-reproduces
+KEEP          kin-partframe@0x4342076    src/d3d11/kinematic_eval_hook.cpp:342                part-test frame (kPartFrame)   old=0x4342076 new=0x4342356 n=4  old-exe-reproduces
+KEEP          kin-partframe@0x43420c6    src/d3d11/kinematic_eval_hook.cpp:344                part-test frame (kPartFrame)   old=0x43420c6 new=0x43423a6 n=4  old-exe-reproduces
+KEEP          kin-partframe@0x43420da    src/d3d11/kinematic_eval_hook.cpp:346                part-test frame (kPartFrame)   old=0x43420da new=0x43423ba n=4  old-exe-reproduces
+KEEP          kin-partframe@0x434218e    src/d3d11/kinematic_eval_hook.cpp:348                part-test frame (kPartFrame)   old=0x434218e new=0x434246e n=4  old-exe-reproduces
+KEEP          kin-partframe@0x4342808    src/d3d11/kinematic_eval_hook.cpp:350                part-test frame (kPartFrame)   old=0x4342808 new=0x4342ae8 n=4  old-exe-reproduces
+KEEP          kin-partframe@0x4342818    src/d3d11/kinematic_eval_hook.cpp:352                part-test frame (kPartFrame)   old=0x4342818 new=0x4342af8 n=4  old-exe-reproduces
+KEEP          kin-partframe@0x43421e2    src/d3d11/kinematic_eval_hook.cpp:354                part-test frame (kPartFrame)   old=0x43421e2 new=0x43424c2 n=4  old-exe-reproduces
+KEEP          kin-partframe@0x43421f4    src/d3d11/kinematic_eval_hook.cpp:356                part-test frame (kPartFrame)   old=0x43421f4 new=0x43424d4 n=7  old-exe-reproduces
+KEEP          kin-partframe@0x4342322    src/d3d11/kinematic_eval_hook.cpp:358                part-test frame (kPartFrame)   old=0x4342322 new=0x4342602 n=4  old-exe-reproduces
+KEEP          kin-partframe@0x4342326    src/d3d11/kinematic_eval_hook.cpp:360                part-test frame (kPartFrame)   old=0x4342326 new=0x4342606 n=7  old-exe-reproduces
+KEEP          kin-partframe@0x4342376    src/d3d11/kinematic_eval_hook.cpp:362                part-test frame (kPartFrame)   old=0x4342376 new=0x4342656 n=7  old-exe-reproduces
+KEEP          kin-partframe@0x4342394    src/d3d11/kinematic_eval_hook.cpp:364                part-test frame (kPartFrame)   old=0x4342394 new=0x4342674 n=20  old-exe-reproduces
+KEEP          kin-primary-prologue       src/d3d11/kinematic_eval_hook.cpp:982 prologue       primary prologue               old=0x4341940 new=0x4341c20 n=21  old-exe-reproduces
+KEEP          kin-primary-call           src/d3d11/kinematic_eval_hook.cpp:984 call           primary caller call            old=0x434204f new=0x434232f n=5  old-exe-reproduces
+KEEP          kin-primary-append         src/d3d11/kinematic_eval_hook.cpp:985 append         primary append sequence        old=0x4341be8 new=0x4341ec8 n=10  old-exe-reproduces
+KEEP          kin-primary-key            src/d3d11/kinematic_eval_hook.cpp:986 key            primary key load               old=0x434196b new=0x4341c4b n=4  old-exe-reproduces
+KEEP          kin-primary-owner          src/d3d11/kinematic_eval_hook.cpp:987 owner          primary owner load             old=0x4341aec new=0x4341dcc n=4  old-exe-reproduces
+KEEP          kin-pool-prologue          src/d3d11/kinematic_eval_hook.cpp:1138 prologue      pool copier prologue           old=0x4d31dc0 new=0x4d31fa0 n=28  old-exe-reproduces
+KEEP          kin-pool-layout            src/d3d11/kinematic_eval_hook.cpp:1140 layout        pool copier layout             old=0x4d31ddc new=0x4d31fbc n=35  old-exe-reproduces
+KEEP          kin-merge-prologue         src/d3d11/kinematic_eval_hook.cpp:1183 prologue      list merge prologue            old=0x43dc000 new=0x43dc2e0 n=8  old-exe-reproduces
+KEEP          kin-clear-prologue         src/d3d11/kinematic_eval_hook.cpp:1217 prologue      typed clear prologue           old=0x36f2390 new=0x36f3b30 n=5  old-exe-reproduces
+KEEP          kin-primary-hash           src/d3d11/kinematic_eval_hook.cpp:1105               primary body FNV               old=0x4341945 new=0x4341c25 n=725 hash pin=A3A4AD7948DAE62C old=A7CA398998CA2882 new=A3A4AD7948DAE62C reloc(old/new)=0/0  old-exe-reproduces
+KEEP          kin-outer-hash             src/d3d11/kinematic_eval_hook.cpp:1106               outer builder body FNV         old=0x4341c25 new=0x4341f05 n=3249 hash pin=E9BAC905F020A321 old=D6C5AA0A02207727 new=E9BAC905F020A321 reloc(old/new)=0/0  old-exe-reproduces
+KEEP          kin-pool-hash              src/d3d11/kinematic_eval_hook.cpp:1160               pool copier body FNV           old=0x4d31dc5 new=0x4d31fa5 n=638 hash pin=FF89CC4CDE3D8C5B old=1F080E5C1DCD269B new=FF89CC4CDE3D8C5B reloc(old/new)=0/0  old-exe-reproduces
+KEEP          kin-merge-hash             src/d3d11/kinematic_eval_hook.cpp:1196               list merge body FNV            old=0x43dc008 new=0x43dc2e8 n=664 hash pin=1B7FD49C4706FCD1 old=3A5A376D304EC648 new=1B7FD49C4706FCD1 reloc(old/new)=0/0  old-exe-reproduces
+KEEP          kin-clear-hash             src/d3d11/kinematic_eval_hook.cpp:1227               typed clear body FNV           old=0x36f2395 new=0x36f3b35 n=333 hash pin=8BCE5B14BF04C703 old=9D333C3BB52957B4 new=8BCE5B14BF04C703 reloc(old/new)=0/0  old-exe-reproduces
+KEEP          orwp-calls@0x370d74c       src/d3d11/object_record_writer_probe.cpp:24          object record writer call site old=0x370d74c new=0x370eeec n=5  old-exe-reproduces
+KEEP          orwp-calls@0x4341afa       src/d3d11/object_record_writer_probe.cpp:25          object record writer call site old=0x4341afa new=0x4341dda n=5  old-exe-reproduces
+KEEP          orwp-calls@0x43426f0       src/d3d11/object_record_writer_probe.cpp:26          object record writer call site old=0x43426f0 new=0x43429d0 n=5  old-exe-reproduces
+KEEP          orwp-calls@0x43a08c5       src/d3d11/object_record_writer_probe.cpp:27          object record writer call site old=0x43a08c5 new=0x43a0ba5 n=5  old-exe-reproduces
+KEEP          orwp-calls@0x43da9c4       src/d3d11/object_record_writer_probe.cpp:28          object record writer call site old=0x43da9c4 new=0x43daca4 n=5  old-exe-reproduces
+KEEP          orwp-calls@0x43dbb91       src/d3d11/object_record_writer_probe.cpp:29          object record writer call site old=0x43dbb91 new=0x43dbe71 n=5  old-exe-reproduces
+KEEP          orwp-calls@0x434204f       src/d3d11/object_record_writer_probe.cpp:31          object record writer call site old=0x434204f new=0x434232f n=5  old-exe-reproduces
+KEEP          orwp-lookup                src/d3d11/object_record_writer_probe.cpp:29 kLookupPrologue object lookup prologue         old=0x3707960 new=0x3709100 n=16  old-exe-reproduces
+KEEP          orwp-ownership-virtual     src/d3d11/object_record_writer_probe.cpp:30 kOwnershipVirtualCall ownership virtual call (base = old=0x43a8a7c new=0x43a8d5c n=3  old-exe-reproduces
+KEEP          cgp-frustum                src/d3d11/object_probe.cpp:221 kFrustumPrologue      cull frustum prologue          old=0x4f6030 new=0x4f60d0 n=16  old-exe-reproduces
+KEEP          store-prologue             src/d3d11/optimized_station_core.h:1361 kStorePrologue store prologue                 old=0x439f860 new=0x439fb40 n=16  old-exe-reproduces
+KEEP          pad-reader0                src/d3d11/pad_state_core.h:22 kReaderPin             pad reader 0 pin               old=0x12f0520 new=0x12f0820 n=6  old-exe-reproduces
+KEEP          pad-reader1                src/d3d11/pad_state_core.h:22 kReaderPin             pad reader 1 pin               old=0x12f79f0 new=0x12f7cf0 n=6  old-exe-reproduces
+KEEP          pad-reader2                src/d3d11/pad_state_core.h:22 kReaderPin             pad reader 2 pin               old=0x12f7850 new=0x12f7b50 n=6  old-exe-reproduces
+KEEP          pad-reader3                src/d3d11/pad_state_core.h:22 kReaderPin             pad reader 3 pin               old=0x12f7d90 new=0x12f8090 n=6  old-exe-reproduces
+KEEP          sched-drain                src/d3d11/scheduler_stack_hook.cpp:30 kDrainPrologue scheduler drain prologue       old=0x436cfa0 new=0x436d280 n=14  old-exe-reproduces
+KEEP          sched-reset                src/d3d11/scheduler_stack_hook.cpp:32 kResetPrologue scheduler reset prologue       old=0x37117f0 new=0x3712f90 n=14  old-exe-reproduces
+KEEP          skin-prologue              src/d3d11/skin_entity_hook.cpp:27 kPrologue          skin job assembly prologue     old=0x4d042c0 new=0x4d044a0 n=28  old-exe-reproduces
+KEEP          lg-builder                 src/d3d11/light_grid_cache_core.h:54 kPrologue       light grid builder prologue    old=0x58dab0 new=0x58db50 n=16  old-exe-reproduces
+KEEP          lg-refresh                 src/d3d11/light_grid_cache_core.h:76 kRefreshPrologue light grid refresh prologue    old=0x4f42b0 new=0x4f4350 n=16  old-exe-reproduces
+KEEP          lg-copy                    src/d3d11/light_grid_cache_core.h:85 kCopyPrologue   light grid copy prologue       old=0x57cda0 new=0x57ce40 n=16  old-exe-reproduces
+KEEP          vr-flushIa                 src/d3d11/vertex_resync_core.h:48 kFlushIaPrologue   FlushIA prologue               old=0x523bb0 new=0x523c50 n=16  old-exe-reproduces
+KEEP          ssaa-wrapper               src/d3d11/vr_ssaa_hold.cpp:37 kWrapperBytes          SSAA wrapper bytes             old=0x28aa910 new=0x28ab370 n=19  old-exe-reproduces
+KEEP          vrt-request                src/d3d11/vr_window_trampolines.cpp:29 kRequestBytes window request bytes           old=0x7ecc30 new=0x7eccf0 n=11  old-exe-reproduces
+KEEP          vrt-copy                   src/d3d11/vr_window_trampolines.cpp:36 kCopyBytes    window copy bytes              old=0x2864310 new=0x2864d70 n=11  old-exe-reproduces
+KEEP          tfeb-consumer              src/d3d11/transition_flash_eye_base.cpp:43 kConsumerBytes transition flash consumer      old=0x288aab0 new=0x288b510 n=16  old-exe-reproduces
+KEEP          eng-lookup                 src/d3d11/engine_velocity.cpp:574 kLookupPrologue    engine lookup prologue (32)    old=0x3707960 new=0x3709100 n=32  old-exe-reproduces
+KEEP          eng-append                 src/d3d11/engine_velocity.cpp:578 kAppendBytes       engine append bytes            old=0x43a09a5 new=0x43a0c85 n=23  old-exe-reproduces
+KEEP          fci-refresh                src/d3d11/flat_camera_inject.cpp:107 kRefreshPrologue flat camera refresh prologue   old=0x594b20 new=0x594bc0 n=16  old-exe-reproduces
+KEEP          fcpp-upload                src/d3d11/flat_camera_producer_probe.cpp:50 kUploadPrologue flat camera upload prologue    old=0x51c7a0 new=0x51c840 n=16  old-exe-reproduces
+KEEP          fsc-renderer               src/d3d11/flat_stationary_camera_capture.cpp:25 kPrologue flat stationary renderer prolo old=0x28b9eb0 new=0x28ba910 n=15  old-exe-reproduces
+KEEP          mem-gpu@0x520b32           src/d3d11/mem_tick.cpp:113                           GPU resource accounting pins ( old=0x520b32 new=0x520bd2 n=8  old-exe-reproduces
+KEEP          mem-gpu@0x520b9c           src/d3d11/mem_tick.cpp:114                           GPU resource accounting pins ( old=0x520b9c new=0x520c3c n=7  old-exe-reproduces
+KEEP          mem-gpu@0x520ba9           src/d3d11/mem_tick.cpp:115                           GPU resource accounting pins ( old=0x520ba9 new=0x520c49 n=8  old-exe-reproduces
+KEEP          mem-gpu@0x51e746           src/d3d11/mem_tick.cpp:116                           GPU resource accounting pins ( old=0x51e746 new=0x51e7e6 n=7  old-exe-reproduces
+KEEP          mem-gpu@0x51e755           src/d3d11/mem_tick.cpp:117                           GPU resource accounting pins ( old=0x51e755 new=0x51e7f5 n=4  old-exe-reproduces
+KEEP          mem-gpu@0x51ad52           src/d3d11/mem_tick.cpp:118                           GPU resource accounting pins ( old=0x51ad52 new=0x51adf2 n=7  old-exe-reproduces
+KEEP          mem-gpu@0x51ad5c           src/d3d11/mem_tick.cpp:119                           GPU resource accounting pins ( old=0x51ad5c new=0x51adfc n=11  old-exe-reproduces
+KEEP          mem-gpu@0x51ad88           src/d3d11/mem_tick.cpp:120                           GPU resource accounting pins ( old=0x51ad88 new=0x51ae28 n=7  old-exe-reproduces
+KEEP          mem-gpu@0x51ae0b           src/d3d11/mem_tick.cpp:121                           GPU resource accounting pins ( old=0x51ae0b new=0x51aeab n=7  old-exe-reproduces
+KEEP          mem-gpu@0x51b0eb           src/d3d11/mem_tick.cpp:122                           GPU resource accounting pins ( old=0x51b0eb new=0x51b18b n=7  old-exe-reproduces
+KEEP          mem-cpu@0x5383d5           src/d3d11/mem_tick.cpp:130                           CPU heap manager pins (kCpuPin old=0x5383d5 new=0x538475 n=7  old-exe-reproduces
+KEEP          mem-cpu@0x5383f0           src/d3d11/mem_tick.cpp:131                           CPU heap manager pins (kCpuPin old=0x5383f0 new=0x538490 n=36  old-exe-reproduces
+KEEP          mem-cpu@0x545c8d           src/d3d11/mem_tick.cpp:133                           CPU heap manager pins (kCpuPin old=0x545c8d new=0x545d2d n=14  old-exe-reproduces
+KEEP          mem-cpu@0x555a53           src/d3d11/mem_tick.cpp:134                           CPU heap manager pins (kCpuPin old=0x555a53 new=0x555af3 n=4  old-exe-reproduces
+KEEP          mem-cpu@0x541d1e           src/d3d11/mem_tick.cpp:135                           CPU heap manager pins (kCpuPin old=0x541d1e new=0x541dbe n=10  old-exe-reproduces
+KEEP          mem-cpu@0x541d41           src/d3d11/mem_tick.cpp:136                           CPU heap manager pins (kCpuPin old=0x541d41 new=0x541de1 n=21  old-exe-reproduces
+KEEP          mem-cpu@0x54eb7f           src/d3d11/mem_tick.cpp:137                           CPU heap manager pins (kCpuPin old=0x54eb7f new=0x54ec1f n=4  old-exe-reproduces
+KEEP          mem-cpu@0x55daf5           src/d3d11/mem_tick.cpp:138                           CPU heap manager pins (kCpuPin old=0x55daf5 new=0x55db95 n=7  old-exe-reproduces
+KEEP          tc-head                    src/d3d11/terrain_cull_cover_core.h:50 kHead         cull-plane builder head        old=0x44cc3a0 new=0x44cc680 n=32  old-exe-reproduces
+KEEP          tc-fragA                   src/d3d11/terrain_cull_cover_core.h:57 kFragA        call-site fragment A           old=0x44e3b7d new=0x44e3e5d n=6  old-exe-reproduces
+KEEP          oc-fp-401                  src/common/elite_oculus_profile.h:401                Oculus fingerprint             old=0x8d8360 new=0x8d8460 n=243 hash pin=04B53B02306A8E0C old=91E2F2DF149D1117 new=04B53B02306A8E0C reloc(old/new)=0/0  old-exe-reproduces
+KEEP          oc-fp-402                  src/common/elite_oculus_profile.h:402                Oculus fingerprint             old=0x4e6160 new=0x4e6200 n=711 hash pin=4A644ECA6A9C2ED1 old=DA0816CA7FE90B90 new=4A644ECA6A9C2ED1 reloc(old/new)=0/0  old-exe-reproduces
+KEEP          oc-fp-403                  src/common/elite_oculus_profile.h:403                Oculus fingerprint             old=0x4e5cf0 new=0x4e5d90 n=572 hash pin=7E6536E7A157DCBC old=AEDFF0F0C66A22E9 new=7E6536E7A157DCBC reloc(old/new)=0/0  old-exe-reproduces
+KEEP          oc-fp-404                  src/common/elite_oculus_profile.h:404                Oculus fingerprint             old=0x4e5f30 new=0x4e5fd0 n=560 hash pin=A0AC49075CF3E4AD old=82E4C8D5F6E6A87A new=A0AC49075CF3E4AD reloc(old/new)=0/0  old-exe-reproduces
+KEEP          oc-fp-405                  src/common/elite_oculus_profile.h:405                Oculus fingerprint             old=0x4e9bf0 new=0x4e9c90 n=341 hash pin=8432540FDA3F5208 old=02D2BCBA5556B61F new=8432540FDA3F5208 reloc(old/new)=0/0  old-exe-reproduces
+KEEP          oc-fp-406                  src/common/elite_oculus_profile.h:406                Oculus fingerprint             old=0x4e8790 new=0x4e8830 n=2436 hash pin=DE0FF1AAF04ABA08 old=6E19FB1836E9272E new=DE0FF1AAF04ABA08 reloc(old/new)=0/0  old-exe-reproduces
+KEEP          oc-fp-407                  src/common/elite_oculus_profile.h:407                Oculus fingerprint             old=0x4e8400 new=0x4e84a0 n=912 hash pin=3DCD1D2762343D11 old=D5BA33B698DDFA98 new=3DCD1D2762343D11 reloc(old/new)=0/0  old-exe-reproduces
+KEEP          oc-fp-408                  src/common/elite_oculus_profile.h:408                Oculus fingerprint             old=0x4e2520 new=0x4e25c0 n=199 hash pin=CED68ED3231AEDFF old=AA60542763089E73 new=CED68ED3231AEDFF reloc(old/new)=0/0  old-exe-reproduces
+KEEP          oc-fp-409                  src/common/elite_oculus_profile.h:409                Oculus fingerprint             old=0x4e98f0 new=0x4e9990 n=58 hash pin=567092CE78E77768 old=55EC3D8C300060E8 new=567092CE78E77768 reloc(old/new)=0/0  old-exe-reproduces
+KEEP          oc-fp-410                  src/common/elite_oculus_profile.h:410                Oculus fingerprint             old=0x4e7360 new=0x4e7400 n=101 hash pin=9CA580FE8F0A0DB5 old=DAB65074C932818F new=9CA580FE8F0A0DB5 reloc(old/new)=0/0  old-exe-reproduces
+KEEP          oc-fp-411                  src/common/elite_oculus_profile.h:411                Oculus fingerprint             old=0x4e9d70 new=0x4e9e10 n=32 hash pin=9642FE95D4137725 old=487C472D6A228AAA new=9642FE95D4137725 reloc(old/new)=0/0  old-exe-reproduces
+KEEP          py-byte-0x4e5d3c           tools\elite_oculus.py:41                             python _BYTE_CHECKS            old=0x4e5d3c new=0x4e5ddc n=4  old-exe-reproduces
+KEEP          py-byte-0x4e5d71           tools\elite_oculus.py:42                             python _BYTE_CHECKS            old=0x4e5d71 new=0x4e5e11 n=2  old-exe-reproduces
+KEEP          py-byte-0x4e6410           tools\elite_oculus.py:40                             python _BYTE_CHECKS            old=0x4e6410 new=0x4e64b0 n=3  old-exe-reproduces
+KEEP          py-byte-0x4e87ce           tools\elite_oculus.py:43                             python _BYTE_CHECKS            old=0x4e87ce new=0x4e886e n=10  old-exe-reproduces
+KEEP          py-byte-0x4e9916           tools\elite_oculus.py:44                             python _BYTE_CHECKS            old=0x4e9916 new=0x4e99b6 n=6  old-exe-reproduces
+KEEP          py-byte-0x4e9d7b           tools\elite_oculus.py:45                             python _BYTE_CHECKS            old=0x4e9d7b new=0x4e9e1b n=7  old-exe-reproduces
+KEEP          py-byte-0x8d83cb           tools\elite_oculus.py:34                             python _BYTE_CHECKS            old=0x8d83cb new=0x8d84cb n=8  old-exe-reproduces
+KEEP          py-byte-0x8d83d8           tools\elite_oculus.py:35                             python _BYTE_CHECKS            old=0x8d83d8 new=0x8d84d8 n=8  old-exe-reproduces
+KEEP          py-byte-0x8d83e0           tools\elite_oculus.py:36                             python _BYTE_CHECKS            old=0x8d83e0 new=0x8d84e0 n=8  old-exe-reproduces
+KEEP          py-byte-0x8d83e8           tools\elite_oculus.py:37                             python _BYTE_CHECKS            old=0x8d83e8 new=0x8d84e8 n=4  old-exe-reproduces
+KEEP          py-byte-0x8d83fc           tools\elite_oculus.py:38                             python _BYTE_CHECKS            old=0x8d83fc new=0x8d84fc n=11  old-exe-reproduces
+KEEP          py-fp-0x8d8360             tools\elite_oculus.py:49                             python _FINGERPRINTS           old=0x8d8360 new=0x8d8460 n=243 hash pin=04B53B02306A8E0C old=91E2F2DF149D1117 new=04B53B02306A8E0C reloc(old/new)=0/0  old-exe-reproduces
+KEEP          py-fp-0x4e6160             tools\elite_oculus.py:50                             python _FINGERPRINTS           old=0x4e6160 new=0x4e6200 n=711 hash pin=4A644ECA6A9C2ED1 old=DA0816CA7FE90B90 new=4A644ECA6A9C2ED1 reloc(old/new)=0/0  old-exe-reproduces
+KEEP          py-fp-0x4e5cf0             tools\elite_oculus.py:51                             python _FINGERPRINTS           old=0x4e5cf0 new=0x4e5d90 n=572 hash pin=7E6536E7A157DCBC old=AEDFF0F0C66A22E9 new=7E6536E7A157DCBC reloc(old/new)=0/0  old-exe-reproduces
+KEEP          py-fp-0x4e5f30             tools\elite_oculus.py:52                             python _FINGERPRINTS           old=0x4e5f30 new=0x4e5fd0 n=560 hash pin=A0AC49075CF3E4AD old=82E4C8D5F6E6A87A new=A0AC49075CF3E4AD reloc(old/new)=0/0  old-exe-reproduces
+KEEP          py-fp-0x4e9bf0             tools\elite_oculus.py:53                             python _FINGERPRINTS           old=0x4e9bf0 new=0x4e9c90 n=341 hash pin=8432540FDA3F5208 old=02D2BCBA5556B61F new=8432540FDA3F5208 reloc(old/new)=0/0  old-exe-reproduces
+KEEP          py-fp-0x4e8790             tools\elite_oculus.py:54                             python _FINGERPRINTS           old=0x4e8790 new=0x4e8830 n=2436 hash pin=DE0FF1AAF04ABA08 old=6E19FB1836E9272E new=DE0FF1AAF04ABA08 reloc(old/new)=0/0  old-exe-reproduces
+KEEP          py-fp-0x4e8400             tools\elite_oculus.py:55                             python _FINGERPRINTS           old=0x4e8400 new=0x4e84a0 n=912 hash pin=3DCD1D2762343D11 old=D5BA33B698DDFA98 new=3DCD1D2762343D11 reloc(old/new)=0/0  old-exe-reproduces
+KEEP          py-fp-0x4e2520             tools\elite_oculus.py:56                             python _FINGERPRINTS           old=0x4e2520 new=0x4e25c0 n=199 hash pin=CED68ED3231AEDFF old=AA60542763089E73 new=CED68ED3231AEDFF reloc(old/new)=0/0  old-exe-reproduces
+KEEP          py-fp-0x4e98f0             tools\elite_oculus.py:57                             python _FINGERPRINTS           old=0x4e98f0 new=0x4e9990 n=58 hash pin=567092CE78E77768 old=55EC3D8C300060E8 new=567092CE78E77768 reloc(old/new)=0/0  old-exe-reproduces
+KEEP          py-fp-0x4e7360             tools\elite_oculus.py:58                             python _FINGERPRINTS           old=0x4e7360 new=0x4e7400 n=101 hash pin=9CA580FE8F0A0DB5 old=DAB65074C932818F new=9CA580FE8F0A0DB5 reloc(old/new)=0/0  old-exe-reproduces
+KEEP          py-fp-0x4e9d70             tools\elite_oculus.py:59                             python _FINGERPRINTS           old=0x4e9d70 new=0x4e9e10 n=32 hash pin=9642FE95D4137725 old=487C472D6A228AAA new=9642FE95D4137725 reloc(old/new)=0/0  old-exe-reproduces
+SITE-OK       tc-site                    src/d3d11/terrain_cull_cover_core.h:42-57            cull-plane call-site chain     old=0x44e3b7d new=0x44e3e5d  old-exe-reproduces
+      fragment gaps (7, 0, 0) (same in both); E8 at 0x44e3ba7->0x44cc3a0 old, 0x44e3e87->0x44cc680 new (rel32 moved, target kTargetRva)
+SUMMARY pins=138 KEEP=137, SITE-OK=1

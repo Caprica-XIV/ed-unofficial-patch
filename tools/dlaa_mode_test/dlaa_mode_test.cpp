@@ -17,6 +17,9 @@
 // after buildLadder).
 #include "../../src/d3d11/dlaa.h"
 #include "../../src/d3d11/dlss_floor.h"  // the served floor's rule, SDK-free the same way
+#include "../../src/d3d11/ngx_preset_override.h"
+#include "../../src/common/temporal_mode.h"
+#include "../../src/d3d11/ui_quality_math.h"  // the warm-up's sizes: uiQualityRecommendedFromEyes, uiQualityWarmInput
 
 #include <cstdio>
 #include <cstring>
@@ -73,6 +76,23 @@ int main(int argc, char** argv) {
         return 0;
     }
     if (std::strcmp(argv[1], "--self-test")) return 2;
+
+    const auto presetE = temporalPresetFor("e");
+    CHECK(presetE.known && presetE.full == 5);
+    const auto uppercaseE = temporalPresetFor("E");
+    CHECK(uppercaseE.known && dlaaSafe(uppercaseE.full) == 5);
+    CHECK(dlaaSafe(11) == 11 && dlaaSafe(12) == 11 && dlaaSafe(13) == 11);
+
+    // Fixtures reconstruct the template and arguments in NVIDIA's shipped DLSS 310.9.1 runtime.
+    const auto qualityOverride = parseNgxPresetOverride("Info: (Quality) Using DRS Overridden Preset K");
+    CHECK(qualityOverride.preset == 'K' && kNgxPresetModes[qualityOverride.mode] == "Quality");
+    const auto dlaaOverride = parseNgxPresetOverride("[tid:1][ngx:1] Info: (DLAA) Using DRS Overridden Preset E\r\n");
+    CHECK(dlaaOverride.preset == 'E' && kNgxPresetModes[dlaaOverride.mode] == "DLAA");
+    CHECK(parseNgxPresetOverride("Info: (Quality) Using App hint Preset K").preset == '\0');
+    CHECK(parseNgxPresetOverride("read scaling ratio from DRS, value = 0.500000").preset == '\0');
+    CHECK(parseNgxPresetOverride("Info: (Quality) Using DRS Overridden Preset ").preset == '\0');
+    CHECK(parseNgxPresetOverride("Info: (Quality) Using DRS Overridden Preset KK").preset == '\0');
+    CHECK(parseNgxPresetOverride("Info: (Quality) Using DRS Overridden Preset Preset_C").preset == '\0');
 
     // --- dlssModeByRatio: build point 4 -- the one ratio rule, shared by
     // ensureFeature's range-unknown fallback and evaluateCrop. ---
@@ -596,6 +616,106 @@ int main(int argc, char** argv) {
         std::ifstream dlaaSrc("src/d3d11/dlaa.cpp");
         const std::string src((std::istreambuf_iterator<char>(dlaaSrc)), std::istreambuf_iterator<char>());
         CHECK(!src.empty() && src.find("g_timingSampler.shouldSample(eye)") != std::string::npos);
+    }
+
+    // Loading-screen warm-up dimensions: activeWidth/activeHeight from
+    // edvrQueryNativeRenderSizing can be odd (e.g. 4800x3745), whereas
+    // SystemPublication normalizes game-facing dimensions via
+    // gameFacingDimension to even (4800x3746).
+    {
+        uint32_t w = 0, h = 0;
+
+        // Odd height (e.g. 4800x3745 -> 4800x3746).
+        const uint32_t oddH_w[2] = {4800, 4800};
+        const uint32_t oddH_h[2] = {3745, 3745};
+        uiQualityRecommendedFromEyes(oddH_w, oddH_h, &w, &h);
+        CHECK(w == 4800 && h == 3746);
+
+        // Odd width (3745x4800 -> 3746x4800).
+        const uint32_t oddW_w[2] = {3745, 3745};
+        const uint32_t oddW_h[2] = {4800, 4800};
+        uiQualityRecommendedFromEyes(oddW_w, oddW_h, &w, &h);
+        CHECK(w == 3746 && h == 4800);
+
+        // Both axes odd (4801x3745 -> 4802x3746).
+        const uint32_t bothOdd_w[2] = {4801, 4801};
+        const uint32_t bothOdd_h[2] = {3745, 3745};
+        uiQualityRecommendedFromEyes(bothOdd_w, bothOdd_h, &w, &h);
+        CHECK(w == 4802 && h == 3746);
+
+        // Already even stays unchanged.
+        const uint32_t even_w[2] = {4800, 4800};
+        const uint32_t even_h[2] = {3746, 3746};
+        uiQualityRecommendedFromEyes(even_w, even_h, &w, &h);
+        CHECK(w == 4800 && h == 3746);
+
+        // Asymmetric eyes take the max on each axis, then normalize to even.
+        const uint32_t asym_w[2] = {4799, 4801};
+        const uint32_t asym_h[2] = {3745, 3743};
+        uiQualityRecommendedFromEyes(asym_w, asym_h, &w, &h);
+        CHECK(w == 4802 && h == 3746);
+
+        // Bounds: 16383 rounds to 16384; 16384 stays 16384; >16384 and 0 fail closed to 0.
+        const uint32_t maxOdd[2] = {16383, 16383};
+        const uint32_t maxEven[2] = {16384, 16384};
+        uiQualityRecommendedFromEyes(maxOdd, maxEven, &w, &h);
+        CHECK(w == 16384 && h == 16384);
+
+        const uint32_t overW[2] = {4800, 16385};
+        const uint32_t zeroH[2] = {0, 0};
+        uiQualityRecommendedFromEyes(overW, zeroH, &w, &h);
+        CHECK(w == 0 && h == 0);
+
+        // Null output pointers are safe.
+        w = 0;
+        h = 0;
+        uiQualityRecommendedFromEyes(oddH_w, oddH_h, &w, nullptr);
+        uiQualityRecommendedFromEyes(oddH_w, oddH_h, nullptr, &h);
+        CHECK(w == 4800 && h == 3746);
+
+        // The warm-up's DLSS input: the recommendation scaled by the saved HMD
+        // Quality when the eye treat would upscale from it, else DLAA's
+        // input = output. One gate for both (temporalUpscalesFrom): under 98%
+        // of the recommendation on both axes.
+        CHECK(temporalUpscalesFrom(4703, 3670, 4800, 3746));    // 235150 < 235200, 183500 < 183554
+        CHECK(!temporalUpscalesFrom(4704, 3670, 4800, 3746));   // width at exactly 98%: no upscale
+        CHECK(!temporalUpscalesFrom(4703, 3672, 4800, 3746));   // height past 98% (183600 >= 183554): no upscale
+        CHECK(!temporalUpscalesFrom(2400, 3746, 4800, 3746));   // one axis full size: no upscale
+        CHECK(!temporalUpscalesFrom(4800, 3746, 4800, 3746));
+        CHECK(temporalUpscalesFrom(16384, 16384, 16384 * 2, 16384 * 2));   // no 32-bit overflow at the size cap
+
+        uiQualityWarmInput(4800, 3746, 0.5f, &w, &h);
+        CHECK(w == 2400 && h == 1873);   // HMD Quality 0.5: the game renders 2400x1873, DLSS warms that -> 4800x3746
+        uiQualityWarmInput(4800, 3746, 0.75f, &w, &h);
+        CHECK(w == 3600 && h == 2809);
+        CHECK(w == uiQualityInternalDim(4800, 0.75f) && h == uiQualityInternalDim(3746, 0.75f));
+        uiQualityWarmInput(4800, 3746, 1.0f, &w, &h);
+        CHECK(w == 4800 && h == 3746);   // full quality: DLAA, input = output
+        uiQualityWarmInput(4800, 3746, 0.99f, &w, &h);
+        CHECK(w == 4800 && h == 3746);   // 4752 is not under 98% of 4800: the treat runs 1:1, so the warm-up does too
+        uiQualityWarmInput(4800, 3746, 0.0f, &w, &h);
+        CHECK(w == 4800 && h == 3746);   // quality unknown: DLAA's size
+        uiQualityWarmInput(0, 3746, 0.5f, &w, &h);
+        CHECK(w == 0 && h == 3746);      // no recommendation on an axis: passed through, never scaled alone
+        w = h = 7;
+        uiQualityWarmInput(4800, 3746, 0.5f, nullptr, &h);
+        uiQualityWarmInput(4800, 3746, 0.5f, &w, nullptr);
+        CHECK(w == 2400 && h == 1873);
+
+        // Source pins: warmTrainedOnce sizes its output with the recommendation
+        // owner and its input with uiQualityWarmInput, and the eye treat asks the
+        // same upscale gate.
+        std::ifstream tpSrc("src/d3d11/temporal_pass.cpp", std::ios::binary);
+        const std::string tp((std::istreambuf_iterator<char>(tpSrc)), std::istreambuf_iterator<char>());
+        CHECK(!tp.empty() &&
+              tp.find("uiQualityRecommendedFromEyes(s.activeWidth, s.activeHeight, &w, &h);") != std::string::npos &&
+              tp.find("uiQualityWarmInput(w, h, quality, &inputW, &inputH);") != std::string::npos &&
+              tp.find("dlaaWarm(ctx, inputW, inputH, w, h,") != std::string::npos);
+
+        std::ifstream ntSrc("src/d3d11/native_temporal.cpp", std::ios::binary);
+        const std::string nt((std::istreambuf_iterator<char>(ntSrc)), std::istreambuf_iterator<char>());
+        CHECK(!nt.empty() &&
+              nt.find("s->currentSettings.upscale&&edvr::temporalUpscalesFrom(w,h,s->recW,s->recH)") != std::string::npos);
     }
 
     std::printf("dlaa_mode_test: %u checks, %u failures\n", checks, failures);

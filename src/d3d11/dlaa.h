@@ -27,6 +27,9 @@ struct ID3D11Texture2D;
 
 namespace edvr {
 
+// The L and M presets are too expensive for DLAA and the Quality modes.
+inline unsigned dlaaSafe(unsigned preset) { return (preset == 12 || preset == 13) ? 11u : preset; }
+
 // The upscaler feature slots (dlaa.cpp's g_feature, fsr3_engine.cpp's g_ctx): each slot keeps its own feature, its own size
 // key and its own history, so two callers never share an accumulation. Slots 0 and 1 are the eyes' (slot 0 is also the flat
 // profile's); slot 2 is the VR world route's (vr_world_route.h, kVrWorldFeatureSlot). Every slot has the full frame.
@@ -165,15 +168,15 @@ bool dlaaAvailable(ID3D11Device* dev, const char** reason);
 
 // The loading-screen warm-up (temporal_pass.cpp, warmTrainedOnce): initialises
 // NGX on ctx's device and makes the two full-frame features exactly as
-// dlaaEvaluate's next call would -- the same slots, the same key (w x h in
-// and out, DLAA, the current preset generation) -- so that call finds them
+// dlaaEvaluate's next call would -- the same slots, expected input and
+// output sizes and current preset generation -- so that call finds them
 // made and reuses them, or recreates on a size or preset mismatch as it
 // always did. initMs is the initialisation's duration (about zero
 // when NGX was already asked), createMs[eye] each create's (zero when the
 // feature already stood). False, with its reason, on the first refusal;
 // the state it leaves behind is the state the first evaluation would have
 // left, so nothing here needs undoing. Render thread only, like the rest.
-bool dlaaWarm(ID3D11DeviceContext* ctx, uint32_t w, uint32_t h,
+bool dlaaWarm(ID3D11DeviceContext* ctx, uint32_t w, uint32_t h, uint32_t outW, uint32_t outH,
               double* initMs, double createMs[2], const char** reason);
 
 // One eye, one frame (`eye` is the upscaler feature slot, kUpscalerSlots above:

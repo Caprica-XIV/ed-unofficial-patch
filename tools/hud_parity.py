@@ -19,7 +19,7 @@ Inputs are the two bins the game-side capture writes on an F10 eye-run
 ledger (src/d3d11/object_probe.cpp:934-937):
 
   * panels_<stamp>.bin  (EDVRPNL1, src/d3d11/eye_panel_snapshot.h:452-506):
-    per holo-panel draw (vs 9A80F437CC6C9D3C / ps A2965EC2931A39C8,
+    per holo-panel draw (vs 9A80F437CC6C9D3C / ps 2A24AB58F7A95816,
     premultiplied ONE/INV_SRC_ALPHA): rtv_before = central crop of the HDR
     target BEFORE the draw (= F), rtv_after = the same crop AFTER
     (= F*(1-a)+L), ps_t2 = the interface surface the draw samples, plus
