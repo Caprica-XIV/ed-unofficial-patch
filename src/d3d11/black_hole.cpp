@@ -773,7 +773,13 @@ enum Mode { kOff=0, kMarker=1, kShadow=2 };
 // (cb1[64..66], [74..79]) did not move. Both builds are recognised by the
 // starfield's VS hash; hiShift is the move (0 or -1), passed to the shader
 // as BH_HI.
-constexpr uint64_t kStarfieldVs334925=0xC0B1ABC2A17BF31Bull, kStarfieldVs337337=0x8D086FDD7F5BE29Bull;
+// Game build 337764 (update of 2026-12-17) recompiled the starfield VS and the
+// small instanced layer's VS again: the game's own lens now pulls the sky
+// round slot 0 only (cb1[75] is no longer read); every register, the camera
+// rows (269..278) and the lens slots included, stays where 337337 put it, so
+// its starfield takes the 337337 shift.
+constexpr uint64_t kStarfieldVs334925=0xC0B1ABC2A17BF31Bull, kStarfieldVs337337=0x8D086FDD7F5BE29Bull,
+                   kStarfieldVs337764=0x196069E313B24B60ull;
 constexpr uint64_t kQuadAVs337337=0x0A190932D6A6975Bull, kQuadBVs337337=0x1F148B1E2B0E3584ull,
                    kRingVs337337=0x3424B5F5874AD629ull, kInstancedPs337337=0xEBA3FAA76D616AB6ull;
 int hiShift=0;
@@ -877,7 +883,7 @@ void refreshShaders(ID3D11DeviceContext* ctx){
     if(vs && ps){
         state.vs=vs;state.ps=ps;state.psDepth=psDepth;state.psOcc=psOcc;state.psRecover=psRecover;state.vsFull=vsFull;state.psFlares=psFlares;state.vsCache=vsCache;state.psCache=psCache;state.psZero=psZero;state.failed=false;
         Log::get().note("black hole: %s shaders compiled from %s%s%s, for game build %s.",mode==kMarker?"marker":"shadow",origin,
-            *origin=='f'?" ":"",*origin=='f'?hlslPath.c_str():"",hiShift<0?"337337 (camera registers one lower)":"334925");
+            *origin=='f'?" ":"",*origin=='f'?hlslPath.c_str():"",hiShift<0?"337337 or later (camera registers one lower)":"334925");
     } else if(!have){
         state.failed=true;   // nothing usable: nothing is drawn
         Log::get().note("black hole: shader compile failed (%s); nothing is drawn.",origin);
@@ -997,8 +1003,8 @@ void probeConstants(ID3D11DeviceContext* ctx, ID3D11Buffer* cb0, ID3D11Buffer* c
 // takes the same path); the lens registers stay where they are in both builds.
 bool unlensVs(uint64_t vs){
     switch(vs){
-    case 0xC0B1ABC2A17BF31Bull: case 0x8D086FDD7F5BE29Bull:   // the main starfield (334925, 337337)
-    case 0x538F3A41816B4707ull: case 0xD672C79D149BA449ull:   // the small instanced layer
+    case 0xC0B1ABC2A17BF31Bull: case 0x8D086FDD7F5BE29Bull: case 0x196069E313B24B60ull:   // the main starfield (334925, 337337, 337764)
+    case 0x538F3A41816B4707ull: case 0xD672C79D149BA449ull: case 0x9FEE38ABA1519F2Eull:   // the small instanced layer (same builds)
     case 0x00335B6F7B68B3EEull: case 0x01745153E2901CBBull: case 0x09B30E8B163379D5ull: case 0x4688D6C4F1EE3A27ull:
     case 0x59F9D1121243A3EFull: case 0x7EA8C7BA556F984Full: case 0x89E9EA8731B41871ull: case 0x94E601720309E35Dull:
     case 0xB35CDE3517121763ull: case 0xBF43DB9575CE648Cull:
@@ -1158,12 +1164,13 @@ void blackHoleConfigure(Config& cfg){
 bool blackHoleMatches(char kind,uint32_t count,uint32_t instances){
     if(mode==kOff || state.failed || !blackHoleShape(kind,count,instances))return false;
     const uint64_t vs=bindingShaderHash(BindSlot::Vs);
-    if(vs!=kStarfieldVs334925 && vs!=kStarfieldVs337337)return false;
-    const int shift=vs==kStarfieldVs337337?-1:0;
-    if(shift!=hiShift){
-        hiShift=shift;
+    if(vs!=kStarfieldVs334925 && vs!=kStarfieldVs337337 && vs!=kStarfieldVs337764)return false;
+    const int shift=vs==kStarfieldVs334925?0:-1;
+    static uint64_t notedVs=0;
+    if(shift!=hiShift || vs!=notedVs){
+        hiShift=shift;notedVs=vs;
         Log::get().note("black hole: starfield of game build %s; the camera registers are read %s.",
-            shift<0?"337337":"334925",shift<0?"one lower (cb1[269..277])":"at cb1[270..278]");
+            vs==kStarfieldVs337764?"337764":vs==kStarfieldVs337337?"337337":"334925",shift<0?"one lower (cb1[269..277])":"at cb1[270..278]");
     }
     return true;
 }
