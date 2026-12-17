@@ -37,8 +37,8 @@ inline Pose compose(const Pose& local,const Pose& base,const Pose& original) noe
 }
 enum Address { Child,Child10,Stack,Nested,HmdIface,HmdObject,PreviewIface,PreviewObject,
     Weight,ConstantWeight,State,AddressCount };
-constexpr uint32_t kRvas[AddressCount]={0x52396F0,0x52396F8,0x52399F0,0x523A098,
-    0x523CFA0,0x523CF30,0x525AC08,0x525AA90,0x8C1A00,0xFAB390,0x52A660};
+constexpr uint32_t kRvas[AddressCount]={0x5239768,0x5239770,0x5239A68,0x523A110,
+    0x523D018,0x523CFA8,0x525AC78,0x525AB00,0x8C1A80,0xFAB430,0x52A620};
 // A HeadlookCamera entry (the weapon screens' head-side producer) may be the roster's head entry once its producer hook has armed: headlookIface and headlookObject are its two vtables, set then, 0 until
 // then (and for good when the hook stands down, so such an entry stays a foreign entry).
 struct Game {

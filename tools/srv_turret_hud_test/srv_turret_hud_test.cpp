@@ -2057,7 +2057,7 @@ static void slotCameraCases() {
     kept = kept && ra == 0x1234560000ull && rb == 0;
     check(kept, "...and one outside them (just before, just past, another object's, null) is kept");
     // the radar-slot test over a fake memory: slot 0x000, manager 0x1000, lists 0x1200, component array 0x1400, component 0x1800, link 0x2000, descriptor 0x2400
-    const uintptr_t slotVt = 0x1455B1A88ull, linkVt = 0x1455C9760ull;
+    const uintptr_t slotVt = 0x1455B1AF8ull, linkVt = 0x1455C97C0ull;
     const auto build = [&](FakeMemory& m) {
         m.put<uint64_t>(0x0, slotVt);
         m.put<uint32_t>(st::kSlotIndexAt, 1);
@@ -2088,12 +2088,12 @@ static void slotCameraCases() {
         st::RadarSlot hit;
         return test(m, hit) == want;
     };
-    check(miss([](FakeMemory& m) { m.put<uint64_t>(0x0, 0x1455B1A90ull); }, 0), "...not with another slot vtable");
+    check(miss([](FakeMemory& m) { m.put<uint64_t>(0x0, 0x1455B1B00ull); }, 0), "...not with another slot vtable");
     check(miss([](FakeMemory& m) { m.put<uint64_t>(0x1000 + st::kManagerCountAt, 1); }, 0), "...not with its index past the manager's lists");
     check(miss([](FakeMemory& m) { m.put<uint64_t>(st::kSlotManagerAt, 0); }, 0), "...not without a manager");
     check(miss([](FakeMemory& m) { m.put<uint64_t>(0x1200 + 1 * st::kManagerEntryBytes + st::kEntryCountAt, 65); }, 0), "...not with more than 64 components at its index");
     check(miss([](FakeMemory& m) { m.put<uint64_t>(0x1800 + st::kComponentLinkAt, 0); }, 0), "...not when the component has no link");
-    check(miss([](FakeMemory& m) { m.put<uint64_t>(0x2000, 0x1455C9630ull); }, 0), "...not when the link's vtable is not the radar interface's");
+    check(miss([](FakeMemory& m) { m.put<uint64_t>(0x2000, 0x1455C9690ull); }, 0), "...not when the link's vtable is not the radar interface's");
     check(miss([](FakeMemory& m) { m.put<uint64_t>(0x1000 + st::kManagerListsAt, 0x10); }, -1), "...and a read that fails is a fault (-1), not an answer");
     check(miss([](FakeMemory& m) { m.put<uint32_t>(0x2400 + st::kDescModeAt, st::kRadarModeTerrain); m.put<uint32_t>(st::kSlotListAt, 0); }, 1), "...and the terrain host's slot in list A is the radar's too");
     // the direction rule

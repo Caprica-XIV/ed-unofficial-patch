@@ -858,7 +858,7 @@ inline std::string byHowText(const Table& t, const Result* results) {
     return out.empty() ? "none" : out;
 }
 
-// "0x8C1A00 (layout-only), 0x19ED060 (ambiguous)": the targets not found, at most kListCap of them; *missing counts them all.
+// "0x8C1A80 (layout-only), 0x19ED380 (ambiguous)": the targets not found, at most kListCap of them; *missing counts them all.
 inline std::string notFoundText(const Table& t, const Result* results, uint32_t* missing) {
     std::string out;
     uint32_t n = 0;

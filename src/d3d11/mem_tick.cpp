@@ -93,11 +93,11 @@ inline bool userPointer(uint64_t p) { return p >= 0x10000ull && p < 0x00007FFFFF
 
 // ---- Elite build 337337: the identity, the pins, the offsets -------------------------------------------------------------
 //
-// EliteDangerous64.exe, SHA-256 ab682e9a...; image base 0x140000000, every address below an RVA from it. The same pair the
+// EliteDangerous64.exe, SHA-256 b1e9c86c...; image base 0x140000000, every address below an RVA from it. The same pair the
 // other build-bound hooks check (vertex_resync_core.h), then the bytes of the instructions that carry each displacement used
 // below: if the exe at these RVAs is not the one the offsets were read from, nothing is read.
 
-constexpr uint32_t kEliteStamp = 1797201103u;
+constexpr uint32_t kEliteStamp = 1797460402u;
 constexpr uint32_t kEliteImageSize = 105758720u;
 
 struct Pin {
@@ -106,36 +106,36 @@ struct Pin {
     uint8_t bytes[36];
 };
 
-// GPU resource accounting. The counter update (0x520B10: add to [device + kind*8 + 0x1EE0], the sum's high water stored at
-// +0x1F40, the second set added at +0x1F48), the load of the renderer global and the device at +0x18 of it (0x51E7E0, the
-// "No device created as yet" report), and the heap loads of the game's own report (0x51A200).
+// GPU resource accounting. The counter update (0x520AD0: add to [device + kind*8 + 0x1EE0], the sum's high water stored at
+// +0x1F40, the second set added at +0x1F48), the load of the renderer global and the device at +0x18 of it (0x51E7A0, the
+// "No device created as yet" report), and the heap loads of the game's own report (0x51A1C0).
 const Pin kGpuPins[] = {
-    {0x520BD2, 8, {0x4C, 0x01, 0xB4, 0x2A, 0xE0, 0x1E, 0x00, 0x00}},         // add [rdx+rbp+0x1EE0], r14
-    {0x520C3C, 7, {0x48, 0x89, 0x8D, 0x40, 0x1F, 0x00, 0x00}},               // mov [rbp+0x1F40], rcx
-    {0x520C49, 8, {0x4C, 0x01, 0xB4, 0x2A, 0x48, 0x1F, 0x00, 0x00}},         // add [rdx+rbp+0x1F48], r14
-    {0x51E7E6, 7, {0x48, 0x8B, 0x05, 0x43, 0x4B, 0xAC, 0x05}},               // mov rax, [rip+...] = [0x5FE3330]
-    {0x51E7F5, 4, {0x48, 0x8B, 0x48, 0x18}},                                 // mov rcx, [rax+0x18]
-    {0x51ADF2, 7, {0x48, 0x8B, 0x86, 0x00, 0x20, 0x00, 0x00}},               // mov rax, [rsi+0x2000]
-    {0x51ADFC, 11, {0x4C, 0x8B, 0x3C, 0xC8, 0x49, 0x8B, 0x8F, 0xB0, 0x00, 0x00, 0x00}},   // heap = rax[rcx*8]; mov rcx, [heap+0xB0]
-    {0x51AE28, 7, {0x49, 0x8B, 0x8F, 0xC8, 0x04, 0x00, 0x00}},               // mov rcx, [heap+0x4C8]
-    {0x51AEAB, 7, {0x41, 0x8B, 0x87, 0x10, 0x05, 0x00, 0x00}},               // mov eax, [heap+0x510]
-    {0x51B18B, 7, {0x48, 0x3B, 0x8E, 0xF8, 0x1F, 0x00, 0x00}},               // cmp rcx, [rsi+0x1FF8]
+    {0x520B92, 8, {0x4C, 0x01, 0xB4, 0x2A, 0xE0, 0x1E, 0x00, 0x00}},         // add [rdx+rbp+0x1EE0], r14
+    {0x520BFC, 7, {0x48, 0x89, 0x8D, 0x40, 0x1F, 0x00, 0x00}},               // mov [rbp+0x1F40], rcx
+    {0x520C09, 8, {0x4C, 0x01, 0xB4, 0x2A, 0x48, 0x1F, 0x00, 0x00}},         // add [rdx+rbp+0x1F48], r14
+    {0x51E7A6, 7, {0x48, 0x8B, 0x05, 0x83, 0x4B, 0xAC, 0x05}},               // mov rax, [rip+...] = [0x5FE3330]
+    {0x51E7B5, 4, {0x48, 0x8B, 0x48, 0x18}},                                 // mov rcx, [rax+0x18]
+    {0x51ADB2, 7, {0x48, 0x8B, 0x86, 0x00, 0x20, 0x00, 0x00}},               // mov rax, [rsi+0x2000]
+    {0x51ADBC, 11, {0x4C, 0x8B, 0x3C, 0xC8, 0x49, 0x8B, 0x8F, 0xB0, 0x00, 0x00, 0x00}},   // heap = rax[rcx*8]; mov rcx, [heap+0xB0]
+    {0x51ADE8, 7, {0x49, 0x8B, 0x8F, 0xC8, 0x04, 0x00, 0x00}},               // mov rcx, [heap+0x4C8]
+    {0x51AE6B, 7, {0x41, 0x8B, 0x87, 0x10, 0x05, 0x00, 0x00}},               // mov eax, [heap+0x510]
+    {0x51B14B, 7, {0x48, 0x3B, 0x8E, 0xF8, 0x1F, 0x00, 0x00}},               // cmp rcx, [rsi+0x1FF8]
 };
 
-// CPU heap manager. The heap constructor's registration in the table (0x538410: the global, the count at +0x1510, the entry
-// at +0x1400 + 16*count as {heap, heap+0x10}), the default heap at +0x1500 (0x545CD0), the byte count added at +0x50 of the
-// allocator that sits at heap+0x10 (0x5558C0), the statistics block loaded from +0x108 of the allocator state at heap+0xA0
-// and updated (count +0x20, current +0x10, peak +0x18) in 0x541C80, and the two offsets that relate heap, allocator and state.
+// CPU heap manager. The heap constructor's registration in the table (0x5383D0: the global, the count at +0x1510, the entry
+// at +0x1400 + 16*count as {heap, heap+0x10}), the default heap at +0x1500 (0x545C90), the byte count added at +0x50 of the
+// allocator that sits at heap+0x10 (0x555880), the statistics block loaded from +0x108 of the allocator state at heap+0xA0
+// and updated (count +0x20, current +0x10, peak +0x18) in 0x541C40, and the two offsets that relate heap, allocator and state.
 const Pin kCpuPins[] = {
-    {0x538475, 7, {0x48, 0x8B, 0x1D, 0x64, 0xB0, 0xAA, 0x05}},               // mov rbx, [rip+...] = [0x5FE34E0]
-    {0x538490, 36, {0x48, 0x8B, 0x83, 0x10, 0x15, 0x00, 0x00, 0x48, 0x8D, 0x90, 0x40, 0x01, 0x00, 0x00, 0x48, 0x03, 0xD2, 0x48, 0xFF, 0xC0,
+    {0x538435, 7, {0x48, 0x8B, 0x1D, 0xA4, 0xB0, 0xAA, 0x05}},               // mov rbx, [rip+...] = [0x5FE34E0]
+    {0x538450, 36, {0x48, 0x8B, 0x83, 0x10, 0x15, 0x00, 0x00, 0x48, 0x8D, 0x90, 0x40, 0x01, 0x00, 0x00, 0x48, 0x03, 0xD2, 0x48, 0xFF, 0xC0,
                     0x48, 0x89, 0x83, 0x10, 0x15, 0x00, 0x00, 0x48, 0x89, 0x3C, 0xD3, 0x4C, 0x89, 0x74, 0xD3, 0x08}},   // the table entry
-    {0x545D2D, 14, {0x48, 0x8B, 0x05, 0xAC, 0xD7, 0xA9, 0x05, 0x48, 0x8B, 0x88, 0x00, 0x15, 0x00, 0x00}},               // [manager+0x1500]
-    {0x555AF3, 4, {0x48, 0x01, 0x5F, 0x50}},                                 // add [rdi+0x50], rbx
-    {0x541DBE, 10, {0x48, 0x8B, 0x87, 0x08, 0x01, 0x00, 0x00, 0xFF, 0x40, 0x20}},   // mov rax, [rdi+0x108]; inc dword [rax+0x20]
-    {0x541DE1, 21, {0x48, 0x01, 0x42, 0x10, 0x48, 0x8B, 0x4A, 0x10, 0x48, 0x39, 0x4A, 0x18, 0x48, 0x0F, 0x43, 0x4A, 0x18, 0x48, 0x89, 0x4A, 0x18}},
-    {0x54EC1F, 4, {0x48, 0x8D, 0x4B, 0x10}},                                 // lea rcx, [rbx+0x10]: heap -> allocator
-    {0x55DB95, 7, {0x48, 0x8D, 0x8F, 0x90, 0x00, 0x00, 0x00}},               // lea rcx, [rdi+0x90]: allocator -> state
+    {0x545CED, 14, {0x48, 0x8B, 0x05, 0xEC, 0xD7, 0xA9, 0x05, 0x48, 0x8B, 0x88, 0x00, 0x15, 0x00, 0x00}},               // [manager+0x1500]
+    {0x555AB3, 4, {0x48, 0x01, 0x5F, 0x50}},                                 // add [rdi+0x50], rbx
+    {0x541D7E, 10, {0x48, 0x8B, 0x87, 0x08, 0x01, 0x00, 0x00, 0xFF, 0x40, 0x20}},   // mov rax, [rdi+0x108]; inc dword [rax+0x20]
+    {0x541DA1, 21, {0x48, 0x01, 0x42, 0x10, 0x48, 0x8B, 0x4A, 0x10, 0x48, 0x39, 0x4A, 0x18, 0x48, 0x0F, 0x43, 0x4A, 0x18, 0x48, 0x89, 0x4A, 0x18}},
+    {0x54EBDF, 4, {0x48, 0x8D, 0x4B, 0x10}},                                 // lea rcx, [rbx+0x10]: heap -> allocator
+    {0x55DB55, 7, {0x48, 0x8D, 0x8F, 0x90, 0x00, 0x00, 0x00}},               // lea rcx, [rdi+0x90]: allocator -> state
 };
 
 // Offsets (RVAs and displacements) the pins stand for.
@@ -152,11 +152,13 @@ constexpr uintptr_t kHeapType = 0x510;                // heap: int32, 3 is a des
 constexpr int32_t kHeapTypeDescriptors = 3;
 
 constexpr uintptr_t kManagerGlobalRva = 0x5FE34E0;    // qword: the heap manager, the static object below
-constexpr uintptr_t kManagerObjectRva = 0x5F28120;
+// The object, in zero-filled .data.  The function that stores the global builds its address (lea rcx, aligned down to 16;
+// 0x55CA95..0x55CAA9 on build 337764): a retarget reads it there.
+constexpr uintptr_t kManagerObjectRva = 0x5FED7A0;
 constexpr uintptr_t kManagerTable = 0x1400;           // 16 entries of {heap, heap + 0x10}
 constexpr uintptr_t kManagerDefaultHeap = 0x1500;     // qword
 constexpr uintptr_t kManagerCount = 0x1510;           // u64
-constexpr uintptr_t kHeapBytesFromOs = 0x60;          // heap: u64, bytes its allocator took from the C runtime heap (0x5558C0 adds to it)
+constexpr uintptr_t kHeapBytesFromOs = 0x60;          // heap: u64, bytes its allocator took from the C runtime heap (0x555880 adds to it)
 constexpr uintptr_t kHeapStats = 0x1A8;               // heap: pointer to the allocator's statistics block
 constexpr uintptr_t kStatsParent = 0x08;              // u64, 0 for the block that accumulates
 constexpr uintptr_t kStatsCurrent = 0x10;             // u64, bytes handed out now
@@ -198,7 +200,7 @@ void probeElite(EliteGate* gate) {
             !sehRead(base + peOffset + 0x50, &size, 4)) {
             why = "the PE header could not be read";
         } else if (stamp != kEliteStamp || size != kEliteImageSize) {
-            why = "this is not Elite build 337574 (PE timestamp or image size differs)";
+            why = "this is not Elite build 337764 (PE timestamp or image size differs)";
         }
     }
     if (why) {
@@ -208,9 +210,9 @@ void probeElite(EliteGate* gate) {
     }
     uint32_t failed = 0;
     if (pinsHold(base, kGpuPins, sizeof(kGpuPins) / sizeof(kGpuPins[0]), &failed)) gate->egpu = true;
-    else std::snprintf(gate->egpuWhy, sizeof(gate->egpuWhy), "the instructions at +0x%X are not those of build 337574", static_cast<unsigned>(failed));
+    else std::snprintf(gate->egpuWhy, sizeof(gate->egpuWhy), "the instructions at +0x%X are not those of build 337764", static_cast<unsigned>(failed));
     if (pinsHold(base, kCpuPins, sizeof(kCpuPins) / sizeof(kCpuPins[0]), &failed)) gate->eheap = true;
-    else std::snprintf(gate->eheapWhy, sizeof(gate->eheapWhy), "the instructions at +0x%X are not those of build 337574", static_cast<unsigned>(failed));
+    else std::snprintf(gate->eheapWhy, sizeof(gate->eheapWhy), "the instructions at +0x%X are not those of build 337764", static_cast<unsigned>(failed));
 }
 
 // ---- Elite's GPU resource accounting -----------------------------------------------------------------------------------

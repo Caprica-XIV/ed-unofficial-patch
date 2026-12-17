@@ -11,14 +11,14 @@ namespace edvr {
 namespace stream_boost {
 
 // Stock Elite Dangerous (build 337337) streaming parameters.
-constexpr uint32_t kStockStreamLoadCap = 30u;    // cmp rsi, 0x1e at StreamLoad (exe+0x9EB9F5)
+constexpr uint32_t kStockStreamLoadCap = 30u;    // cmp rsi, 0x1e at StreamLoad (exe+0x9EBA95)
 constexpr uint32_t kMaxStreamLoadCap = 256u;     // via 7-byte `cmp rsi, imm32` replacing `cmp rsi, 0x1e; movzx eax, al` (bounded below 512 to avoid O(N^2) TickActive overhead)
 constexpr uint32_t kStockPoolCap = 16u;          // SetMaxConcurrentStreams(16) at startup
-constexpr uint32_t kMaxPoolCap = 63u;            // matches fFileSystemDevice SSD MaxConcurrentIO (0x3F at 0x5716C7)
-constexpr uint32_t kStockPumpTimeUs = 1000u;     // active gameplay clamp on fRes pump (exe+0x7F9D50)
+constexpr uint32_t kMaxPoolCap = 63u;            // matches fFileSystemDevice SSD MaxConcurrentIO (0x3F at 0x571687)
+constexpr uint32_t kStockPumpTimeUs = 1000u;     // active gameplay clamp on fRes pump (exe+0x7F9D90)
 constexpr uint32_t kStockPumpMaxIter = 64u;
 
-// Original 7 bytes at exe+0x9EB9F5..0x9EB9FB:
+// Original 7 bytes at exe+0x9EBA95..0x9EBA9B:
 //   48 83 FE 1E  cmp rsi, 0x1e
 //   0F B6 C0     movzx eax, al  (redundant: preceded by `shr eax, 0x1f; or al, cl` with cl in {0,1})
 constexpr uint8_t kStreamLoadCapOrig7[7] = {0x48, 0x83, 0xFE, 0x1E, 0x0F, 0xB6, 0xC0};

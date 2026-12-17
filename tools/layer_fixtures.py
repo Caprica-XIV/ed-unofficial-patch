@@ -17,7 +17,7 @@ dump. It writes only the file named by --out, and nothing at all with --dry-run.
       crop; the background is the median luminance of the 9x9 neighbourhood with those pixels left out. Needs numpy and PIL.
 
   orbit   --pool DIR --eyes DIR --stamp STAMP --frame F --ordinal O --out FILE
-      EDVROL01: one orbit-line draw (VS b1 rows 0..331 on game build 337574, vertex buffer 0, vertex buffer 1, from the draw state and the aux capture of the same
+      EDVROL01: one orbit-line draw (VS b1 rows 0..331 on game build 337764, vertex buffer 0, vertex buffer 1, from the draw state and the aux capture of the same
       eye run) and the crop of the eye's SceneZ the layer's depth-stencil seed copies: tools/orbit_layer_test/fixtures/orbit_050020_29722_312.bin.
 
   --self-test

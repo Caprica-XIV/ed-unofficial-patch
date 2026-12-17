@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Offline "did the game's render-relevant code change between builds" detector.
 
-    python tools/build_diff.py capture --exe analysis/EliteDangerous64-337574.exe ^
+    python tools/build_diff.py capture --exe analysis/EliteDangerous64-337764.exe ^
         --out tools/build_diff_targets.json
     python tools/build_diff.py diff --exe "C:\\path\\to\\EliteDangerous64.exe"
 
@@ -25,8 +25,8 @@ engine the analysis docs describe.  No executable is launched or
 modified; only the --out file is written.
 
 Historical map example (332841 to 334473), with explicit old RVAs; the
-334473 to 334925, 334925 to 337337 and 337337 to 337574 steps ran the same way with --rvas-file
-and --seed (.agents/build-334925/, .agents/build-337337/, .agents/build-337574/):
+334473 to 334925, 334925 to 337337, 337337 to 337574 and 337574 to 337764 steps ran the same way
+with --rvas-file and --seed (.agents/build-<new>/):
 
     python tools/build_diff.py map --old analysis/EliteDangerous64.exe ^
         --new analysis/EliteDangerous64-334473.exe --rva 0x430EFE0 ^
@@ -34,11 +34,11 @@ and --seed (.agents/build-334925/, .agents/build-337337/, .agents/build-337574/)
         [--all-functions OUT.csv] [--cache MAP.json]
 
 --seed maps the current baseline's targets (--targets, default
-tools/build_diff_targets.json, build 337574), so --old must be that build;
+tools/build_diff_targets.json, build 337764), so --old must be that build;
 map refuses --seed when --old's timestamp and image size differ.  For the
 next game update:
 
-    python tools/build_diff.py map --old analysis/EliteDangerous64-337574.exe ^
+    python tools/build_diff.py map --old analysis/EliteDangerous64-337764.exe ^
         --new <next exe> --seed
 
 diff cannot follow a target once sections move, which every update does.
@@ -104,42 +104,43 @@ BLOCK_SIZE = 4096
 # build 334473 on 2026-10-20 from analysis/EliteDangerous64-334473.exe, and to
 # build 334925 on 2026-10-23 (every target maps RELOC-ONLY or IDENTICAL), and to build 337337 on
 # 2026-12-09 (.agents/build-337337/; the bucket builder grew 0xC96 -> 0xCB6 bytes), and to build 337574 on
-# 2026-12-15 (.agents/build-337574/; every target maps RELOC-ONLY or IDENTICAL, unit lengths unchanged).  Sizes are
+# 2026-12-15 (.agents/build-337574/; every target maps RELOC-ONLY or IDENTICAL, unit lengths unchanged), and
+# to build 337764 on 2026-12-17 (.agents/build-337764/; the same).  Sizes are
 # the Ghidra body sizes from analysis/decomp/decomp_*.txt headers; they may
 # include jump-table bytes, which is fine for fingerprinting.
 TARGET_SEED = [
     {"name": "kinematic-eval-fun_144311ca0", "stage": "kinematic-eval",
-     "rva": 0x439CB00, "size": 1006},
+     "rva": 0x439CE60, "size": 1006},
     {"name": "lod-evaluator-fun_144334000", "stage": "cull-lod",
-     "rva": 0x43BEF20, "size": 64},
+     "rva": 0x43BF280, "size": 64},
     {"name": "worker-entry-fun_144324640", "stage": "frame-scheduler",
-     "rva": 0x43AF480, "size": 503},
+     "rva": 0x43AF7E0, "size": 503},
     {"name": "worker-entry-fun_144323040", "stage": "frame-scheduler",
-     "rva": 0x43ADE80, "size": 565},
+     "rva": 0x43AE1E0, "size": 565},
     {"name": "bucket-builder-fun_1442b70e0", "stage": "bucket-workers",
-     "rva": 0x4341F00, "size": 3254},
+     "rva": 0x4342260, "size": 3254},
     {"name": "rig-dispatch-fun_14431dce0", "stage": "kinematic-eval",
-     "rva": 0x43A8B20, "size": 699},
+     "rva": 0x43A8E80, "size": 699},
     {"name": "bucket-traversal-fun_144314d00", "stage": "bucket-workers",
-     "rva": 0x439FB40, "size": 1597},
+     "rva": 0x439FEA0, "size": 1597},
     {"name": "scheduler-reset-fun_1436a3c50", "stage": "frame-scheduler",
-     "rva": 0x3712F90, "size": 687},
+     "rva": 0x3713290, "size": 687},
     {"name": "merge-fun_144350f0e", "stage": "frame-scheduler",
-     "rva": 0x43DBD6E, "size": 129},
+     "rva": 0x43DC0EE, "size": 129},
     {"name": "merge-fun_144350f8f", "stage": "frame-scheduler",
-     "rva": 0x43DBDEF, "size": 315},
+     "rva": 0x43DC16F, "size": 315},
     {"name": "enqueue-fun_144c81b50", "stage": "bucket-workers",
-     "rva": 0x4D2F330, "size": 632},
+     "rva": 0x4D2F750, "size": 632},
     {"name": "accumulator-fun_144c86390", "stage": "bucket-workers",
-     "rva": 0x4D33B70, "size": 427},
+     "rva": 0x4D33F90, "size": 427},
     {"name": "drainer-fun_144350490", "stage": "bucket-workers",
-     "rva": 0x43DB2F0, "size": 64},
+     "rva": 0x43DB670, "size": 64},
     {"name": "rekey-wrapper-fun_1442b8330", "stage": "bucket-workers",
-     "rva": 0x4343170, "size": 64},
+     "rva": 0x43434D0, "size": 64},
     {"name": "projection-wrapper-0x4e3050", "stage": "cull-lod",
-     "rva": 0x4E46B0, "size": 64},
+     "rva": 0x4E4670, "size": 64},
     {"name": "projection-wrapper-0x4e2e30", "stage": "cull-lod",
-     "rva": 0x4E4490, "size": 64},
+     "rva": 0x4E4450, "size": 64},
 ]
 
 

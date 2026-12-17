@@ -551,7 +551,7 @@ struct FlatCameraCensusEntry {
     uint32_t kind = 0;
     uint64_t calls = 0, injected = 0;
 };
-constexpr uint32_t kFlatCameraKnownCallers[4] = {0x5977D3, 0x59786B, 0x5979A1, 0x5907E3};
+constexpr uint32_t kFlatCameraKnownCallers[4] = {0x597793, 0x59782B, 0x597961, 0x5907A3};
 
 class FlatCameraCensus {
 public:

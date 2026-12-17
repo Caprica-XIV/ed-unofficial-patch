@@ -46,33 +46,33 @@ internal static class RvaTable
     // and neither belongs to the steady-state chain the gate measures.
     private static readonly (string Name, uint Entry, uint Size, RvaKind Kind, bool Pipeline)[] Seeds =
     [
-        ("update_render_data_job", 0x43AF480, 503, RvaKind.Body, true),
-        ("render_data_batch", 0x43ADE80, 565, RvaKind.Body, true),
-        ("update_physics_objects_job", 0x43B8DE0, 62, RvaKind.Body, true),
-        ("table_ba0", 0x43AF350, 0, RvaKind.Body, true),
-        ("record_drain", 0x436D280, 134, RvaKind.Body, true),
-        ("reset_repopulate", 0x3712F90, 687, RvaKind.Body, false),
-        ("census_bracket", 0x4341F00, 0x1000, RvaKind.Census, false),
-        ("thunk_436cc30", 0x436CC30, 0, RvaKind.Thunk, true),
-        ("thunk_436ccc0", 0x436CCC0, 0, RvaKind.Thunk, true),
-        ("thunk_436cf00", 0x436CF00, 0, RvaKind.Thunk, true),
-        ("thunk_436cef0", 0x436CEF0, 0, RvaKind.Thunk, true),
-        ("call_site_43a8d5f", 0x43A8D5F, 0, RvaKind.CallSite, true),
-        ("eval_439cb00", 0x439CB00, 1006, RvaKind.Eval, true),
+        ("update_render_data_job", 0x43AF7E0, 503, RvaKind.Body, true),
+        ("render_data_batch", 0x43AE1E0, 565, RvaKind.Body, true),
+        ("update_physics_objects_job", 0x43B9140, 62, RvaKind.Body, true),
+        ("table_ba0", 0x43AF6B0, 0, RvaKind.Body, true),
+        ("record_drain", 0x436D5E0, 134, RvaKind.Body, true),
+        ("reset_repopulate", 0x3713290, 687, RvaKind.Body, false),
+        ("census_bracket", 0x4342260, 0x1000, RvaKind.Census, false),
+        ("thunk_436cf90", 0x436CF90, 0, RvaKind.Thunk, true),
+        ("thunk_436d020", 0x436D020, 0, RvaKind.Thunk, true),
+        ("thunk_436d260", 0x436D260, 0, RvaKind.Thunk, true),
+        ("thunk_436d250", 0x436D250, 0, RvaKind.Thunk, true),
+        ("call_site_43a90bf", 0x43A90BF, 0, RvaKind.CallSite, true),
+        ("eval_439ce60", 0x439CE60, 1006, RvaKind.Eval, true),
         // Nine bytes: a jmp thunk, so this class will rarely match a sampled
         // frame. Kept because the name is the evaluator the arc is chasing.
-        ("lod_evaluator_43BEF20", 0x43BEF20, 9, RvaKind.Lod, true),
+        ("lod_evaluator_43BF280", 0x43BF280, 9, RvaKind.Lod, true),
     ];
 
     // The identity pair of the game executable every address in this table was
     // read from. A retarget updates these with the Seeds; the self-test checks
     // them against src\common\game_signatures.inc.
-    public const int ExpectedBuild = 337574;
-    public const uint ExpectedTimeDateStamp = 0x6B1F1CCF;
+    public const int ExpectedBuild = 337764;
+    public const uint ExpectedTimeDateStamp = 0x6B2311B2;
     public const uint ExpectedImageSize = 0x64DC000;
 
-    public const uint SchedulerStart = 0x5D93C0;
-    public const uint SchedulerEnd = 0x5D99A0;
+    public const uint SchedulerStart = 0x5D9380;
+    public const uint SchedulerEnd = 0x5D9960;
 
     public static readonly RvaClass[] Classes = Build();
     public static readonly int CensusClassId = Array.FindIndex(Classes, c => c.Kind == RvaKind.Census);
@@ -170,7 +170,7 @@ internal sealed class ModuleInfo(int id, string path, string name, ulong imageBa
 
 /// The topmost game-module RVAs of a stack, innermost first. Three is enough to
 /// name a blocking site and its two callers, which is how the hand count of the
-/// parked trace identified 0x5d961f under 0x5d4241 / 0x5d9046.
+/// parked trace identified 0x5d95df under 0x5d4241 / 0x5d9006.
 internal readonly record struct GameTop(uint First, uint Second, uint Third, int Count);
 
 internal sealed class StackInfo

@@ -3,9 +3,9 @@
 // so test rigs can link the probe with stub hook functions (the pattern set
 // by kinematic_eval_probe/hook).
 //
-// Targets 2/3 (per-record drain 0x436D280, reset+repopulate 0x3712F90)
+// Targets 2/3 (per-record drain 0x436D5E0, reset+repopulate 0x3713290)
 // carry this file's own CodeHooks. Targets 0/1 (the worker entries
-// 0x43AF480/0x43ADE80) already carry the kinematic eval hook's patch --
+// 0x43AF7E0/0x43AE1E0) already carry the kinematic eval hook's patch --
 // CodeHook refuses to patch a function whose first instruction is a jump --
 // so they are observed through that hook's job-0/1 relays instead; the
 // attach below holds the eval gate open via kinematicEvalSchedulerAttach()

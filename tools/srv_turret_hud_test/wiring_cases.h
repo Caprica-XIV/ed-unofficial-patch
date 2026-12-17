@@ -374,8 +374,8 @@ static bool wiredAnchor(const std::string& module, const std::string& hook, cons
     const size_t sum = found(rule) ? hook.find("if (r == st::PlacementMove::kAdded) {", rule) : npos;
     const size_t handed = found(sum) ? hook.find("return forward(iface, reinterpret_cast<uintptr_t>(Q), r8, r9);", sum) : npos;
     const bool adds = found(rule) && found(handed) && hook.find("return", sum) == handed && !found(hook.find("0x15B0")) && !found(hook.find("0x15F0")) && !found(hook.find("volatile uint32_t*"));
-    const bool pinned = found(hook.find("constexpr uintptr_t kSetterRva = 0x38D4090;")) && found(hook.find("constexpr uintptr_t kObjectVtableRva = 0x55C9630;")) &&
-                        found(hook.find("constexpr uintptr_t kInterfaceVtableRva = 0x55C9760;")) && found(hook.find("constexpr uint32_t kStamp = 0x6B1F1CCFu, kImageSize = 0x64DC000u;")) &&
+    const bool pinned = found(hook.find("constexpr uintptr_t kSetterRva = 0x38D4350;")) && found(hook.find("constexpr uintptr_t kObjectVtableRva = 0x55C9690;")) &&
+                        found(hook.find("constexpr uintptr_t kInterfaceVtableRva = 0x55C97C0;")) && found(hook.find("constexpr uint32_t kStamp = 0x6B2311B2u, kImageSize = 0x64DC000u;")) &&
                         hook.find("if (stamp != kStamp || size != kImageSize) {", hook.find("RadarAnchorHookState srvRadarAnchorArm(char* whyOut, size_t cap) {")) <
                             hook.find("RadarAnchorHookState srvRadarAnchorState() {") &&   // the setter's own arm checks the build (the slot camera's arm has its own check)
                         found(hook.find("{0x48, 0x83, 0xEC, 0x48, 0x0F, 0x10, 0x02, 0x0F, 0x11, 0x81, 0x28, 0x15, 0x00, 0x00, 0x0F, 0x10, 0x4A, 0x10}")) &&
@@ -460,7 +460,7 @@ static bool wiredSlotCamera(const std::string& module, const std::string& hook, 
     const size_t armFn = hook.find("RadarAnchorHookState srvRadarSlotArm() {");
     const size_t stamp = found(armFn) ? hook.find("if (stamp != kStamp || size != kImageSize) {", armFn) : npos;
     const size_t patched = found(stamp) ? hook.find("installHook(s->slot, target, kSlotPrologue, kSlotPrologueBytes, reinterpret_cast<const void*>(&slotHooked), \"srv-radar-slot\");", stamp) : npos;
-    const bool pinned = found(hook.find("constexpr uintptr_t kSlotRva = 0x372E360;")) && found(hook.find("constexpr uintptr_t kSlotVtableRva = 0x55B1A88;")) &&
+    const bool pinned = found(hook.find("constexpr uintptr_t kSlotRva = 0x372E660;")) && found(hook.find("constexpr uintptr_t kSlotVtableRva = 0x55B1AF8;")) &&
                         found(hook.find("{0x40, 0x55, 0x41, 0x56, 0x41, 0x57, 0x48, 0x8D, 0xAC, 0x24, 0x00, 0xF9, 0xFF, 0xFF, 0x48, 0x81, 0xEC, 0x00, 0x08, 0x00, 0x00}")) && found(patched) &&
                         found(hook.find("s->slotVtable = base + kSlotVtableRva;"));
     const size_t fn = hook.find("uintptr_t __fastcall slotHooked(uintptr_t slot, uintptr_t cam, uintptr_t r8, uintptr_t r9) noexcept {");
@@ -701,14 +701,14 @@ static void wiringCases() {
     check(wiredWriters(vscreen, module), "the radar picture's writers: the terrain schematic's and the Scorpion icon's render targets recorded from the draw path, a billboard matched on this frame's alone");
     check(!wiredWriters(replaced(vscreen, "if (owner && srvTurretRadarWritersOn()) srvTurretRadarWriterDraw(self, bindingShaderHash(BindSlot::Vs));", ""), module),
           "control: no writer watch (no billboard can match) trips the pin");
-    check(wiredSlotCamera(module, anchorHook, mathText), "camera mode: a zero setter offset and no yield, the slot hook pinned to build 337574 and quiet, the moved copy for a radar slot only, rebased then moved with VP dirty, D published, the radar's own billboards on the regular path");
+    check(wiredSlotCamera(module, anchorHook, mathText), "camera mode: a zero setter offset and no yield, the slot hook pinned to build 337764 and quiet, the moved copy for a radar slot only, rebased then moved with VP dirty, D published, the radar's own billboards on the regular path");
     check(!wiredSlotCamera(module, anchorHook, replaced(mathText, "mode == RadarAnchorMode::kCamera || radarForwardCm <= 0) return o;", "radarForwardCm <= 0) return o;")), "control: camera mode that still moves the placement trips the pin");
     check(!wiredSlotCamera(replaced(module, "on && setterMode && a.state", "on && a.state"), anchorHook, mathText), "control: camera mode with the anchor yield trips the pin");
     check(!wiredSlotCamera(module, replaced(anchorHook, "if (radar <= 0) return forward(slot, cam, r8, r9);", "(void)radar;"), mathText), "control: the moved camera handed to a slot that is not the radar's trips the pin");
     check(!wiredSlotCamera(module, anchorHook, replaced(mathText, "    flags |= kCamVpDirty;\n", "")), "control: the moved camera without VP marked dirty trips the pin");
     check(!wiredSlotCamera(module, replaced(anchorHook, "    st::cameraRebase(copy, cam);\n", ""), mathText), "control: a copy whose plane pointers still point into the game's camera trips the pin");
     check(!wiredSlotCamera(module, replaced(anchorHook, "0x48, 0x81, 0xEC, 0x00, 0x08, 0x00, 0x00}", "0x48, 0x81, 0xEC, 0x00, 0x09, 0x00, 0x00}"), mathText), "control: a drifted slot prologue trips the pin");
-    check(!wiredSlotCamera(module, replaced(anchorHook, "constexpr uintptr_t kSlotRva = 0x372E360;", "constexpr uintptr_t kSlotRva = 0x372E370;"), mathText), "control: a drifted slot address trips the pin");
+    check(!wiredSlotCamera(module, replaced(anchorHook, "constexpr uintptr_t kSlotRva = 0x372E660;", "constexpr uintptr_t kSlotRva = 0x372E670;"), mathText), "control: a drifted slot address trips the pin");
     check(!wiredSlotCamera(module, replacedLast(anchorHook, "if (stamp != kStamp || size != kImageSize) {", "if (false) {"), mathText), "control: a slot hook armed without the build check trips the pin");
     check(!wiredSlotCamera(module, replaced(anchorHook, "    const float back = floatOf(s->slotBack.load(std::memory_order_relaxed));\n", "    const float back = floatOf(s->slotBack.load(std::memory_order_relaxed));\n    Log::get().note(\"slot\");\n"), mathText),
           "control: a slot hook that logs on the game thread trips the pin");

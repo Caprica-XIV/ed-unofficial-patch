@@ -5,7 +5,7 @@
 // Every Scaleform render-to-texture panel -- the cockpit's panels, the
 // menus, station services, the menu's 16:9 screen -- is sized by the game as
 // stage x W_ui x k / 1920 (/ 1080 for a view wider than 16:9), inlined in
-// the panel init FUN_144600CC0 and the view-change recompute FUN_144601940.
+// the panel init FUN_144601080 and the view-change recompute FUN_144601D00.
 // The four DIVSS operands of those divisions are pointed at two EDVR floats
 // in a page within rel32 of the image, holding 1920 x f and 1080 x f with
 // f = (W_ui x k) / (W_out x k_out) / T (clamped to [1/4, 1]), so the game
@@ -34,7 +34,7 @@
 //
 // SAFETY. Build-keyed: the PE stamp and image size, both sites' 30 bytes,
 // the two functions' prologues and the three constants they read must be
-// build 337574's exactly, or nothing is written and one line says which
+// build 337764's exactly, or nothing is written and one line says which
 // check failed. The operands are swapped once, the first time the key is on
 // (all four or none, VirtualProtect and FlushInstructionCache as
 // vscreen_res.cpp does); after that only the floats change -- aligned data
@@ -44,9 +44,9 @@
 // floats go back to 1080 and 1920, the game's own values. Unload: the
 // original operands are written back. The float page is never freed.
 //
-// THE CURSOR WINDOW. The one side reader of a panel's (w, h), FUN_1445CF6C0
+// THE CURSOR WINDOW. The one side reader of a panel's (w, h), FUN_1445CFA80
 // (panel vtbl +0x198), divides the panel's own size (+0x3B8/+0x3C0, which
-// FUN_144601940 writes from these divisions) by the UI screen's (the
+// FUN_144601D00 writes from these divisions) by the UI screen's (the
 // renderer record's width and height, which this does not scale): a
 // mouse-driven render-to-texture panel's cursor window grows by 1/f, up to
 // the whole screen, and the cursor moves across the panel more slowly for

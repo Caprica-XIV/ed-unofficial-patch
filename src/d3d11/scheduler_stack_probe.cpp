@@ -55,10 +55,10 @@ uintptr_t SchedulerStackProbe::executableEndRva(const uint8_t* h,size_t len) noe
 
 const char* SchedulerStackProbe::targetName(uint32_t target) noexcept {
     switch(target) {
-        case 0:return "worker-entry-1443AF480";
-        case 1:return "worker-entry-1443ADE80";
-        case 2:return "record-drain-14436d280";
-        case 3:return "reset-repopulate-143712f90";
+        case 0:return "worker-entry-1443AF7E0";
+        case 1:return "worker-entry-1443AE1E0";
+        case 2:return "record-drain-14436d5e0";
+        case 3:return "reset-repopulate-143713290";
     }
     return "unknown";
 }

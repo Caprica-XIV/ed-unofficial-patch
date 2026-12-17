@@ -184,11 +184,11 @@ static void caseLocate() {
     SyntheticPe pe;
     cd::Located loc;
     check(cd::locate(pe.buf.data(), pe.buf.size(), &loc) && loc.testBoxRva == cd::kTestBoxRva && loc.testSphereRva == cd::kTestSphereRva,
-          "C4 valid build 337574 image locates TestBox and TestSphere");
+          "C4 valid build 337764 image locates TestBox and TestSphere");
 
     // Wrong timestamp refuses cleanly.
     pe.setStamp(cd::kExpectedTimestamp + 1u);
-    check(!cd::locate(pe.buf.data(), pe.buf.size(), &loc) && std::strstr(loc.why, "337574") != nullptr,
+    check(!cd::locate(pe.buf.data(), pe.buf.size(), &loc) && std::strstr(loc.why, "337764") != nullptr,
           "C4 wrong PE timestamp stands down");
     pe.setStamp(cd::kExpectedTimestamp);
 
@@ -219,7 +219,7 @@ static void caseLocate() {
 
     // Check log formatting helpers produce non-empty readable lines.
     char line[360];
-    check(cd::formatLive(line, sizeof(line), cd::kTestBoxRva, cd::kTestSphereRva, "verified") > 0 && std::strstr(line, "0x28D2BB0") != nullptr,
+    check(cd::formatLive(line, sizeof(line), cd::kTestBoxRva, cd::kTestSphereRva, "verified") > 0 && std::strstr(line, "0x28D2F30") != nullptr,
           "C4 formatLive includes TestBox RVA");
     check(cd::formatPrevented(line, sizeof(line), "PS_Doorway_Wide_01", cd::Site::Eval, cd::TestKind::Box, 0u) > 0 &&
               std::strstr(line, "PS_Doorway_Wide_01") != nullptr && std::strstr(line, "eval/TestBox") != nullptr,
@@ -251,7 +251,7 @@ static bool has(const std::string& text, const char* needle) { return text.find(
 
 // Build a synthetic executable module backed by VirtualAlloc so CodeHook can really patch
 // TestBox and TestSphere inside it and execute them!
-// Synthetic TestBox (0x28D2BB0): matches the 24-byte prologue prefix up to stolen bytes, returns
+// Synthetic TestBox (0x28D2F30): matches the 24-byte prologue prefix up to stolen bytes, returns
 // *(const uint8_t*)r8 (so the caller controls whether native MOC says 0=occluded or 1=visible!).
 // Wait: locate() checks all 24 bytes of kTestBoxHead and kTestSphereHead! So we place the
 // exact 24 bytes... wait: kTestBoxHead ends with `48 81` (sub rsp, imm32), and kTestSphereHead
@@ -264,9 +264,9 @@ static bool has(const std::string& text, const char* needle) { return text.find(
 //     epilogue: add rsp, 0x200; pop r14; pop rdi; pop rbp; mov rbx,[rsp+18h]; mov rsi,[rsp+20h]; ret
 //   TestSphere:
 //     [0..21]: sub rsp,38h; movups xmm0,[r9]; lea r9,[rsp+20h]; shufps xmm0,xmm0,0; movaps [rsp+20h],xmm0
-//     [22..26]: E8 D5 FC FF FF  -> calls (0x28D3610 + 27 + (-811)) = 0x28D3300!
+//     [22..26]: E8 D5 FC FF FF  -> calls (0x28D3990 + 27 + (-811)) = 0x28D3680!
 //     [27..31]: add rsp, 38h; ret
-//     And at 0x28D3300 (synthetic TestAABB): movzx eax, byte ptr [r8]; ret!
+//     And at 0x28D3680 (synthetic TestAABB): movzx eax, byte ptr [r8]; ret!
 struct SyntheticExecImage {
     uint8_t* base = nullptr;
     SyntheticExecImage() {
@@ -306,18 +306,18 @@ struct SyntheticExecImage {
             };
             std::memcpy(p + cd::kTestBoxHeadBytes, tail, sizeof(tail));
         }
-        // Synthetic TestSphere at kTestSphereRva + synthetic TestAABB at 0x28D3300
+        // Synthetic TestSphere at kTestSphereRva + synthetic TestAABB at 0x28D3680
         {
             uint8_t* p = base + cd::kTestSphereRva;
             std::memcpy(p, cd::kTestSphereHead, cd::kTestSphereHeadBytes);
             const uint8_t tail[] = {
-                0xFC, 0xFF, 0xFF,                         // (E8 D5) FC FF FF -> call 0x28D3300
+                0xFC, 0xFF, 0xFF,                         // (E8 D5) FC FF FF -> call 0x28D3680
                 0x48, 0x83, 0xC4, 0x38,                   // add rsp, 0x38
                 0xC3,                                     // ret
             };
             std::memcpy(p + cd::kTestSphereHeadBytes, tail, sizeof(tail));
 
-            uint8_t* aabb = base + 0x28D3300u;
+            uint8_t* aabb = base + 0x28D3680u;
             const uint8_t aabbCode[] = {0x41, 0x0F, 0xB6, 0x00, 0xC3};   // movzx eax, byte ptr [r8]; ret
             std::memcpy(aabb, aabbCode, sizeof(aabbCode));
         }
@@ -338,7 +338,7 @@ static void caseLiveHook() {
     edvr::carrierDoorOcclusionTestReset();
     edvr::carrierDoorOcclusionTestSetImage(img.base);
     edvr::carrierDoorOcclusionInstall();
-    check(edvr::carrierDoorOcclusionTestState().installed, "C5 production hook installs cleanly on build 337574 image");
+    check(edvr::carrierDoorOcclusionTestState().installed, "C5 production hook installs cleanly on build 337764 image");
     check(edvr::carrierDoorOcclusionTestLineCount() == 1, "C5 install logs one live line");
 
     const auto callBox = reinterpret_cast<OccTestFn>(img.base + cd::kTestBoxRva);

@@ -65,14 +65,14 @@ Game gameAt() {
 
 Memory fixture() {
     Memory m;
-    m.put(kC, A(0x52396F0));
-    m.put(kC + 0x10, A(0x52396F8));
+    m.put(kC, A(0x5239768));
+    m.put(kC + 0x10, A(0x5239770));
     m.put(kC + 0x30, kB);
     m.put(kC + 0x40, kB + 0xB8);
     m.put(kC + 0x58, uint64_t{1});
     m.put(kC + 0x60, kRoster);
     m.put(kC + 0x68, uint32_t{0});
-    m.put(kB, A(0x52399F0));
+    m.put(kB, A(0x5239A68));
     m.put(kB + 0x20, kName);
     for (unsigned i = 0; i < 11; ++i) m.put(kB + 0x28 + 8*i, i == 10 ? kC : uintptr_t{0});
     m.put(kName, uint64_t{8});
@@ -85,8 +85,8 @@ Memory fixture() {
     m.putBytes(kC + 0x70 + 0x40, poseData, sizeof(poseData));
     m.put(kRoster, kActivity);
     m.put(kActivity, kVtable);
-    m.put(kVtable + 0x20, A(0x8C1A00));
-    m.put(kVtable + 0x28, A(0x52A660));
+    m.put(kVtable + 0x20, A(0x8C1A80));
+    m.put(kVtable + 0x28, A(0x52A620));
     m.put(kActivity - 4, uint8_t{1});
     m.put(kActivity + 8, kActivityName);
     m.put(kActivity - 0x20, kBase + 0x12345);
@@ -100,12 +100,12 @@ Memory nestedFixture(float weight) {
     Memory m = fixture();
     const uintptr_t nestedActivity = kNestedStack + 0x98;
     m.put(kRoster, nestedActivity);
-    m.put(nestedActivity, A(0x523A110));
-    m.put(A(0x523A110) + 0x20, A(0x10B70E0));
-    m.put(A(0x523A110) + 0x28, A(0x10B6C8C));
+    m.put(nestedActivity, A(0x523A188));
+    m.put(A(0x523A188) + 0x20, A(0x10B7160));
+    m.put(A(0x523A188) + 0x28, A(0x10B6D0C));
     m.put(nestedActivity - 0xA0, kNestedConfig);
     m.put(kNestedConfig + 0x34, weight);
-    m.put(kNestedStack, A(0x523A098));
+    m.put(kNestedStack, A(0x523A110));
     m.put(kNestedStack + 0x20, kNestedName);
     m.put(kNestedStack + 0x1B8, kC);
     m.put(kNestedName, uint64_t{10});
@@ -116,8 +116,8 @@ Memory nestedFixture(float weight) {
     for (unsigned i = 0; i < 11; ++i) {
         const uintptr_t child = kNestedFirst + 0x1000 * i;
         m.put(kNestedStack + 0x28 + 8 * i, child);
-        m.put(child, A(0x52396F0));
-        m.put(child + 0x10, A(0x52396F8));
+        m.put(child, A(0x5239768));
+        m.put(child + 0x10, A(0x5239770));
         m.put(child + 0x30, kNestedStack);
         m.put(child + 0x40, i ? kNestedFirst + 0x1000 * (i - 1) + 0x70 : kB + 0xB8);
         m.put(child + 0x58, uint64_t{0});
@@ -132,24 +132,24 @@ Memory nestedFixture(float weight) {
 Memory placedFixture() {
     Memory m = fixture();
     const uintptr_t object = kActivity - 0x20;
-    const uintptr_t placedVtable = A(0x523D608);
+    const uintptr_t placedVtable = A(0x523D680);
     m.put(kActivity, placedVtable);
-    m.put(object, A(0x523D598));
-    m.put(placedVtable + 0x20, A(0x8C1A00));
-    m.put(placedVtable + 0x28, A(0x52A660));
+    m.put(object, A(0x523D610));
+    m.put(placedVtable + 0x20, A(0x8C1A80));
+    m.put(placedVtable + 0x28, A(0x52A620));
     m.put(object + 0x1E8, kPlacedRecord);
     m.put(kPlacedRecord + 8, kTarget);
     m.put(kPlacedRecord + 0x10, kProvider);
-    m.put(kProvider, A(0x53C0EA0)); // class is observed, semantics unknown
-    m.put(A(0x53C0EA0) + 0x20, A(0x52A660));
+    m.put(kProvider, A(0x53C0F50)); // class is observed, semantics unknown
+    m.put(A(0x53C0F50) + 0x20, A(0x52A620));
     m.put(kTarget + 0xC0, int32_t{8});
     m.put(object + 0x10, kConfig);
     m.put(kConfig + 0x14, int32_t{1});
     m.put(kConfig + 0x18, int32_t{0});
     m.put(object + 0x188, int32_t{-1});
     m.put(object + 0x190, kOverride);
-    m.put(kOverride, A(0x540C2B8));
-    m.put(A(0x540C2B8) + 0x70, kBase + 0x123456);
+    m.put(kOverride, A(0x540C358));
+    m.put(A(0x540C358) + 0x70, kBase + 0x123456);
     float matrix[16]{};
     matrix[0] = matrix[5] = matrix[10] = matrix[15] = 1.0f;
     matrix[12] = 10.0f;
@@ -434,7 +434,7 @@ bool testCapture() {
         activeResult->stages[0].inactiveNestedOmitted != 0) return false;
 
     Memory unknown = nestedFixture(1.0f);
-    unknown.put(A(0x523A110) + 0x20, kBase + 0x123456);
+    unknown.put(A(0x523A188) + 0x20, kBase + 0x123456);
     auto unknownResult = std::make_unique<Snapshot>(); unknownResult->source = kC + 0x70;
     capture(&Memory::read, &unknown, gameAt(), *unknownResult);
     if (!unknownResult->complete || unknownResult->stageCount != 12 ||
@@ -475,8 +475,8 @@ bool testPlaced() {
     if (!s->complete || s->placedSeen != 1 || s->placedCount != 1 || s->placedOverflow) return false;
     const PlacedDetail& d = s->placed[0];
     if (!d.identityComplete || !d.providerPresent || !d.providerKnown || !d.overridePresent ||
-        d.provider != kProvider || d.providerVtable != A(0x53C0EA0) ||
-        d.providerFn != A(0x52A660) || d.overrideFn != kBase + 0x123456 ||
+        d.provider != kProvider || d.providerVtable != A(0x53C0F50) ||
+        d.providerFn != A(0x52A620) || d.overrideFn != kBase + 0x123456 ||
         d.targetRef != kTarget || !d.targetStateRead || d.targetState != 8 ||
         !d.validatorKnown || !d.valid5 || !d.valid8 || !d.overrideEligible || !d.poseStable ||
         !d.localRead || !d.cacheRead || !d.finalRead ||
@@ -615,8 +615,8 @@ bool testPlaced() {
 bool testResolved() {
     // Build 337337: every address is base + its table RVA.
     const Game known = gameAt();
-    if (!known.found() || known.at[kChildVtable] != kBase + 0x52396F0 || known.at[kStackVtable] != kBase + 0x52399F0 ||
-        known.at[kPlacedProviders + 15] != kBase + 0xFB7E40) return false;
+    if (!known.found() || known.at[kChildVtable] != kBase + 0x5239768 || known.at[kStackVtable] != kBase + 0x5239A68 ||
+        known.at[kPlacedProviders + 15] != kBase + 0xFB7EE0) return false;
     // Not found: any one address the resolver did not find (0) keeps the capture from arming.
     for (unsigned i = 0; i < kGameAddresses; ++i) {
         Game g = known; g.at[i] = 0;
@@ -639,7 +639,7 @@ bool testResolved() {
         s->complete && s->placedCount == 1 && s->placed[0].identityComplete && s->placed[0].providerKnown &&
         s->placed[0].overrideEligible && t->complete && t->stageCount == 12 &&
         !u->complete && std::strcmp(u->failure, "source-child-guard") == 0 &&
-        rva(kBase + 0x2863979, kBase, 0x6200000) == 0x2863979 && rva(kBase + 0x6200000, kBase, 0x6200000) == 0 &&
+        rva(kBase + 0x2863CF9, kBase, 0x6200000) == 0x2863CF9 && rva(kBase + 0x6200000, kBase, 0x6200000) == 0 &&
         rva(kBase - 1, kBase, 0x6200000) == 0;
 }
 

@@ -727,9 +727,9 @@ inline bool sphereOverlapsBox(const float o[3], float radius, const float half[3
     return std::isfinite(radius) && radius >= 0.0f && d2 <= radius * radius;
 }
 
-// Built v12: the off-screen emulation's steps, in Elite's order (decomp_431AFE0.txt lines 99 to 102; bytes 0x43A8D61..0x43A8D80). Kind 1: the byte
-// store [coll+0x629] = 0. Kind 2: the call of 0x43DB8B0 with rcx = coll+0x300 (the owner count reset). Kind 3: the call of 0x4343260 with rcx = the
-// pipe, only when the pipe is non-null (it adds 0x78 and jumps to 0x43DB8B0: pipe+0x31C). Returns the number of steps written to kinds and args.
+// Built v12: the off-screen emulation's steps, in Elite's order (decomp_431AFE0.txt lines 99 to 102; bytes 0x43A90C1..0x43A90E0). Kind 1: the byte
+// store [coll+0x629] = 0. Kind 2: the call of 0x43DBC30 with rcx = coll+0x300 (the owner count reset). Kind 3: the call of 0x43435C0 with rcx = the
+// pipe, only when the pipe is non-null (it adds 0x78 and jumps to 0x43DBC30: pipe+0x31C). Returns the number of steps written to kinds and args.
 inline int offScreenSteps(uintptr_t coll, uintptr_t pipe, int* kinds, uintptr_t* args) noexcept {
     int n = 0;
     kinds[n] = 1;
@@ -1404,7 +1404,7 @@ inline uint64_t textKey(const char* s) noexcept {
 }
 
 // Built v14.18 (2026-10-13, the store hook's identity gate): the admission store's sixteen prologue bytes in build 337337. store_hook.cpp detours
-// FUN_14439FB40 by them, and the identity check comes first.
+// FUN_14439FEA0 by them, and the identity check comes first.
 inline constexpr uint8_t kStorePrologue[16] = {0x40, 0x55, 0x53, 0x56, 0x57, 0x41, 0x56, 0x41, 0x57, 0x48, 0x8D, 0xAC, 0x24, 0x68, 0xFE, 0xFF};
 
 // The store hook's install decision (store_hook.cpp installOnce), issue 124's pilot of the signature resolver (src\common\game_build.h).
