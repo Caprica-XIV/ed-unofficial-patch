@@ -152,7 +152,9 @@ constexpr uintptr_t kHeapType = 0x510;                // heap: int32, 3 is a des
 constexpr int32_t kHeapTypeDescriptors = 3;
 
 constexpr uintptr_t kManagerGlobalRva = 0x5FE34E0;    // qword: the heap manager, the static object below
-constexpr uintptr_t kManagerObjectRva = 0x5F28120;
+// The object, in zero-filled .data.  The function that stores the global builds its address (lea rcx, aligned down to 16;
+// 0x55CA95..0x55CAA9 on build 337764): a retarget reads it there.
+constexpr uintptr_t kManagerObjectRva = 0x5FED7A0;
 constexpr uintptr_t kManagerTable = 0x1400;           // 16 entries of {heap, heap + 0x10}
 constexpr uintptr_t kManagerDefaultHeap = 0x1500;     // qword
 constexpr uintptr_t kManagerCount = 0x1510;           // u64

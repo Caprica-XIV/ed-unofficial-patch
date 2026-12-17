@@ -646,7 +646,7 @@ void sourcePins(const std::string& root) {
     bool allPins = true;
     for (const char* rva : rvas) allPins = allPins && count(glue, (std::string("{") + rva + ",").c_str()) == 1;
     check(allPins, "M11.pins: the eighteen byte pins of the two groups are each in the table once, at the RVA they were read at");
-    check(at(glue, "kRendererGlobalRva = 0x5FE3330") != none && at(glue, "kManagerGlobalRva = 0x5FE34E0") != none && at(glue, "kManagerObjectRva = 0x5F28120") != none,
+    check(at(glue, "kRendererGlobalRva = 0x5FE3330") != none && at(glue, "kManagerGlobalRva = 0x5FE34E0") != none && at(glue, "kManagerObjectRva = 0x5FED7A0") != none,
           "M11.pins: the two globals and the manager's static object");
 
     // build.bat: the glue is on a line of its own in d3d11.dll's source list, and the rig has its label.
