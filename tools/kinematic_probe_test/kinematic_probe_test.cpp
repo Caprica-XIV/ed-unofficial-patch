@@ -291,7 +291,7 @@ void casePhysNodes() {
 }
 
 // Draw-item-builder bucket counts (the census join, perf arc): per-session
-// counters for the FUN_144341F00 bracket. A wild entry walk counts and
+// counters for the FUN_144342260 bracket. A wild entry walk counts and
 // returns early; an empty walk counts separately; an exit fault drops the
 // call's items but keeps its bucket count; overflow and negative deltas
 // accumulate; the maxima track only what their path measured.
@@ -337,9 +337,9 @@ void caseDirectBuild() {
           "9: producer 1 keeps a separate stat set (index 2 ignored)");
     std::ostringstream j;
     p.writeJson(j);
-    check(j.str().find("\"bucket_items_direct\":[{\"producer\":\"fun_1443a0900\","
+    check(j.str().find("\"bucket_items_direct\":[{\"producer\":\"fun_1443a0c60\","
                        "\"calls\":3,\"items\":47,\"neg_deltas\":1,\"read_faults\":1,"
-                       "\"max_items_per_call\":40},{\"producer\":\"fun_14370ea20\","
+                       "\"max_items_per_call\":40},{\"producer\":\"fun_14370ed20\","
                        "\"calls\":1,\"items\":900,\"neg_deltas\":0,\"read_faults\":0,"
                        "\"max_items_per_call\":900}]") != std::string::npos,
           "9: both producers serialize");

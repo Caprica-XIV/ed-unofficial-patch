@@ -1,19 +1,19 @@
 #pragma once
 // The concourse cull's VR bake (TEMPORARY, docs\concourse-cull-2026-11-05.md, "Flight 51 results" and after): its pure half. The flat bake moves flat's one camera to the room's
-// centre (concourse_camera_test.cpp); in VR the eye cameras are built by 0x2885800 from the base the eye stub sees (native_preview_camera.cpp), so the bake writes that base.
+// centre (concourse_camera_test.cpp); in VR the eye cameras are built by 0x2885B80 from the base the eye stub sees (native_preview_camera.cpp), so the bake writes that base.
 // Nothing here touches D3D, the game or a lock: tools\optimized_station_test checks every helper.
 //
 // THE CONVENTIONS, as read in the code (build 337337 unless said):
 // - Elite's rows. A pose is four rows of four floats (previewcam::Pose: v[r * 4 + c]); rows 0 to 2 are the basis, row 3 the translation, and lane 3 of each row is not Elite's.
-//   A point goes p' = p * M (row vectors). previewcam::compose(local, base) is Elite's multiply, local first (native_preview_camera_core.h; 0x2885800 composes its eye
+//   A point goes p' = p * M (row vectors). previewcam::compose(local, base) is Elite's multiply, local first (native_preview_camera_core.h; 0x2885B80 composes its eye
 //   matrix with the base exactly so, analysis\decomp\decomp_283FA20_334925.txt: eye row r = M row r times the base's 3x3, plus the base's row 3 for r = 3).
-// - The eye cameras. 0x2885800 builds eye_i = M_i * B, with B its pose argument (the stub's pose: 0x288B510's stack copy of W+0x3330) and M_i Elite's own eye matrix, which
-//   0x4E3D00 makes as E_i * H (scratchpad dis_4E2640.txt: GetEyeToHeadTransform at vfn+0x20, then the head, then each row of E times H's rows plus H's row 3 for row 3).
-// - The camera. 0x28C19C0 takes forward = normalize(row 2), right = normalize(row 1 x row 2), up = forward x right, position = row 3 (dis_287B330.txt), and the view looks
+// - The eye cameras. 0x2885B80 builds eye_i = M_i * B, with B its pose argument (the stub's pose: 0x288B890's stack copy of W+0x3330) and M_i Elite's own eye matrix, which
+//   0x4E3CC0 makes as E_i * H (scratchpad dis_4E2640.txt: GetEyeToHeadTransform at vfn+0x20, then the head, then each row of E times H's rows plus H's row 3 for row 3).
+// - The camera. 0x28C1D40 takes forward = normalize(row 2), right = normalize(row 1 x row 2), up = forward x right, position = row 3 (dis_287B330.txt), and the view looks
 //   along +forward (flat's camera, the same object: "Flight 24: the row at the room's up looked up"). So a frame's rows are right, up, forward with right = up x forward,
 //   which is the cyclic order of a proper rotation (row 0 x row 1 = row 2).
 // - The head. The runtime hands Elite OpenVR's 3x4 (column vectors, x right, y up, z back). Elite converts the head to S*H*S, S = diag(1, 1, -1), and takes the eye-to-head raw,
-//   so EDVR hands it S*E*S (openvr_system.cpp GetEyeToHeadTransform; docs\canted-projection.md 2026-10-09: 0x4E4D50 emulated equals S*H*S, the product is E @ H). In Elite's rows
+//   so EDVR hands it S*E*S (openvr_system.cpp GetEyeToHeadTransform; docs\canted-projection.md 2026-10-09: 0x4E4D10 emulated equals S*H*S, the product is E @ H). In Elite's rows
 //   either becomes G(X) = (S X S) transposed: G(X)[i][j] = s_i s_j X[j][i], row 3 = (t_x, t_y, -t_z). G(X * E) = G(E) * G(X), so eye_i = G(E_i) * G(H) * B.
 // - The aim. For a face with rows D (right, up, forward, the centre), B = G(H)^-1 * D gives eye_i = G(E_i) * D while Elite's head is the H read: each eye sits at the centre
 //   less its own eye-to-head offset, looking along the face. Elite multiplies in a head a frame newer, so the frame's own rows (cb1 269..278) are what the capture uses.

@@ -14,15 +14,15 @@
 namespace edvr {
 namespace avh {
 
-// ---- A. the skeleton interface, the pose walk and the slot checks (build 337574) -----------------------------------------------------------------------
+// ---- A. the skeleton interface, the pose walk and the slot checks (build 337764) -----------------------------------------------------------------------
 // The verified addresses of the build the census reads (found by the flights' skeleton instruments, since retired; the arc doc has the evidence).
-constexpr uintptr_t kRrVtableRva = 0x5658970, kAoVtableRva = 0x5231378;
+constexpr uintptr_t kRrVtableRva = 0x5658A50, kAoVtableRva = 0x52313E8;
 constexpr uint32_t kHeadSlots = 4;                                                    // the slots used: +0x18, +0x30, +0x48, +0x58
 constexpr uint32_t kHeadSlotIndex[kHeadSlots] = {3, 6, 9, 11};
-constexpr uintptr_t kRrFunctions[kHeadSlots] = {0x4489860, 0x1009B90, 0x44850E0, 0x4484E10};
-constexpr uintptr_t kAoFunctions[kHeadSlots] = {0x100A390, 0x1009B90, 0x1009F30, 0x1009D90};
+constexpr uintptr_t kRrFunctions[kHeadSlots] = {0x4489BE0, 0x1009C30, 0x4485460, 0x4485190};
+constexpr uintptr_t kAoFunctions[kHeadSlots] = {0x100A430, 0x1009C30, 0x1009FD0, 0x1009E30};
 constexpr uint32_t kRrCachedFlag = 0x2C0, kAoCachedFlag = 0xF8;                      // iface+: the joint matrices are cached when it is non-zero
-constexpr uintptr_t kHeadNameRva = 0x5609EF0, kFootLNameRva = 0x561F238, kFootRNameRva = 0x561F250;
+constexpr uintptr_t kHeadNameRva = 0x5609FD0, kFootLNameRva = 0x561F318, kFootRNameRva = 0x561F330;
 inline constexpr char kHeadName[] = "def_c_head_joint";
 inline constexpr char kPovName[] = "def_c_povCamera_joint";
 inline constexpr char kFootLName[] = "def_l_foot_joint";
@@ -34,7 +34,7 @@ enum class HeadKind : uint8_t { None = 0, Runtime = 1, Animated = 2 };
 // ---- the joints by WALKING THE ANIMATED POSE ---------------------------------------------------------------------------------------------------
 // F5: the cached +0x58 head did not drop when the commander crouched, and +0x48 drifted 12 m (a frame that is not the free camera's). The cached matrices
 // are only maintained for joints the game asked for (SetAttachJoint marks a joint and its ancestors), so the walk composes the joints from the animated pose
-// itself, exactly as the game's uncached path does (FUN 0x100A150, read and its quaternion constants evaluated against the exe's own data):
+// itself, exactly as the game's uncached path does (FUN 0x100A1F0, read and its quaternion constants evaluated against the exe's own data):
 //   P = GetPoseData(): the u16 at P+0 is the joint count; *(P+0x48) -> the local transforms, 32 bytes a joint: position vec4 at +0 (x,y,z,w), rotation
 //   quaternion (x,y,z,w) at +0x10; *(P+0x50) -> the u16 parent of each joint (0xFFFF = root); *(P+0x18) -> the u16 name hashes.
 //   Row-vector convention: the joint's matrix is R(q) with its position as the fourth row, and the model-space matrix is joint x parent x grandparent ...

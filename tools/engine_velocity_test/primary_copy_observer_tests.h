@@ -1,6 +1,6 @@
 #pragma once
-// Cost and behaviour of the two job-thread observers that watch Elite's list merge (FUN_1443DC2E0) and typed-dictionary
-// clear (FUN_1436F3B30), plus the pool copier's mutex, against the in-process fake of the engine's dictionary/list memory.
+// Cost and behaviour of the two job-thread observers that watch Elite's list merge (FUN_1443DC660) and typed-dictionary
+// clear (FUN_1436F3E30), plus the pool copier's mutex, against the in-process fake of the engine's dictionary/list memory.
 // docs\flat-cz-fps-2026-10-11.md. The benchmark (--bench) is opt-in: the normal rig run never executes it.
 #include "primary_copy_tests.h"
 #include <algorithm>

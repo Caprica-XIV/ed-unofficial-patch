@@ -4,7 +4,7 @@
 // no config key, nothing on screen, nothing in motion, and nothing at all while no run is armed. It exists to answer
 // one question with data nobody has seen yet: is the bone palette the game leaves in its OTHER 8 MB buffer, during
 // frame N, bit for bit the palette it used for frame N-1? (fRenderSkinningProcessorNode swaps GpuTransformData and
-// PrevGpuTransformData every frame, FUN_144D04DE0, RVA 0x4D04DE0; the evidence is decompiled code and a parity
+// PrevGpuTransformData every frame, FUN_144D05200, RVA 0x4D05200; the evidence is decompiled code and a parity
 // pattern, not two consecutive frames.)
 //
 // What a run keeps, for the ledger's 20 frames:

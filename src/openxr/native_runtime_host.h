@@ -931,7 +931,7 @@ class NativeRuntimeHost : public SystemSource, public FrameSink, public Composit
       slot,index,unsigned(property),unsigned(error),stack.gameFrames,stack.rvas);
   }
   // Every answer to the game's GetHiddenAreaMesh that carried a mesh (not the rate-limited trace below): the eye's bit is set and stays set, as Elite's own count for
-  // the eye does once it holds a non-empty mesh (RVA 0x4E5FD0 stores the count only when vertex data comes back; 0x4E5C60 tests either eye's count).
+  // the eye does once it holds a non-empty mesh (RVA 0x4E5F90 stores the count only when vertex data comes back; 0x4E5C20 tests either eye's count).
   void noteHiddenMeshServed(unsigned eye) noexcept override {
     if(eye<2)hiddenMeshServedEyes.fetch_or(1u<<eye,std::memory_order_release);
   }

@@ -16,13 +16,13 @@
 namespace edvr {
 namespace avh {
 
-// ---- identity: build 337574 ---------------------------------------------------------------------------------------------
-constexpr uintptr_t kControllerRva = 0x2E3F8F0;   // VesselCameraMountControl's update (rcx = the controller), vtable only
-constexpr uintptr_t kAvatarFadeRva = 0x3E62480;   // AvatarModelComponent's per-frame dither fade (rcx = the component, void): the head hiding's hook
+// ---- identity: build 337764 ---------------------------------------------------------------------------------------------
+constexpr uintptr_t kControllerRva = 0x2E3FC50;   // VesselCameraMountControl's update (rcx = the controller), vtable only
+constexpr uintptr_t kAvatarFadeRva = 0x3E627A0;   // AvatarModelComponent's per-frame dither fade (rcx = the component, void): the head hiding's hook
 constexpr uintptr_t kFadeModeRva = 0x5F66048;     // int, .data: the dither fade's mode, -1 = auto (the game's own); when not -1 every avatar gets
                                                   // enabled = (mode != 0) and amount = the float at kFadeAmountRva
 constexpr uintptr_t kFadeAmountRva = 0x60E7EE8;   // float, .data (zero-initialised, so 0)
-constexpr uint32_t kExpectedTimestamp = 1797201103u;   // 0x6B1F1CCF: the PE TimeDateStamp and SizeOfImage the other build-keyed hooks use
+constexpr uint32_t kExpectedTimestamp = 1797460402u;   // 0x6B2311B2: the PE TimeDateStamp and SizeOfImage the other build-keyed hooks use
 constexpr uint32_t kExpectedImageSize = 105758720u;    // 0x64DC000
 
 constexpr size_t kControllerPrologueBytes = 15;
@@ -39,7 +39,7 @@ inline constexpr uint8_t kAvatarFadePrologue[kAvatarFadePrologueBytes] = {
 // The skeleton interface's FindJoint(const char* name) -> u16 (0xFFFF = none), shared by RuntimeRigComponent and AnimatedObject (rcx = the
 // interface, rdx = the name): native on foot hooks it (callback relay, original first) to learn which interfaces the game attaches the local
 // player's avatars to. `mov [rsp+8],rbx` is the first instruction, five bytes with no rip-relative displacement: CodeHook steals exactly five.
-constexpr uintptr_t kFindJointRva = 0x1009B90;
+constexpr uintptr_t kFindJointRva = 0x1009C30;
 constexpr size_t kFindJointPrologueBytes = 16;
 inline constexpr uint8_t kFindJointPrologue[kFindJointPrologueBytes] = {
     0x48, 0x89, 0x5C, 0x24, 0x08, 0x57, 0x48, 0x83, 0xEC, 0x20, 0x48, 0x8B, 0x01, 0x48, 0x8B, 0xFA};
@@ -224,14 +224,14 @@ struct Sink {
 // ---- hiding the head parts of the local third-person avatar ---------------------------------------------------------------------
 // The avatar (AvatarModelComponent, "AMC") keeps 54 parts at AMC+0x11C0 (334925: +0x11B0), 0x680 bytes each (the part enum is the index; the names are the table at
 // +0x5F64BF0). A part has up to four instances (variants k = 0..3 at entry+0x10+8k) and, per instance, a VIEW MASK qword at entry+0x5F0+8k that the game's
-// visibility job zeroes and ORs every frame and the submit job (the one that calls the dither fade, 0x3E62480, at 0x3DA4D5B) reads right after the fade:
-// an instance whose mask is zero is skipped (cmp qword ptr [r14],0 at 0x3DA4FFE). So a zero written after the fade returns removes the instance from every
+// visibility job zeroes and ORs every frame and the submit job (the one that calls the dither fade, 0x3E627A0, at 0x3DA507B) reads right after the fade:
+// an instance whose mask is zero is skipped (cmp qword ptr [r14],0 at 0x3DA531E). So a zero written after the fade returns removes the instance from every
 // view for that frame, race-free (the same thread), and nothing is restored: the game rewrites the masks next frame. (NOTES_p2.txt.)
 constexpr uintptr_t kPartNameTableRva = 0x5F64BF0;
 constexpr uint32_t kPartCount = 54;
 constexpr uint32_t kPartStride = 0x680, kPartVariants = 4;
 constexpr uint32_t kOffAmcParts = 0x11C0;          // the part entry: AMC + this + idx*stride (the instance and mask offsets below are inside it)
-constexpr uint32_t kOffPartClipMod = 0x610;        // F19: the entry's "pVertexClipAmount" modifier pointer (set by the item-apply function 0x3E662E0)
+constexpr uint32_t kOffPartClipMod = 0x610;        // F19: the entry's "pVertexClipAmount" modifier pointer (set by the item-apply function 0x3E66600)
 constexpr uint32_t kClipModAmount = 0x8, kClipModEnable = 0xC, kClipModDirty = 0xD;   // the modifier's float amount, enable byte, dirty byte (F19)
 constexpr uint32_t kOffAmcInstances = 0x11D0;      // AMC + this + idx*stride + 8k: instance k of part idx (0 = none)
 constexpr uint32_t kOffAmcMasks = 0x17B0;          // ...the view mask of instance k
@@ -285,14 +285,14 @@ inline bool isLocalAmc(uint32_t avatarPoseId, uint64_t avatarPose, uint64_t skel
 }
 // Which FindJoint call is an avatar attach: the caller is one of the two attach sites AND the name is the povCamera literal. Trivial on purpose: the hook sees
 // every FindJoint call of every system. 0 = site 1, 1 = site 2, -1 = neither.
-constexpr uintptr_t kFindSite1Rva = 0x19ED0F5, kFindSite2Rva = 0x19ED179, kPovNameRva = 0x52ADC00;
+constexpr uintptr_t kFindSite1Rva = 0x19ED415, kFindSite2Rva = 0x19ED499, kPovNameRva = 0x52ADC70;
 inline int findCaptureSite(uintptr_t returnAddress, uintptr_t name, uintptr_t site1, uintptr_t site2, uintptr_t povName) {
     if (povName == 0 || name != povName) return -1;
     if (returnAddress == site1) return 0;
     if (returnAddress == site2) return 1;
     return -1;
 }
-// Is a site-2 attach the second half of the same invocation as the thread's last site-1 attach? 0x19ED060 attaches ONE humanoid's avatars per call: index 1
+// Is a site-2 attach the second half of the same invocation as the thread's last site-1 attach? 0x19ED380 attaches ONE humanoid's avatars per call: index 1
 // (third person) at site 1, then index 0 (first person) at site 2, both from one frame (no push between: the return-address slot is the same address), and only
 // the local player has a first-person avatar. A pair is the local avatar's when the site-1 attach is still pending on this thread, sits at the same stack slot,
 // and is a different interface. A lone site-1 attach is any humanoid's (an NPC's) and never latches.

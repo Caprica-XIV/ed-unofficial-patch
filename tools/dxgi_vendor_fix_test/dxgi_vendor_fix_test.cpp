@@ -52,7 +52,7 @@ namespace edvr {
 bool gameBuildKnown() noexcept { return g_stubGameKnown; }
 bool gameBuildUnknown() noexcept { return g_stubGameUnknown; }
 const char* gameBuildText() noexcept {
-    if (g_stubGameKnown) return "build 337574";
+    if (g_stubGameKnown) return "build 337764";
     if (g_stubGameUnknown) return "unknown build";
     return "not the game (the process is dxgi_vendor_fix_test.exe)";
 }

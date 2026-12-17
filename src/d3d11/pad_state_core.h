@@ -1,6 +1,6 @@
 #pragma once
 // The pad-state probe's pure half (pad_state_probe.cpp). TEMPORARY (2026-10-13): it reads the docking state Elite's pad objects report, through
-// the four docking-state readers (virtuals at RVAs 0x12F0820, 0x12F7CF0, 0x12F7B50, 0x12F8090, build 337574). Each reader takes its object in rcx.
+// the four docking-state readers (virtuals at RVAs 0x12F0900, 0x12F7D90, 0x12F7BF0, 0x12F8130, build 337764). Each reader takes its object in rcx.
 // The probe records, per object, the code each reader returned, the state byte at this+0x3C8, and the owner's occupancy and two bytes (owner =
 // [this-8]: dword at owner+0x10, bytes at owner+0x2C and +0x2F). No Windows, no engine memory: this header decides and formats only.
 //
@@ -17,7 +17,7 @@ namespace edvr::padstate {
 constexpr size_t kReaders = 4;
 constexpr size_t kObjects = 64;
 constexpr uint32_t kChangeLineCap = 200;   // built v14.31 (was 2000): the own pad only, and few
-constexpr uintptr_t kReaderRva[kReaders] = {0x12F0820u, 0x12F7CF0u, 0x12F7B50u, 0x12F8090u};
+constexpr uintptr_t kReaderRva[kReaders] = {0x12F0900u, 0x12F7D90u, 0x12F7BF0u, 0x12F8130u};
 // push rbx; sub rsp,20h: the same six bytes in all four readers (build 337337).
 constexpr uint8_t kReaderPin[6] = {0x40, 0x53, 0x48, 0x83, 0xEC, 0x20};
 

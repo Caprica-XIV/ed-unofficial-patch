@@ -157,7 +157,7 @@ struct SyntheticPe {
 static void caseLocate() {
     SyntheticPe pe;
     vo::Located loc;
-    check(vo::locate(pe.buf.data(), pe.buf.size(), &loc), "C3 valid build 337574 image passes all 14 pins");
+    check(vo::locate(pe.buf.data(), pe.buf.size(), &loc), "C3 valid build 337764 image passes all 14 pins");
 
     // TestSphere entry bytes are intentionally not pinned so PR #355 install order stays independent.
     pe.buf[vo::kTestSphereRva] = 0xE9u;
@@ -188,7 +188,7 @@ static void caseLocate() {
 
 static void caseStubEncoders() {
     uint8_t mapBuf[64] = {};
-    const uintptr_t fallthrough = 0x14288B1D8ull;
+    const uintptr_t fallthrough = 0x14288B558ull;
     const size_t mapLen = vo::encodeMapSlotStub(mapBuf, sizeof(mapBuf), fallthrough);
     check(mapLen == vo::kMapSlotStubBytes, "C4 mapViewMaskToOccSlot stub has expected 31-byte length");
     check(mapBuf[3] == 0x74u && mapBuf[4] == 0x0Cu && mapBuf[16] == 0xC3u && mapBuf[17] == 0xFFu && mapBuf[18] == 0x25u,
@@ -198,10 +198,10 @@ static void caseStubEncoders() {
     check(encodedFallthrough == fallthrough, "C4 mapViewMaskToOccSlot stub embeds fallthrough address");
 
     uint8_t projBuf[64] = {};
-    const uintptr_t stubAddr = 0x1420009E0ull;
-    const uintptr_t seenAddr = 0x142001920ull;
-    const uintptr_t p8 = 0x1428DA530ull;
-    const uintptr_t p8nz = 0x1428DA8E0ull;
+    const uintptr_t stubAddr = 0x142000D40ull;
+    const uintptr_t seenAddr = 0x142001C80ull;
+    const uintptr_t p8 = 0x1428DA8B0ull;
+    const uintptr_t p8nz = 0x1428DAC60ull;
     const size_t pLen = vo::encodeProjDispatchStub(projBuf, sizeof(projBuf), vo::SlotReg::Edi, stubAddr, seenAddr, p8, p8nz);
     check(pLen == vo::kProjDispatchStubBytes, "C4 Proj8 dispatch stub has expected 40-byte length");
     check(projBuf[0] == 0x83u && projBuf[1] == 0xFFu && projBuf[2] == 0x01u && projBuf[3] == 0x74u && projBuf[4] == 0x0Eu,
@@ -218,9 +218,9 @@ static void caseStubEncoders() {
           "C4 Site 1 entry stub encodes mov [rsp+0x18], r8d + jmp [rip+0]");
 
     uint8_t s1Call[64] = {};
-    const uintptr_t s1StubAddr = 0x142000AE0ull;
-    const uintptr_t s1SeenAddr = 0x142001923ull;
-    const uintptr_t tsAddr = 0x1428D3610ull;
+    const uintptr_t s1StubAddr = 0x142000E40ull;
+    const uintptr_t s1SeenAddr = 0x142001C83ull;
+    const uintptr_t tsAddr = 0x1428D3990ull;
     const size_t s1cLen = vo::encodeSite1CallStub(s1Call, sizeof(s1Call), s1StubAddr, s1SeenAddr, tsAddr);
     int32_t s1Disp = 0;
     uintptr_t s1Target = 0;
@@ -231,8 +231,8 @@ static void caseStubEncoders() {
           "C4 Site 1 call stub reads [rsp+0x78], updates seenSite1 RIP-relative, and jumps to TestSphere");
 
     uint8_t s2Call[64] = {};
-    const uintptr_t s2StubAddr = 0x142000B20ull;
-    const uintptr_t s2SeenAddr = 0x142001924ull;
+    const uintptr_t s2StubAddr = 0x142000E80ull;
+    const uintptr_t s2SeenAddr = 0x142001C84ull;
     const size_t s2cLen = vo::encodeSite2CallStub(s2Call, sizeof(s2Call), s2StubAddr, s2SeenAddr, tsAddr);
     int32_t s2Disp = 0;
     uintptr_t s2Target = 0;
@@ -274,13 +274,13 @@ struct SyntheticExecImage {
             check(VirtualAlloc(reinterpret_cast<void*>(p0), p1 - p0, MEM_COMMIT, prot) != nullptr, "C5 VirtualAlloc commit page");
         };
         commit(0, 0x1000u, PAGE_READWRITE);
-        commit(0x285FA60u, 0x4000u, PAGE_EXECUTE_READWRITE);   // occ_update + copyCullView
-        commit(0x288AA60u, 0x1000u, PAGE_EXECUTE_READWRITE);   // mapViewMaskToOccSlot
-        commit(0x28D1A60u, 0x3000u, PAGE_EXECUTE_READWRITE);   // TestMinMaxAABB + TestBox + TestAABB + TestSphere
-        commit(0x28D9A60u, 0x1000u, PAGE_EXECUTE_READWRITE);   // Proj8 + Proj8_nonzero
-        commit(0x361A7A0u, 0x1000u, PAGE_EXECUTE_READWRITE);   // JobBuilder flags-copy pin
-        commit(0x36417A0u, 0x1000u, PAGE_EXECUTE_READWRITE);   // Site 1 per-view TestSphere wrapper
-        commit(0x36497A0u, 0x1000u, PAGE_EXECUTE_READWRITE);   // Site 2 worker-job TestSphere wrapper
+        commit(0x285FDE0u, 0x4000u, PAGE_EXECUTE_READWRITE);   // occ_update + copyCullView
+        commit(0x288ADE0u, 0x1000u, PAGE_EXECUTE_READWRITE);   // mapViewMaskToOccSlot
+        commit(0x28D1DE0u, 0x3000u, PAGE_EXECUTE_READWRITE);   // TestMinMaxAABB + TestBox + TestAABB + TestSphere
+        commit(0x28D9DE0u, 0x1000u, PAGE_EXECUTE_READWRITE);   // Proj8 + Proj8_nonzero
+        commit(0x361AAA0u, 0x1000u, PAGE_EXECUTE_READWRITE);   // JobBuilder flags-copy pin
+        commit(0x3641AA0u, 0x1000u, PAGE_EXECUTE_READWRITE);   // Site 1 per-view TestSphere wrapper
+        commit(0x3649AA0u, 0x1000u, PAGE_EXECUTE_READWRITE);   // Site 2 worker-job TestSphere wrapper
         commit(0x5F50000u, 0x1000u, PAGE_READWRITE);           // Site 1 enable global byte (exe+0x5F50DE7)
         base[0x5F50DE7u] = 1u;
 
@@ -399,18 +399,18 @@ struct SyntheticExecImage {
             std::memcpy(p, vo::kSite1Head, sizeof(vo::kSite1Head));
             const uint8_t body[] = {
                 0x48, 0x8B, 0xD9,                         // mov rbx, rcx
-                0x74, 0x4F,                               // je 0x3642234
+                0x74, 0x4F,                               // je 0x3642534
                 0x41, 0xF6, 0xC0, 0x01,                   // test r8b, 1
-                0x74, 0x49,                               // je 0x3642234
+                0x74, 0x49,                               // je 0x3642534
                 0x41, 0xB8, 0xEF, 0xBE, 0xAD, 0xDE,       // mov r8d, 0xDEADBEEF (proves stub reads spilled [rsp+0x78])
-                0xEB, 0x27,                               // jmp 0x364221A (next RIP 0x36421F3 + 0x27 = 0x364221A)
+                0xEB, 0x27,                               // jmp 0x364251A (next RIP 0x36424F3 + 0x27 = 0x364251A)
             };
             std::memcpy(p + sizeof(vo::kSite1Head), body, sizeof(body));
             std::memcpy(base + vo::kSite1CallBlockRva, vo::kSite1Call, sizeof(vo::kSite1Call));
             const uint8_t epilogue[] = {
                 0x84, 0xC0, 0x0F, 0x94, 0xC0,             // test al, al; sete al
                 0x48, 0x83, 0xC4, 0x50, 0x5B, 0xC3,       // add rsp, 0x50; pop rbx; ret
-                0x32, 0xC0,                               // xor al, al (0x3642234)
+                0x32, 0xC0,                               // xor al, al (0x3642534)
                 0x48, 0x83, 0xC4, 0x50, 0x5B, 0xC3,       // add rsp, 0x50; pop rbx; ret
             };
             std::memcpy(base + vo::kSite1CallBlockRva + sizeof(vo::kSite1Call), epilogue, sizeof(epilogue));
@@ -421,27 +421,27 @@ struct SyntheticExecImage {
             uint8_t* p = base + vo::kSite2Rva;
             std::memcpy(p, vo::kSite2Head, sizeof(vo::kSite2Head));
             const uint8_t body[] = {
-                0x75, 0x50,                               // jne 0x3649A42
+                0x75, 0x50,                               // jne 0x3649D42
                 0x48, 0x8B, 0x0B,                         // mov rcx, qword ptr [rbx] (occSys)
-                0xEB, 0x39,                               // jmp 0x3649A30 (next RIP 0x36499F7 + 0x39 = 0x3649A30)
+                0xEB, 0x39,                               // jmp 0x3649D30 (next RIP 0x3649CF7 + 0x39 = 0x3649D30)
             };
             std::memcpy(p + sizeof(vo::kSite2Head), body, sizeof(body));
             std::memcpy(base + vo::kSite2CallBlockRva, vo::kSite2Call, sizeof(vo::kSite2Call));
             const uint8_t epilogue[] = {
                 0x48, 0x83, 0xC4, 0x50, 0x5B, 0xC3,       // add rsp, 0x50; pop rbx; ret
-                0xB0, 0x01,                               // mov al, 1 (0x3649A42)
+                0xB0, 0x01,                               // mov al, 1 (0x3649D42)
                 0x48, 0x83, 0xC4, 0x50, 0x5B, 0xC3,       // add rsp, 0x50; pop rbx; ret
             };
             std::memcpy(base + vo::kSite2CallBlockRva + sizeof(vo::kSite2Call), epilogue, sizeof(epilogue));
         }
 
-        FlushInstructionCache(GetCurrentProcess(), base + 0x285FA60u, 0x4000u);
-        FlushInstructionCache(GetCurrentProcess(), base + 0x288AA60u, 0x1000u);
-        FlushInstructionCache(GetCurrentProcess(), base + 0x28D1A60u, 0x3000u);
-        FlushInstructionCache(GetCurrentProcess(), base + 0x28D9A60u, 0x1000u);
-        FlushInstructionCache(GetCurrentProcess(), base + 0x361A7A0u, 0x1000u);
-        FlushInstructionCache(GetCurrentProcess(), base + 0x36417A0u, 0x1000u);
-        FlushInstructionCache(GetCurrentProcess(), base + 0x36497A0u, 0x1000u);
+        FlushInstructionCache(GetCurrentProcess(), base + 0x285FDE0u, 0x4000u);
+        FlushInstructionCache(GetCurrentProcess(), base + 0x288ADE0u, 0x1000u);
+        FlushInstructionCache(GetCurrentProcess(), base + 0x28D1DE0u, 0x3000u);
+        FlushInstructionCache(GetCurrentProcess(), base + 0x28D9DE0u, 0x1000u);
+        FlushInstructionCache(GetCurrentProcess(), base + 0x361AAA0u, 0x1000u);
+        FlushInstructionCache(GetCurrentProcess(), base + 0x3641AA0u, 0x1000u);
+        FlushInstructionCache(GetCurrentProcess(), base + 0x3649AA0u, 0x1000u);
     }
     ~SyntheticExecImage() {
         if (base) VirtualFree(base, 0, MEM_RELEASE);
@@ -499,7 +499,7 @@ static void caseLiveHooksAndStubs() {
     edvr::vrOcclusionEyeTestSetEnabled(true);
     edvr::vrOcclusionEyeInstall(false);
     check(edvr::vrOcclusionEyeTestState().installed && edvr::vrOcclusionEyeTestState().enabled,
-          "C5 VR-scoped install succeeds enabled on build 337574 image");
+          "C5 VR-scoped install succeeds enabled on build 337764 image");
     check(edvr::vrOcclusionEyeTestLineCount() == 1, "C5 install logs one live line");
 
     const auto callOccUpdate = reinterpret_cast<OccUpdateFn>(img.base + vo::kOccUpdateRva);

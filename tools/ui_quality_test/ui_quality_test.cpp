@@ -1065,48 +1065,48 @@ void testChains() {
         return c;
     };
     // The chain section 8 expects, innermost first.
-    const UiChain initColour = chainOf({0x51C00B, 0x50FD49, 0x519653, 0x285D729, 0x28795A3, 0x45E269D,
-                                        0x45E2216, 0x46010C2, 0x45FB590, 0x10},
+    const UiChain initColour = chainOf({0x51BFCB, 0x50FD09, 0x519613, 0x285DAA9, 0x2879923, 0x45E2A5D,
+                                        0x45E25D6, 0x4601482, 0x45FB950, 0x10},
                                        true);
-    check(initColour.n == 10 && initColour.frame[0] == 0x51C00B && initColour.frame[5] == 0x45E269D,
+    check(initColour.n == 10 && initColour.frame[0] == 0x51BFCB && initColour.frame[5] == 0x45E2A5D,
           "a chain keeps the game's frames, innermost first, and skips ED-UP's and the runtime's");
     // Build 337337: the DLL's gameRva of each key is the key itself.
     const uint32_t* known = kUiChainKeys;
     UiChainVerdict v = uiChainVerdict(initColour, known);
     check(v.kind == UiChainKind::kRtt && v.init && !v.change && v.colour && !v.depth &&
               std::strcmp(uiChainVerdictShort(v), "rtt init colour") == 0,
-          "0x45E269D and 0x45E2216, through 0x46010C2 and 0x285D729: rtt init colour");
+          "0x45E2A5D and 0x45E25D6, through 0x4601482 and 0x285DAA9: rtt init colour");
     char text[320];
     uiChainVerdictText(v, text, sizeof(text));
-    check(std::strcmp(text, "rtt init colour (0x45E269D yes, 0x45E2216 yes, 0x46010C2 yes, 0x45FE205 no, "
-                            "0x285D729 yes, 0x285D506 no, 0x31134A no, 0x313B80 no)") == 0,
+    check(std::strcmp(text, "rtt init colour (0x45E2A5D yes, 0x45E25D6 yes, 0x4601482 yes, 0x45FE5C5 no, "
+                            "0x285DAA9 yes, 0x285D886 no, 0x31130A no, 0x313B40 no)") == 0,
           "...and the verdict names every key's hit and miss");
     char rvas[160];
     uiChainFormat(initColour, rvas, sizeof(rvas));
-    check(std::strcmp(rvas, "0x51C00B/0x50FD49/0x519653/0x285D729/0x28795A3/0x45E269D/0x45E2216/"
-                            "0x46010C2/0x45FB590/0x10") == 0,
+    check(std::strcmp(rvas, "0x51BFCB/0x50FD09/0x519613/0x285DAA9/0x2879923/0x45E2A5D/0x45E25D6/"
+                            "0x4601482/0x45FB950/0x10") == 0,
           "the chain formatted innermost first");
-    const UiChain changeDepth = chainOf({0x51C00B, 0x50FD49, 0x519653, 0x285D506, 0x28795D0, 0x45E269D,
-                                         0x45E2216, 0x45FE205},
+    const UiChain changeDepth = chainOf({0x51BFCB, 0x50FD09, 0x519613, 0x285D886, 0x2879950, 0x45E2A5D,
+                                         0x45E25D6, 0x45FE5C5},
                                         false);
     v = uiChainVerdict(changeDepth, known);
     check(v.kind == UiChainKind::kRtt && v.change && v.depth &&
               std::strcmp(uiChainVerdictShort(v), "rtt change depth") == 0,
-          "through 0x45FE205 and 0x285D506: rtt change depth");
-    v = uiChainVerdict(chainOf({0x51C00B, 0x45E269D, 0x46010C2}, false), known);
+          "through 0x45FE5C5 and 0x285D886: rtt change depth");
+    v = uiChainVerdict(chainOf({0x51BFCB, 0x45E2A5D, 0x4601482}, false), known);
     check(v.kind == UiChainKind::kOther && (v.hits & 1u) && !(v.hits & 2u),
-          "0x45E269D without 0x45E2216 is other (a miss, and it says which)");
-    check(uiChainVerdict(chainOf({0x30D70A, 0x31134A, 0x311040}, true), known).kind == UiChainKind::kGlyphCache &&
-              uiChainVerdict(chainOf({0x313B80}, false), known).kind == UiChainKind::kGlyphCache,
-          "the raster cache's texture maker, init 0x31134A or re-create 0x313B80: glyph-cache");
+          "0x45E2A5D without 0x45E25D6 is other (a miss, and it says which)");
+    check(uiChainVerdict(chainOf({0x30D6CA, 0x31130A, 0x311000}, true), known).kind == UiChainKind::kGlyphCache &&
+              uiChainVerdict(chainOf({0x313B40}, false), known).kind == UiChainKind::kGlyphCache,
+          "the raster cache's texture maker, init 0x31130A or re-create 0x313B40: glyph-cache");
     // Issue 124: an unknown build. Every key found by signature 0x100 further on: a chain through the moved returns is the same
     // verdict, and one through build 337337's own returns is other. A key not found (0) is never a hit, even for a frame of 0.
     uint32_t moved[kUiChainKeyCount] = {}, lost[kUiChainKeyCount] = {};
     for (uint32_t i = 0; i < kUiChainKeyCount; ++i) moved[i] = kUiChainKeys[i] + 0x100;
-    v = uiChainVerdict(chainOf({0x51C00B, 0x285D729 + 0x100, 0x45E269D + 0x100, 0x45E2216 + 0x100, 0x46010C2 + 0x100}, true), moved);
+    v = uiChainVerdict(chainOf({0x51BFCB, 0x285DAA9 + 0x100, 0x45E2A5D + 0x100, 0x45E25D6 + 0x100, 0x4601482 + 0x100}, true), moved);
     check(v.kind == UiChainKind::kRtt && v.init && v.colour && std::strcmp(uiChainVerdictShort(v), "rtt init colour") == 0 &&
               uiChainVerdict(initColour, moved).kind == UiChainKind::kOther,
-          "issue 124: an unknown build's keys found by signature classify its own chains, not build 337574's");
+          "issue 124: an unknown build's keys found by signature classify its own chains, not build 337764's");
     UiChain zero;
     zero.n = 1;
     v = uiChainVerdict(initColour, lost);
@@ -1117,10 +1117,10 @@ void testChains() {
     v = uiChainVerdict(none, known);
     uiChainVerdictText(v, text, sizeof(text));
     check(v.kind == UiChainKind::kOther && v.hits == 0 &&
-              std::strcmp(text, "other (0x45E269D no, 0x45E2216 no, 0x46010C2 no, 0x45FE205 no, 0x285D729 no, "
-                                "0x285D506 no, 0x31134A no, 0x313B80 no)") == 0,
+              std::strcmp(text, "other (0x45E2A5D no, 0x45E25D6 no, 0x4601482 no, 0x45FE5C5 no, 0x285DAA9 no, "
+                                "0x285D886 no, 0x31130A no, 0x313B40 no)") == 0,
           "neither: other, every key a miss");
-    const UiChain deep = chainOf({1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 0x45E269D, 0x45E2216}, false);
+    const UiChain deep = chainOf({1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 0x45E2A5D, 0x45E25D6}, false);
     check(deep.n == 12 && deep.frame[11] == 12 && uiChainVerdict(deep, known).kind == UiChainKind::kOther,
           "twelve game frames kept: keys past the twelfth are not seen");
     UiChain empty;
@@ -1276,9 +1276,9 @@ void testPanelScale() {
               i == 0 ? "the init site's bytes are the shape, reading 16/9, 1080 and 1920"
                      : "the view-change site's bytes are the shape, reading 16/9, 1080 and 1920");
     }
-    check(kUiPanelSiteRva[0] + kUiPanel1080Disp == 0x4600EC7 && kUiPanelSiteRva[0] + kUiPanel1920Disp == 0x4600ED4 &&
-              kUiPanelSiteRva[1] + kUiPanel1080Disp == 0x46019D2 && kUiPanelSiteRva[1] + kUiPanel1920Disp == 0x46019DF,
-          "the four operands are at 0x4600EC7, 0x4600ED4, 0x46019D2, 0x46019DF (the trace's section 3)");
+    check(kUiPanelSiteRva[0] + kUiPanel1080Disp == 0x4601287 && kUiPanelSiteRva[0] + kUiPanel1920Disp == 0x4601294 &&
+              kUiPanelSiteRva[1] + kUiPanel1080Disp == 0x4601D92 && kUiPanelSiteRva[1] + kUiPanel1920Disp == 0x4601D9F,
+          "the four operands are at 0x4601287, 0x4601294, 0x4601D92, 0x4601D9F (the trace's section 3)");
     std::vector<uint8_t> text(4096, 0x90);
     std::memcpy(text.data() + 100, kUiPanelSiteBytes[0], 30);
     std::memcpy(text.data() + 2000, kUiPanelSiteBytes[1], 30);
@@ -1294,7 +1294,7 @@ void testPanelScale() {
               uiPanelDisp(0x140000000ull, 0x13FFF0000ull, &disp) && disp == -0x10000 &&
               !uiPanelDisp(0x140000000ull, 0x240000000ull, &disp),
           "rel32 to a page near the image, and refused out of range");
-    check(uiPanelDisp(0x144600ECBull, 0x144E8FB68ull, &disp) && disp == uiReadDisp(kUiPanelSiteBytes[0] + 13),
+    check(uiPanelDisp(0x14460128Bull, 0x144E8FB68ull, &disp) && disp == uiReadDisp(kUiPanelSiteBytes[0] + 13),
           "the game's own 1080 operand is exactly that arithmetic");
 
     // The executable, when it is here and is build 337337.
@@ -1307,7 +1307,7 @@ void testPanelScale() {
         return;
     }
     if (pe.stamp != uiqsig::kKnownStamp || pe.imageSize != uiqsig::kKnownImageSize) {
-        std::printf("  (the installed game is not build 337574 -- stamp %u: the patch stands down on it)\n",
+        std::printf("  (the installed game is not build 337764 -- stamp %u: the patch stands down on it)\n",
                     pe.stamp);
         return;
     }
@@ -1320,7 +1320,7 @@ void testPanelScale() {
     const uint8_t* p1 = pe.at(kUiPanelFuncRva[1], sizeof(kUiPanelProlog1));
     check(sitesOk && p0 && p1 && std::memcmp(p0, kUiPanelProlog0, sizeof(kUiPanelProlog0)) == 0 &&
               std::memcmp(p1, kUiPanelProlog1, sizeof(kUiPanelProlog1)) == 0,
-          "build 337574 on disk: both sites' 30 bytes and both prologues are the embedded ones");
+          "build 337764 on disk: both sites' 30 bytes and both prologues are the embedded ones");
     float aspect = 0.0f, c1080 = 0.0f, c1920 = 0.0f;
     const uint8_t* a = pe.at(kUiPanelAspectRva, 4);
     const uint8_t* b = pe.at(kUiPanel1080Rva, 4);

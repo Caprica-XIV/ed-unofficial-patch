@@ -4,7 +4,7 @@
 //   --dry-run    the same run except the one check that writes a log file in the temp folder (V5.m-p), for the gate's --dry-run convention
 //   --self-test  every check; the optional argument is the repository root, where the glue is read as text (the mutation tool hands it a temp root holding an edited copy)
 //
-// The pure half runs on a fake command list laid out at the real offsets (a model of SetVertexBuffer 0x1404EB4D0 and of FlushIA's slot loop 0x140523C50, written from the
+// The pure half runs on a fake command list laid out at the real offsets (a model of SetVertexBuffer 0x1404EB490 and of FlushIA's slot loop 0x140523C10, written from the
 // disassembly in analysis\decomp\scanner_vb_dump_*). The hook half is the production hook.cpp compiled with EDVR_VERTEX_RESYNC_TEST: the real CodeHook patches a synthetic
 // function that begins with the real 16-byte prologue of FlushIA, the real relay runs, the real SEH-guarded repair runs before the original. The repair has no key: there is
 // no off to test. Cases ("V<case>.<what>"; mutants.py names the case that must catch each mutation):
@@ -43,7 +43,7 @@ namespace edvr {
 void breadcrumb(const char*) {}   // production guard.cpp's crash-channel dependency (proxy.cpp), as the other rigs stub it
 bool gameBuildIdentity(uint32_t* stamp, uint32_t* size) noexcept { if (stamp) *stamp = 0; if (size) *size = 0; return true; }
 bool gameBuildKnown() noexcept { return g_rigResolves; }
-const char* gameBuildText() noexcept { return g_rigResolves ? "build 337574" : "unknown build (rig)"; }
+const char* gameBuildText() noexcept { return g_rigResolves ? "build 337764" : "unknown build (rig)"; }
 uintptr_t gameRva(uint32_t knownRva) noexcept { return g_rigResolves ? knownRva : 0; }
 bool gameRvasFound(const uint32_t* knownRvas, size_t n, uint32_t* firstMissing) noexcept {
     if (firstMissing) *firstMissing = 0;
@@ -126,7 +126,7 @@ struct FakeList {
     }
     uint8_t* wrapperPtr(int i) { return i < 0 ? nullptr : wrappers[i].bytes; }
 
-    // SetVertexBuffer (0x1404EB4D0): compares ONLY the desired state; on a change writes desired and applied together and sets dirty bit 0x20.
+    // SetVertexBuffer (0x1404EB490): compares ONLY the desired state; on a change writes desired and applied together and sets dirty bit 0x20.
     void setVertexBuffer(uint32_t slot, uint8_t* wrapper, uint32_t offset, uint32_t over = 0xFFFFFFFFu) {
         const uint64_t w = static_cast<uint64_t>(reinterpret_cast<uintptr_t>(wrapper));
         if (vr::load64(list + 0x60 + 8 * slot) == w && vr::load32(list + 0xE0 + 4 * slot) == offset && vr::load32(list + 0x120 + 4 * slot) == over) return;   // skipped
@@ -143,7 +143,7 @@ struct FakeList {
         }
         vr::store32(list + 0x488 + 4 * slot, 0);
     }
-    // FlushIA's vertex-buffer half (0x140523C50): strides from the desired state, the "fewer slots" zeroing of the applied arrays, then the bind from the applied arrays.
+    // FlushIA's vertex-buffer half (0x140523C10): strides from the desired state, the "fewer slots" zeroing of the applied arrays, then the bind from the applied arrays.
     // `dirty` is the word at list+0x1E8: with none of the mask's bits the function returns without binding.
     bool flush() {
         uint8_t* d = desired();
@@ -314,13 +314,13 @@ void caseReplay() {
 
 // ---- V2 ----------------------------------------------------------------------------------------------------------------------------------------------------
 void caseGate() {
-    // The bytes spelled out again here, not copied from the header: build 337574's FlushIA at EliteDangerous64.exe+0x523C50, read from the exe.
+    // The bytes spelled out again here, not copied from the header: build 337764's FlushIA at EliteDangerous64.exe+0x523C10, read from the exe.
     const uint8_t exe[16] = {0x48, 0x89, 0x5C, 0x24, 0x18, 0x56, 0x57, 0x41, 0x56, 0x48, 0x83, 0xEC, 0x30, 0x49, 0x8B, 0xF8};
     check(vr::kPrologueBytes == 16 && std::memcmp(exe, vr::kFlushIaPrologue, 16) == 0, "V2.a the 16 bytes read from the exe are the prologue the hook checks");
-    check(vr::kFlushIaRva == 0x523C50u && vr::kPrologueBytes == 16, "V2.d the RVA is 0x523C50 (0x140523C50) and the check covers 16 bytes");
+    check(vr::kFlushIaRva == 0x523C10u && vr::kPrologueBytes == 16, "V2.d the RVA is 0x523C10 (0x140523C10) and the check covers 16 bytes");
     // The install decision (issue 124, the same rule as the store hook): the PE header read, FlushIA's address (the constant on build 337337, the signature match on an
     // unknown build, 0 when none was found), the prologue read there, and the pin compare (gamePinMatches).
-    check(vr::installDecision(true, vr::kFlushIaRva, exe, true) == vr::Install::kInstall, "V2.e build 337574's FlushIA with its pin installs the hook");
+    check(vr::installDecision(true, vr::kFlushIaRva, exe, true) == vr::Install::kInstall, "V2.e build 337764's FlushIA with its pin installs the hook");
     check(vr::installDecision(true, 0x523B50u, exe, true) == vr::Install::kInstall,
           "V2.g an unknown build's FlushIA found by signature, its pin matching, installs the hook");
     check(vr::installDecision(true, 0, exe, true) == vr::Install::kNotFound && vr::installDecision(true, 0, nullptr, false) == vr::Install::kNotFound,
@@ -345,9 +345,9 @@ void caseInstruments() {
     check(std::strcmp(line, "vertex resync: armed; 12 stale vertex-buffer bindings repaired this session (5000000000 flushes seen)") == 0, "V3.d the session line is exactly the one asked for");
     vr::Sighting s;
     s.slot = 2; s.wrapper = 0xABC0; s.native = 0xDEF0; s.applied = 0x0;
-    vr::formatSightingLine(line, sizeof(line), 3, s, 0x7F0000, 1, 4242, 2, "0x523C50/0x5114E4");
+    vr::formatSightingLine(line, sizeof(line), 3, s, 0x7F0000, 1, 4242, 2, "0x523C10/0x5114A4");
     check(has(line, "vertex resync: stale binding 3 of 8: slot 2, list 0x7F0000, desired wrapper 0xABC0, native buffer 0xDEF0, applied buffer 0x0, layout slots 1, thread 4242, repaired; "
-                    "game stack (2 frames) 0x523C50/0x5114E4"),
+                    "game stack (2 frames) 0x523C10/0x5114A4"),
           "V3.e a first-sighting line carries the slot, the list, the desired wrapper, the native buffer, the applied value, the layout count, the thread and the game stack");
     vr::formatSightingLine(line, sizeof(line), 1, s, 1, 1, 1, 0, "");
     check(has(line, "(none in the game's image)"), "V3.f ...and the empty stack is said so");
@@ -461,7 +461,7 @@ void caseHook() {
     std::memcpy(before, wrongFn, 64);
     vertexResyncInstall();
     check(wrongFn && std::memcmp(before, wrongFn, 64) == 0 && !vertexResyncTestState().installed && countLinesWith("NOT installed -- the 16 bytes") == 1,
-          "V4.b a function whose prologue is not build 337574's is refused: one line, nothing patched, not installed");
+          "V4.b a function whose prologue is not build 337764's is refused: one line, nothing patched, not installed");
     const size_t linesAfterRefusal = vertexResyncTestLineCount();
     vertexResyncInstall();
     check(vertexResyncTestLineCount() == linesAfterRefusal && vertexResyncTestState().attempted, "V4.c a refusal is final: asking again says nothing and tries nothing");
@@ -483,7 +483,7 @@ void caseHook() {
         vertexResyncTestSetTarget(0);
         vertexResyncInstall();
         check(!vertexResyncTestState().installed && vertexResyncTestLineCount() == 1 && countLinesWith("NOT installed -- unknown build (rig), and Frontier's input-assembler flush "
-              "(0x523C50 in build 337574) was not found by signature") == 1,
+              "(0x523C10 in build 337764) was not found by signature") == 1,
               "V4.k an unknown build whose FlushIA is not found by signature is refused with one line and nothing patched");
         g_rigResolves = true;
     }

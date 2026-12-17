@@ -65,7 +65,7 @@ template <class Check>
 inline void run212(Check&& check) {
     // ---- 1. the constants: build 334925's address, bytes and offsets (the RE note's, read from the exe) ---------------------------------------------------------------------------
     {
-        check(f212::kLeafRva == 0x1ACCE90 && f212::kLeafBytes == 17, "F212: the leaf is build 337574's 0x1ACCE90, 17 bytes");
+        check(f212::kLeafRva == 0x1ACD1B0 && f212::kLeafBytes == 17, "F212: the leaf is build 337764's 0x1ACD1B0, 17 bytes");
         const uint8_t want[17] = {0xF3, 0x0F, 0x11, 0x89, 0x30, 0x07, 0x00, 0x00, 0xF3, 0x0F, 0x11, 0x91, 0x4C, 0x07, 0x00, 0x00, 0xC3};
         check(std::memcmp(f212::kLeaf, want, 17) == 0, "F212: its bytes are `f3 0f 11 89 30 07 00 00 f3 0f 11 91 4c 07 00 00 c3` (movss [rcx+730h],xmm1; movss [rcx+74Ch],xmm2; ret)");
         uint32_t d1 = 0, d2 = 0;
@@ -99,7 +99,7 @@ inline void run212(Check&& check) {
         }
         check(gatedOk, "F212: native on foot active: both stores are +0.0 (bits 0) whatever the game asked, NaN, infinity and -0.0 included, and the call is gated");
         // Passed: the inputs, bit for bit.
-        const uint32_t patterns[] = {0x3E800000u, 0xBE64E3A4u, 0x00000000u, 0x80000000u, 0x00000001u, 0x007FFFFFu, 0x7F800000u, 0xFF800000u, 0x7FC00000u, 0x7FC00001u, 0x7F800001u, 0xFFFFFFFFu,
+        const uint32_t patterns[] = {0x3E800000u, 0xBE64E3A4u, 0x00000000u, 0x80000000u, 0x00000001u, 0x0080003Fu, 0x7F800000u, 0xFF800000u, 0x7FC00000u, 0x7FC00001u, 0x7F800001u, 0xFFFFFFFFu,
                                      0xFFC12345u, 0x7F7FFFFFu};
         bool passOk = true;
         for (const uint32_t y : patterns)

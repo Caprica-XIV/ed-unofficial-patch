@@ -116,15 +116,15 @@ void testIdentity() {
     const uint8_t ctl15[15] = {0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x6C, 0x24, 0x10, 0x48, 0x89, 0x74, 0x24, 0x18};
     check(sizeof(avh::kControllerPrologue) == 15 && std::memcmp(avh::kControllerPrologue, ctl15, 15) == 0, "the controller prologue is 48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18");
     const uint8_t fade16[16] = {0x4C, 0x8B, 0xDC, 0x53, 0x56, 0x57, 0x48, 0x81, 0xEC, 0x10, 0x01, 0x00, 0x00, 0x48, 0x8B, 0x05};
-    check(sizeof(avh::kAvatarFadePrologue) == 16 && std::memcmp(avh::kAvatarFadePrologue, fade16, 16) == 0 && avh::kAvatarFadeRva == 0x3E62480 && avh::kAvatarFadeRva % 32 == 0,
-          "the avatar dither-fade prologue is 4C 8B DC 53 56 57 48 81 EC 10 01 00 00 48 8B 05 at +0x3E62480 (32-byte aligned; the first 5 bytes are whole instructions)");
+    check(sizeof(avh::kAvatarFadePrologue) == 16 && std::memcmp(avh::kAvatarFadePrologue, fade16, 16) == 0 && avh::kAvatarFadeRva == 0x3E627A0 && avh::kAvatarFadeRva % 32 == 0,
+          "the avatar dither-fade prologue is 4C 8B DC 53 56 57 48 81 EC 10 01 00 00 48 8B 05 at +0x3E627A0 (32-byte aligned; the first 5 bytes are whole instructions)");
     const uint8_t find16[16] = {0x48, 0x89, 0x5C, 0x24, 0x08, 0x57, 0x48, 0x83, 0xEC, 0x20, 0x48, 0x8B, 0x01, 0x48, 0x8B, 0xFA};
-    check(sizeof(avh::kFindJointPrologue) == 16 && std::memcmp(avh::kFindJointPrologue, find16, 16) == 0 && avh::kFindJointRva == 0x1009B90 && avh::kFindJointRva % 16 == 0,
-          "the skeleton FindJoint prologue is 48 89 5C 24 08 57 48 83 EC 20 48 8B 01 48 8B FA at +0x1009B90 (16-byte aligned; the first 5 bytes are one whole instruction)");
-    check(avh::kControllerRva == 0x2E3F8F0 && avh::kControllerRva % 8 == 0, "the controller's update is EliteDangerous64.exe+0x2E3F8F0, 8-byte aligned (CodeHook's aligned 8-byte store applies)");
+    check(sizeof(avh::kFindJointPrologue) == 16 && std::memcmp(avh::kFindJointPrologue, find16, 16) == 0 && avh::kFindJointRva == 0x1009C30 && avh::kFindJointRva % 16 == 0,
+          "the skeleton FindJoint prologue is 48 89 5C 24 08 57 48 83 EC 20 48 8B 01 48 8B FA at +0x1009C30 (16-byte aligned; the first 5 bytes are one whole instruction)");
+    check(avh::kControllerRva == 0x2E3FC50 && avh::kControllerRva % 8 == 0, "the controller's update is EliteDangerous64.exe+0x2E3FC50, 8-byte aligned (CodeHook's aligned 8-byte store applies)");
     check(avh::kFadeModeRva == 0x5F66048 && avh::kFadeAmountRva == 0x60E7EE8 && avh::kFadeAuto == -1, "the fade global is +0x5F66048 (-1 = auto), its amount float +0x60E7EE8");
     check(avh::kOffCtlMode == 0x3E0 && avh::kOffCtlPending == 0x3E1, "the controller's mode byte is +0x3E0, its pending byte +0x3E1");
-    check(avh::kExpectedTimestamp == 1797201103u && avh::kExpectedImageSize == 105758720u, "the build identity is build 337574's PE timestamp and image size");
+    check(avh::kExpectedTimestamp == 1797460402u && avh::kExpectedImageSize == 105758720u, "the build identity is build 337764's PE timestamp and image size");
     check(std::strcmp(avh::modeText(0), "closed") == 0 && std::strcmp(avh::modeText(1), "suite open on a preset") == 0 && std::strcmp(avh::modeText(3), "free camera") == 0 &&
               std::strcmp(avh::modeText(9), "unknown") == 0,
           "the mode byte's names: 0 closed, 1 and 2 the suite on a preset, 3 the free camera, anything past 6 unknown");
@@ -142,17 +142,17 @@ void testShopPure() {
     const uint8_t setState[10] = {0x40, 0x53, 0x48, 0x83, 0xEC, 0x20, 0x48, 0x8B, 0xDA, 0xE8};
     const uint8_t kStart[16] = {0x48, 0x8B, 0xC4, 0x55, 0x53, 0x48, 0x8D, 0x68, 0xA1, 0x48, 0x81, 0xEC, 0xA8, 0x00, 0x00, 0x00};
     const uint8_t kStop[16] = {0x48, 0x89, 0x5C, 0x24, 0x10, 0x57, 0x48, 0x83, 0xEC, 0x20, 0x48, 0x8B, 0xD9, 0x48, 0x81, 0xC1};
-    check(sizeof(shop::kShowPrologue) == 14 && std::memcmp(shop::kShowPrologue, show, 14) == 0 && shop::kShowRva == 0x9C6A20, "the base Show prologue is 40 53 48 83 EC 20 48 8B D9 48 8B 49 70 E8 at +0x9C6A20");
-    check(sizeof(shop::kClosePrologue) == 15 && std::memcmp(shop::kClosePrologue, close, 15) == 0 && shop::kCloseRva == 0x9C5360, "the base Close prologue is 40 53 48 83 EC 20 80 79 79 00 48 8B D9 74 1B at +0x9C5360");
-    check(sizeof(shop::kSetStatePrologue) == 10 && std::memcmp(shop::kSetStatePrologue, setState, 10) == 0 && shop::kSetStateRva == 0xA268B0, "the state machine SetState prologue is 40 53 48 83 EC 20 48 8B DA E8 at +0xA268B0");
-    check(sizeof(shop::kKioskStartPrologue) == 16 && std::memcmp(shop::kKioskStartPrologue, kStart, 16) == 0 && shop::kKioskStartRva == 0x19AF900, "the kiosk's OnStart prologue is 48 8B C4 55 53 48 8D 68 A1 48 81 EC A8 00 00 00 at +0x19AF900");
-    check(sizeof(shop::kKioskStopPrologue) == 16 && std::memcmp(shop::kKioskStopPrologue, kStop, 16) == 0 && shop::kKioskStopRva == 0x1952940, "the kiosk's OnStop prologue is 48 89 5C 24 10 57 48 83 EC 20 48 8B D9 48 81 C1 at +0x1952940");
+    check(sizeof(shop::kShowPrologue) == 14 && std::memcmp(shop::kShowPrologue, show, 14) == 0 && shop::kShowRva == 0x9C6A80, "the base Show prologue is 40 53 48 83 EC 20 48 8B D9 48 8B 49 70 E8 at +0x9C6A80");
+    check(sizeof(shop::kClosePrologue) == 15 && std::memcmp(shop::kClosePrologue, close, 15) == 0 && shop::kCloseRva == 0x9C53C0, "the base Close prologue is 40 53 48 83 EC 20 80 79 79 00 48 8B D9 74 1B at +0x9C53C0");
+    check(sizeof(shop::kSetStatePrologue) == 10 && std::memcmp(shop::kSetStatePrologue, setState, 10) == 0 && shop::kSetStateRva == 0xA26950, "the state machine SetState prologue is 40 53 48 83 EC 20 48 8B DA E8 at +0xA26950");
+    check(sizeof(shop::kKioskStartPrologue) == 16 && std::memcmp(shop::kKioskStartPrologue, kStart, 16) == 0 && shop::kKioskStartRva == 0x19AFC20, "the kiosk's OnStart prologue is 48 8B C4 55 53 48 8D 68 A1 48 81 EC A8 00 00 00 at +0x19AFC20");
+    check(sizeof(shop::kKioskStopPrologue) == 16 && std::memcmp(shop::kKioskStopPrologue, kStop, 16) == 0 && shop::kKioskStopRva == 0x1952C60, "the kiosk's OnStop prologue is 48 89 5C 24 10 57 48 83 EC 20 48 8B D9 48 81 C1 at +0x1952C60");
     check(stolenOf(show, 14) == 6 && stolenOf(close, 15) == 6 && stolenOf(setState, 10) == 6 && stolenOf(kStart, 16) == 5 && stolenOf(kStop, 16) == 5,
           "CodeHook steals 6 bytes of Show, Close and SetState (push rbx; sub rsp,20h) and 5 of the kiosk's start (mov rax,rsp; push rbp; push rbx) and stop (mov [rsp+10h],rbx): whole instructions, no displacement");
-    check(shop::kSuitVtableRva == 0x5307A30 && shop::kWeaponsVtableRva == 0x5307730 && shop::kKioskVtableRva == 0x529A758 && shop::kOffOpen == 0x79 && shop::kOffKiosk == 0x1F8,
-          "the buy screens' vtables are +0x5307A30 (suit) and +0x5307730 (weapons), the kiosk's +0x529A758; the bytes are +0x79 and +0x1F8");
-    check(shop::kLiveryVtableRva == 0x56CDE78 && shop::kWeaponLiveryVtableRva == 0x56CF270 && shop::kClassCount == 6 && shop::kLivery == 3 && shop::kWeaponLivery == 4 && shop::kOutfitting == 5 && shop::kOutfittingVtableRva == 0x52FF4F0,
-          "F228/F234: the Livery screens' vtables are +0x56CDE78 (suit) and +0x56CF270 (weapon) and the loadout browser's +0x52FF4F0, classes 3, 4 and 5 of six; they share the buy screens' Show, Close and byte +0x79");
+    check(shop::kSuitVtableRva == 0x5307AA0 && shop::kWeaponsVtableRva == 0x53077A0 && shop::kKioskVtableRva == 0x529A7D8 && shop::kOffOpen == 0x79 && shop::kOffKiosk == 0x1F8,
+          "the buy screens' vtables are +0x5307AA0 (suit) and +0x53077A0 (weapons), the kiosk's +0x529A7D8; the bytes are +0x79 and +0x1F8");
+    check(shop::kLiveryVtableRva == 0x56CDF58 && shop::kWeaponLiveryVtableRva == 0x56CF350 && shop::kClassCount == 6 && shop::kLivery == 3 && shop::kWeaponLivery == 4 && shop::kOutfitting == 5 && shop::kOutfittingVtableRva == 0x52FF560,
+          "F228/F234: the Livery screens' vtables are +0x56CDF58 (suit) and +0x56CF350 (weapon) and the loadout browser's +0x52FF560, classes 3, 4 and 5 of six; they share the buy screens' Show, Close and byte +0x79");
 }
 
 void testFadeGuard() {
@@ -557,14 +557,14 @@ void cimgThunk(size_t entryRva, size_t callRva) {   // `call r8` at callRva (ret
     p[n++] = 0x41; p[n++] = 0xFF; p[n++] = 0xD0;
     p[n++] = 0x48; p[n++] = 0x83; p[n++] = 0xC4; p[n++] = 0x28; p[n++] = 0xC3;
 }
-// FUN 0x19ED060 for ONE humanoid, in machine code at its real address: block 1 (third-person avatar) calls r8 (FindJoint) at +0x19ED0F2, returning to +0x19ED0F5
-// (site 1); block 2 (first-person avatar) calls it at +0x19ED176, returning to +0x19ED179 (site 2). One frame, no push between. rcx = the third-person interface
+// FUN 0x19ED380 for ONE humanoid, in machine code at its real address: block 1 (third-person avatar) calls r8 (FindJoint) at +0x19ED412, returning to +0x19ED415
+// (site 1); block 2 (first-person avatar) calls it at +0x19ED496, returning to +0x19ED499 (site 2). One frame, no push between. rcx = the third-person interface
 // (0 skips block 1), rdx = the name, r8 = FindJoint, r9 = the first-person interface (0 skips block 2: an NPC has none).
 // g_cimgBetween, when set, is called between the two attaches of a local invocation (the rig's way to run another thread's attach INSIDE the invocation).
 void (*g_cimgBetween)() = nullptr;
 void cimgInvoke() {
-    cimgCommit(0x19ED060, 0x200);
-    uint8_t* const base = g_cimg + 0x19ED060;
+    cimgCommit(0x19ED380, 0x200);
+    uint8_t* const base = g_cimg + 0x19ED380;
     std::memset(base, 0x90, 0x200);
     size_t n = 0;
     auto put = [&](std::initializer_list<uint8_t> b) { for (uint8_t x : b) base[n++] = x; };
@@ -575,7 +575,7 @@ void cimgInvoke() {
     put({0x48, 0x85, 0xC9});                           // test rcx, rcx
     put({0x74, static_cast<uint8_t>(0x95 - (n + 2))}); // je block2
     n = 0x92;
-    put({0x41, 0xFF, 0xD0});                           // call r8        (returns to +0x19ED0F5)
+    put({0x41, 0xFF, 0xD0});                           // call r8        (returns to +0x19ED415)
     put({0x4C, 0x8B, 0x4C, 0x24, 0x30});               // block2: mov r9, [rsp+30h]
     put({0x4D, 0x85, 0xC9});                           // test r9, r9
     const size_t jeAt = n;
@@ -595,12 +595,12 @@ void cimgInvoke() {
     put({0x4C, 0x8B, 0x44, 0x24, 0x28});               // mov r8, [rsp+28h]
     base[jeAt + 1] = static_cast<uint8_t>(0x119 - (jeAt + 2));
     n = 0x116;
-    put({0x41, 0xFF, 0xD0});                           // call r8        (returns to +0x19ED179)
+    put({0x41, 0xFF, 0xD0});                           // call r8        (returns to +0x19ED499)
     put({0x48, 0x83, 0xC4, 0x48, 0xC3});               // end: add rsp, 48h; ret
 }
 // ---- the synthetic skeleton interfaces (Phase 3: the head-joint eye) -------------------------------------------------------------------------------
 // RR's and AO's vtables with the build's slots (+0x18 pose, +0x30 FindJoint, +0x48 world, +0x58 model) pointing at trampolines placed at the EXACT RVAs the build has,
-// to native stubs; FindJoint (+0x1009B90) is the real hook target. A stub records how it was called; a fault can be injected in each.
+// to native stubs; FindJoint (+0x1009C30) is the real hook target. A stub records how it was called; a fault can be injected in each.
 struct CamRec {
     uint32_t headIdx = 12;
     uint32_t headJunk = 0;           // OR-ed into FindJoint(head)'s result: the part of eax above the u16 the game returns
@@ -661,12 +661,12 @@ void cimgTramp(size_t rva, const void* target) {
 }
 void cimgFollowInit() {
     g_cr = CamRec();
-    cimgTramp(0x4489860, reinterpret_cast<const void*>(&crPose));    // RR +0x18
-    cimgTramp(0x44850E0, reinterpret_cast<const void*>(&crWorld));   // RR +0x48
-    cimgTramp(0x4484E10, reinterpret_cast<const void*>(&crModel));   // RR +0x58
-    cimgTramp(0x100A390, reinterpret_cast<const void*>(&crPose));     // AO +0x18
-    cimgTramp(0x1009F30, reinterpret_cast<const void*>(&crWorld));    // AO +0x48
-    cimgTramp(0x1009D90, reinterpret_cast<const void*>(&crModel));    // AO +0x58
+    cimgTramp(0x4489BE0, reinterpret_cast<const void*>(&crPose));    // RR +0x18
+    cimgTramp(0x4485460, reinterpret_cast<const void*>(&crWorld));   // RR +0x48
+    cimgTramp(0x4485190, reinterpret_cast<const void*>(&crModel));   // RR +0x58
+    cimgTramp(0x100A430, reinterpret_cast<const void*>(&crPose));     // AO +0x18
+    cimgTramp(0x1009FD0, reinterpret_cast<const void*>(&crWorld));    // AO +0x48
+    cimgTramp(0x1009E30, reinterpret_cast<const void*>(&crModel));    // AO +0x58
     cimgTramp(0x3000100, reinterpret_cast<const void*>(&crWorld));   // a function that is none of the slots'
     const uint64_t b = reinterpret_cast<uint64_t>(g_cimg);
     for (uint32_t i = 0; i < avh::kHeadSlots; ++i) {
@@ -729,7 +729,7 @@ using ImgFade = uint64_t (__fastcall*)(void*);
 using ImgFind = uint64_t (__fastcall*)(void* iface, const void* name, void* fn);
 using ImgInvoke = uint64_t (__fastcall*)(void* third, const void* name, void* fn, void* first);
 // One invocation for a humanoid with BOTH avatars (the local player): third-person at site 1, then first-person at site 2, from one frame.
-uint64_t imgInvoke(void* third, void* first, const void* name) { return reinterpret_cast<ImgInvoke>(g_cimg + 0x19ED060)(third, name, g_cimg + avh::kFindJointRva, first); }
+uint64_t imgInvoke(void* third, void* first, const void* name) { return reinterpret_cast<ImgInvoke>(g_cimg + 0x19ED380)(third, name, g_cimg + avh::kFindJointRva, first); }
 // A LONE attach: site 0 = an invocation with only the third-person avatar (an NPC's), site 1 = only the first-person one, site 2 = a call from somewhere else.
 uint64_t imgAttach(int site, void* iface, const void* name) {
     if (site == 0) return imgInvoke(iface, nullptr, name);
@@ -847,7 +847,7 @@ void testInstallAndOrder(const CtlPages& p) {
               t::stolenBytes(t::kFade) == 5 && t::stolenBytes(t::kController) == 5 && p.g[0] == 0xE9 && g_cimg[avh::kAvatarFadeRva] == 0xE9 && g_cimg[avh::kFindJointRva] == 0xE9,
           "...the next boundary installs all three: FindJoint, the avatar fade and the controller each stole 5 bytes");
     const int iFind = rig.cap.indexOf("find-joint hook armed:"), iFade = rig.cap.indexOf("avatar-fade hook armed:"), iCtl = rig.cap.indexOf("controller hook armed:"),
-              iNames = rig.cap.indexOf("the part-name table at"), iArm = rig.cap.indexOf("skeleton reads armed (build 337574)");
+              iNames = rig.cap.indexOf("the part-name table at"), iArm = rig.cap.indexOf("skeleton reads armed (build 337764)");
     check(iFind >= 0 && iFind < iFade && iFade < iCtl && iCtl < iNames && iNames < iArm,
           "THE ORDER: FindJoint first (the capture before the first attach), then the fade, then the controller, then the name check, then the skeleton reads' arming");
     check(rig.cap.count("hook armed:") == 3 && rig.cap.nth("find-joint hook armed:", 0).compare(0, std::strlen(avh::prefix()), avh::prefix()) == 0,
@@ -1743,7 +1743,7 @@ void testNativeCameraGlue(const CtlPages& p) {
 }
 
 void testSkeletonLatch(const CtlPages& p) {
-    std::printf("glue: the FindJoint capture latches only the local humanoid (a site-1 then a site-2 attach in ONE invocation of 0x19ED060)\n");
+    std::printf("glue: the FindJoint capture latches only the local humanoid (a site-1 then a site-2 attach in ONE invocation of 0x19ED380)\n");
     namespace t = edvr::nofoothookstest;
     static AmcBuf localAmc, npcAmc, localAmc2;
     static alignas(16) uint8_t npcA[0x100], npcB[0x100], npcC[0x100], skelL[0x100], skelF[0x100], skelL2[0x100], skelF2[0x100], skelQ[0x100];
@@ -2021,7 +2021,7 @@ void testShopGlue(const CtlPages& p) {
         suit.init(base + shop::kSuitVtableRva);
         weapons.init(base + shop::kWeaponsVtableRva);
         kiosk.init(base + shop::kKioskVtableRva);
-        other.init(base + 0x52550D0);
+        other.init(base + 0x5255140);
         hSuit.init("SuitUIStateMachine");
         hOther.init("TransferUIStateMachine");
     };
@@ -2232,7 +2232,7 @@ void testShopGlue(const CtlPages& p) {
         rig.boundary();
         check(r2 == 0x5A5E && kiosk.kiosk() == 0 && rig.cap.count("ArmouryVendorActivity stopped: +0x1F8 1 -> 0") == 1 && nativeOnFootShopRead(&rd) && !rd.kiosk, "KIOSK STOP: the original ran (0x5A5E), the stop line is written");
         rig.cap.clear();
-        other.setVtable(base + 0x52550D0);
+        other.setVtable(base + 0x5255140);
         shopKioskStart(&other);
         rig.boundary();
         check(rig.cap.lines.empty(), "F209: a start on an object that is not the kiosk's class is forwarded and logged nowhere");
@@ -2281,7 +2281,7 @@ void testShopGlue(const CtlPages& p) {
         rig.boundary();
         check(nativeOnFootShopOpen(), "...the object is still remembered: its byte reading 1 again puts the signal back on");
         rig.cap.clear();
-        suit.setVtable(base + 0x52550D0);   // the address was freed and something else lives there now
+        suit.setVtable(base + 0x5255140);   // the address was freed and something else lives there now
         rig.boundary();
         check(!nativeOnFootShopOpen() && rig.cap.count("the remembered SuitVendorInteraction (this 0x") == 1 && rig.cap.count("is forgotten: its vtable is no longer the class's") == 1 &&
                   rig.cap.count("the shop signal is OFF") == 1,
@@ -2423,7 +2423,7 @@ void testShopGlue(const CtlPages& p) {
         check(down == 5 && rig.cap.count("hook stood down:") == 1 && has(rig.cap.nth("hook stood down:", 0), "shop-show") && has(rig.cap.nth("hook stood down:", 0), "the game build differs") &&
                   has(rig.cap.nth("hook stood down:", 0), "none of the five shop screen hooks (F209) is placed") && std::memcmp(showBefore, g_cimg + shop::kShowRva, 16) == 0 &&
                   t::hookState(t::kController) == 1 && t::hookState(t::kFade) == 1 && t::hookState(t::kFind) == 1,
-              "F209 A BUILD THAT IS NOT 337574: all five shop hooks stand down with ONE line (it says none is placed and what that costs), nothing is patched, the other three are armed");
+              "F209 A BUILD THAT IS NOT 337764: all five shop hooks stand down with ONE line (it says none is placed and what that costs), nothing is patched, the other three are armed");
         shopShow(&suit);
         rig.boundary();
         check(!nativeOnFootShopOpen() && rig.cap.count("shop screens (F209):") == 0, "...the signal stays off and the log silent: F107 has its distance test alone");
@@ -2513,7 +2513,7 @@ void testConversationLookGlue(const CtlPages& p) {
         check(t::hookState(t::kConversationLook) == 1 && t::stolenBytes(t::kConversationLook) == 8 && t::gateOpen(t::kConversationLook),
               "F212 THE KEY ON: the hook is armed beside the others, it stole 8 bytes (the first movss, whole) and its gate is open");
         const std::string armed = rig.cap.nth("conversation-look hook armed:", 0);
-        check(rig.cap.count("conversation-look hook armed:") == 1 && has(armed, "(F212)") && has(armed, "EliteDangerous64.exe+0x1ACCE90") && has(armed, "stolen=8 bytes") &&
+        check(rig.cap.count("conversation-look hook armed:") == 1 && has(armed, "(F212)") && has(armed, "EliteDangerous64.exe+0x1ACD1B0") && has(armed, "stolen=8 bytes") &&
                   has(armed, "prologue 17/17 bytes verified") && has(armed, "f3 0f 11 89 30 07 00 00 f3 0f 11 91 4c 07 00 00 c3") && has(armed, "never returns into the leaf") &&
                   has(armed, "stores 0.0 in both"),
               "...one armed line: the RVA, the 8 bytes stolen, 17 of 17 bytes verified, the bytes themselves, and what the callback does (F212)");
@@ -2654,7 +2654,7 @@ void testConversationLookGlue(const CtlPages& p) {
         const std::string down = rig.cap.nth("conversation-look hook stood down:", 0);
         check(t::hookState(t::kConversationLook) == 2 && rig.cap.count("conversation-look hook stood down:") == 1 && has(down, "the game build differs") &&
                   has(down, "found cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc") && has(down, "expected f3 0f 11 89 30 07 00 00 f3 0f 11 91 4c 07 00 00 c3") &&
-                  has(down, "nothing was patched") && has(down, "(F212)") && has(down, "EliteDangerous64.exe+0x1ACCE90"),
+                  has(down, "nothing was patched") && has(down, "(F212)") && has(down, "EliteDangerous64.exe+0x1ACD1B0"),
               "F212 A WRONG LEAF: the hook stands down with ONE line: the 17 bytes found and the 17 expected, nothing patched, and what that costs (F212)");
         check(g_cimg[0x3000000] == 0xCC && t::hookState(t::kController) == 1 && t::hookState(t::kFade) == 1 && t::hookState(t::kFind) == 1 && !t::gateOpen(t::kConversationLook),
               "...the bytes there are untouched, the other three hooks are armed, this gate is shut");
@@ -2694,9 +2694,9 @@ void testConversationLookGlue(const CtlPages& p) {
         nativeOnFootHooksBody(true, false, "");
         rig.boundary();
         const std::string down = rig.cap.nth("conversation-look hook stood down:", 0);
-        check(t::hookState(t::kConversationLook) == 2 && has(down, "the game build differs") && has(down, "EliteDangerous64.exe+0x1ACCE90 was not touched") && has(down, "(F212)") &&
+        check(t::hookState(t::kConversationLook) == 2 && has(down, "the game build differs") && has(down, "EliteDangerous64.exe+0x1ACD1B0 was not touched") && has(down, "(F212)") &&
                   g_cimg[f212::kLeafRva] == before,
-              "F212 A BUILD THAT IS NOT 337574: the hook is refused with the build as the reason and the address it did not touch; nothing is patched");
+              "F212 A BUILD THAT IS NOT 337764: the hook is refused with the build as the reason and the address it did not touch; nothing is patched");
         t::reset();
     }
     {   // an unload: the gate closes, the leaf's own bytes come back, and an in-flight call already inside the relay still completes (#174)

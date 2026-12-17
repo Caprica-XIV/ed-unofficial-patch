@@ -22,41 +22,41 @@ except ImportError:  # Allows a repository-root import in unit tests.
     from tools.openxr_pe import Image, PEError
 
 
-GAME_SHA256 = "ab682e9ac14c595729e260b7ee952b396672b0865a4a841f6782c51ed26d229e"
-PROFILE_ID = "elite-odyssey-ab682e9a-libovr-r1"
+GAME_SHA256 = "b1e9c86ca6c3d7ea693cc86972562cedd6251702b19d1e1565b37108378ae8ae"
+PROFILE_ID = "elite-odyssey-b1e9c86c-libovr-r1"
 IMAGE_BASE = 0x140000000
 LOAD_LIBRARY_IAT_RVA = 0x4E642E0
-LOADER_CALL_RVA = 0x4E8816
-LOADER_RETURN_RVA = 0x4E881C
+LOADER_CALL_RVA = 0x4E87D6
+LOADER_RETURN_RVA = 0x4E87DC
 
 _BYTE_CHECKS = {
     # Selector writes its ordered backend kinds and exits on success.
-    0x8D84CB: bytes.fromhex("c744242801000000"),
-    0x8D84D8: bytes.fromhex("c744242c02000000"),
-    0x8D84E0: bytes.fromhex("c744243003000000"),
-    0x8D84E8: bytes.fromhex("84c07545"),
-    0x8D84FC: bytes.fromhex("ffc74883c60483ff0372e1"),
+    0x8D854B: bytes.fromhex("c744242801000000"),
+    0x8D8558: bytes.fromhex("c744242c02000000"),
+    0x8D8560: bytes.fromhex("c744243003000000"),
+    0x8D8568: bytes.fromhex("84c07545"),
+    0x8D857C: bytes.fromhex("ffc74883c60483ff0372e1"),
     # Backend factory's virtual initialize call and the LibOVR failure path.
-    0x4E64B0: bytes.fromhex("ff5008"),
-    0x4E5DDC: bytes.fromhex("84c07431"),
-    0x4E5E11: bytes.fromhex("32c0"),
-    0x4E886E: bytes.fromhex("4885c0751db847f4ffff"),
-    0x4E99B6: bytes.fromhex("c70347f4ffff"),
-    0x4E9E1B: bytes.fromhex("4885c0740bffd0"),
+    0x4E6470: bytes.fromhex("ff5008"),
+    0x4E5D9C: bytes.fromhex("84c07431"),
+    0x4E5DD1: bytes.fromhex("32c0"),
+    0x4E882E: bytes.fromhex("4885c0751db847f4ffff"),
+    0x4E9976: bytes.fromhex("c70347f4ffff"),
+    0x4E9DDB: bytes.fromhex("4885c0740bffd0"),
 }
 
 _FINGERPRINTS = (
-    (0x8D8460, 0xF3, 0x04B53B02306A8E0C),
-    (0x4E6200, 0x2C7, 0x4A644ECA6A9C2ED1),
-    (0x4E5D90, 0x23C, 0x7E6536E7A157DCBC),
-    (0x4E5FD0, 0x230, 0xA0AC49075CF3E4AD),
-    (0x4E9C90, 0x155, 0x8432540FDA3F5208),
-    (0x4E8830, 0x984, 0xDE0FF1AAF04ABA08),
-    (0x4E84A0, 0x390, 0x3DCD1D2762343D11),
-    (0x4E25C0, 0xC7, 0xCED68ED3231AEDFF),
-    (0x4E9990, 0x3A, 0x567092CE78E77768),
-    (0x4E7400, 0x65, 0x9CA580FE8F0A0DB5),
-    (0x4E9E10, 0x20, 0x9642FE95D4137725),
+    (0x8D84E0, 0xF3, 0x8962E9501AC96FEF),
+    (0x4E61C0, 0x2C7, 0x70EC6AA1B1D576D7),
+    (0x4E5D50, 0x23C, 0x9B1799AE547D6308),
+    (0x4E5F90, 0x230, 0xDF50F8181A6795D0),
+    (0x4E9C50, 0x155, 0x5268A938688D54C7),
+    (0x4E87F0, 0x984, 0xEA110C91208D8C7E),
+    (0x4E8460, 0x390, 0xA68925E44C478A5C),
+    (0x4E2580, 0xC7, 0x17A8AB6E2BC559DC),
+    (0x4E9950, 0x3A, 0xE83D0EB5CC1C4ECC),
+    (0x4E73C0, 0x65, 0xBE03F3663D82F108),
+    (0x4E9DD0, 0x20, 0xC48662E5F7BEF465),
 )
 
 
@@ -68,8 +68,8 @@ class EliteOculusProfile:
     load_library_iat_rva: int
     loader_call_rva: int
     loader_return_rva: int
-    selector_rva: int = 0x8D8460
-    factory_rva: int = 0x4E6200
+    selector_rva: int = 0x8D84E0
+    factory_rva: int = 0x4E61C0
 
     def as_dict(self):
         return {
@@ -218,7 +218,7 @@ def _validate_image(im, digest, strict_identity=True):
     headers_size = int.from_bytes(im.data[optional + 60:optional + 64], "little")
     section_count = int.from_bytes(im.data[nt + 6:nt + 8], "little")
     if strict_identity and (machine, timestamp, image_size, headers_size, section_count) != (
-            0x8664, 0x6B1F1CCF, 0x64DC000, 0x400, 7):
+            0x8664, 0x6B2311B2, 0x64DC000, 0x400, 7):
         _fail("PE header identity differs from the qualified revision")
     image_base = int.from_bytes(im.data[optional + 24:optional + 32], "little")
     if image_base != IMAGE_BASE:
@@ -248,14 +248,14 @@ def _validate_image(im, digest, strict_identity=True):
         actual = _rva_bytes(im, rva, len(expected))
         if actual != expected:
             _fail("proof bytes differ at " + hex(rva))
-    _rel32_target(im, 0x8D84F7, 0x4E6200, "selector factory call")
-    _rel32_target(im, 0x4E5DC6, 0x4E9C90, "Oculus SDK init call")
-    _rel32_target(im, 0x4E9D6F, 0x4E8830, "SDK shim init call")
-    _rel32_target(im, 0x4E8862, 0x4E84A0, "SDK search loader call")
-    _rel32_target(im, 0x4E7453, 0x4E9E10, "SDK cleanup call")
-    _relocated_pointer(im, 0x4ED58F0, 0x4E5D90, "LibOVR vtable init")
-    _relocated_pointer(im, 0x4ED58F8, 0x4E7400, "LibOVR vtable shutdown")
-    _relocated_pointer(im, 0x4ED5AB8, 0x4E5FD0, "OpenVR vtable init")
+    _rel32_target(im, 0x8D8577, 0x4E61C0, "selector factory call")
+    _rel32_target(im, 0x4E5D86, 0x4E9C50, "Oculus SDK init call")
+    _rel32_target(im, 0x4E9D2F, 0x4E87F0, "SDK shim init call")
+    _rel32_target(im, 0x4E8822, 0x4E8460, "SDK search loader call")
+    _rel32_target(im, 0x4E7413, 0x4E9DD0, "SDK cleanup call")
+    _relocated_pointer(im, 0x4ED5910, 0x4E5D50, "LibOVR vtable init")
+    _relocated_pointer(im, 0x4ED5918, 0x4E73C0, "LibOVR vtable shutdown")
+    _relocated_pointer(im, 0x4ED5AD8, 0x4E5F90, "OpenVR vtable init")
     _indirect_iat_call(im, LOADER_CALL_RVA, LOAD_LIBRARY_IAT_RVA)
     if _rva_bytes(im, LOADER_CALL_RVA + 6, 6) != bytes.fromhex("488bcb488bf0"):
         _fail("SDK loader call has an unexpected caller continuation")
@@ -452,7 +452,7 @@ def _resource_table(vs_rva, vs_size):
 
 def _fixture(product_name="Elite Dangerous: Odyssey",
              file_description="Elite Dangerous: Odyssey Executable",
-             file_version="337574"):
+             file_version="337764"):
     """Small synthetic PE with the qualified proof points for parser tests."""
     # The real IAT RVA is high in the image.  Keep the fixture sparse in
     # meaning while giving the bounded parser the same address relationships.
@@ -507,12 +507,12 @@ def _fixture(product_name="Elite Dangerous: Odyssey",
     for rva, value in _BYTE_CHECKS.items():
         blob(rva, value)
     # selector factory direct call
-    blob(0x8D84F7, b"\xE8" + struct.pack("<i", 0x4E6200 - (0x8D84F7 + 5)))
-    for rva, target in ((0x4E5DC6, 0x4E9C90), (0x4E9D6F, 0x4E8830),
-                        (0x4E8862, 0x4E84A0), (0x4E7453, 0x4E9E10)):
+    blob(0x8D8577, b"\xE8" + struct.pack("<i", 0x4E61C0 - (0x8D8577 + 5)))
+    for rva, target in ((0x4E5D86, 0x4E9C50), (0x4E9D2F, 0x4E87F0),
+                        (0x4E8822, 0x4E8460), (0x4E7413, 0x4E9DD0)):
         blob(rva, b"\xE8" + struct.pack("<i", target - (rva + 5)))
-    for rva, target in ((0x4ED58F0, 0x4E5D90), (0x4ED58F8, 0x4E7400),
-                        (0x4ED5AB8, 0x4E5FD0)):
+    for rva, target in ((0x4ED5910, 0x4E5D50), (0x4ED5918, 0x4E73C0),
+                        (0x4ED5AD8, 0x4E5F90)):
         rv(rva, IMAGE_BASE + target, 8)
     # SDK LoadLibraryW IAT call, followed by its exact return continuation.
     blob(LOADER_CALL_RVA, b"\xff\x15" + struct.pack("<i", LOAD_LIBRARY_IAT_RVA - (LOADER_CALL_RVA + 6)))
@@ -575,9 +575,9 @@ def self_test():
         return 0x200 + rva - 0x1000
 
     rejects(lambda d: d.__setitem__(at(d, LOADER_CALL_RVA), 0x90))
-    rejects(lambda d: d.__setitem__(at(d, 0x8D84F7), 0x90))
+    rejects(lambda d: d.__setitem__(at(d, 0x8D8577), 0x90))
     rejects(lambda d: d.__setitem__(at(d, 0x3508), 1))
-    rejects(lambda d: d.__setitem__(at(d, 0x4ED58F0), 0))
+    rejects(lambda d: d.__setitem__(at(d, 0x4ED5910), 0))
     rejects(lambda d: d.__setitem__(slice(0x84, 0x86), (0x14C).to_bytes(2, "little")))
     rejects(lambda d: d.__setitem__(0x98 + 27, 0x41))
     # The public entry point refuses an unknown digest before any profile
@@ -596,7 +596,7 @@ def self_test():
         strings = version_strings(unknown)
         check(strings.get("ProductName") == "Elite Dangerous: Odyssey")
         check(strings.get("FileDescription") == "Elite Dangerous: Odyssey Executable")
-        check(strings.get("FileVersion") == "337574")
+        check(strings.get("FileVersion") == "337764")
         legacy = Path(td) / "legacy.exe"
         legacy.write_bytes(_fixture(product_name="Elite:Dangerous",
                                     file_description="Elite:Dangerous Executable",
