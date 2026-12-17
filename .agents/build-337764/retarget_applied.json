@@ -1,0 +1,18 @@
+{
+ "applied": "2026-12-17T05:50:42",
+ "files_changed": 173,
+ "replacements": 2737,
+ "per_category": {
+  "0x-rva": 2148,
+  "sha-prefix": 4,
+  "sha-full": 2,
+  "0x-identity": 7,
+  "decimal-identity": 277,
+  "va-identifier": 169,
+  "0x-va": 41,
+  "bare-rva": 19,
+  "bare-va": 20,
+  "ident-rva": 47,
+  "sha-abbrev": 3
+ }
+}
